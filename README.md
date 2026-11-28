@@ -28,7 +28,7 @@ Cycles: `monthly` (`day`, moved to the last day of shorter months), `yearly` (`m
   - `GET /overview?date=&days=`
   - `GET|PUT /config`: settings + incomes + expenses. Items with an `id` are updated, without one created, missing ones deleted. Balances are not touched.
   - `GET|POST /incomes`, `GET|PATCH|DELETE /incomes/{id}`, same for `/expenses`
-  - `GET|PUT /settings`
+  - `GET|PUT /settings`: transfers + optional `bankExportUrl` (http(s) link to the bank's statement download page, shown on Uitgaven). On PUT (also inside `/config`) an absent `bankExportUrl` keeps the stored link, `null` clears it.
   - `GET|POST /spendings` (`?from=&to=&categoryId=&outingId=&counterpartyId=`), `GET|PATCH|DELETE /spendings/{id}`, same for `/outings` and `/counterparties` (`ibans`, `names` replace the saved aliases)
   - `GET|POST /one-off-incomes` (`?from=&to=&counterpartyId=`), `GET|PATCH|DELETE /one-off-incomes/{id}`
   - `POST /bookings` (`[{ lines: [{ key, date, amount }], spending: {...} }`, or `income: {...}` (as `POST /one-off-incomes`), `savings: { account, description, note?, date?, time?, amount? }` (`account`: id, name or IBAN; amount defaults to the lines' sum, bank sign, date to the first line's) or `plan: { kind: "income", incomeId, date } | { kind: "expense" | "refund", expenseId, date } | { kind: "transfer", transfer, date } | { kind: "fixed" }` instead of `spending`), all or nothing, 409 if a line is already booked, 400 for `skip`; `GET /booked-lines?from=&to=` (with `plan`); `DELETE /booked-lines?key=` (unbook a plan-linked or skipped line)

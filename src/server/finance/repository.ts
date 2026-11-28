@@ -339,6 +339,18 @@ function conflict(error: unknown, message: string): never {
   throw error;
 }
 
+/** Upserts the settings row; an absent `bankExportUrl` keeps the stored one, null clears it. */
+function writeSettings(db: Pick<Db, "insert">, value: Settings) {
+  const set = {
+    transfers: value.transfers,
+    ...(value.bankExportUrl !== undefined && { bankExportUrl: value.bankExportUrl }),
+  };
+  db.insert(settings)
+    .values({ id: 1, ...set })
+    .onConflictDoUpdate({ target: settings.id, set })
+    .run();
+}
+
 export function createRepository(db: Db) {
   function getIncome(id: number): IncomeDto {
     const row = db.select().from(income).where(eq(income.id, id)).get();
@@ -352,7 +364,7 @@ export function createRepository(db: Db) {
 
   function getSettings(): Settings {
     const row = db.select().from(settings).where(eq(settings.id, 1)).get();
-    return row ? { transfers: row.transfers } : defaultSettings;
+    return row ? { transfers: row.transfers, bankExportUrl: row.bankExportUrl } : defaultSettings;
   }
 
   /** A transfer may only take its amount from an income that exists. */
@@ -1600,10 +1612,7 @@ export function createRepository(db: Db) {
         ),
       );
       assertNotLinked(db, [], [], droppedTransfers(value));
-      db.insert(settings)
-        .values({ id: 1, transfers: value.transfers })
-        .onConflictDoUpdate({ target: settings.id, set: { transfers: value.transfers } })
-        .run();
+      writeSettings(db, value);
       return getSettings();
     },
 
@@ -1819,10 +1828,7 @@ export function createRepository(db: Db) {
           else tx.update(expense).set(values).where(eq(expense.id, id)).run();
         }
 
-        tx.insert(settings)
-          .values({ id: 1, transfers: config.settings.transfers })
-          .onConflictDoUpdate({ target: settings.id, set: { transfers: config.settings.transfers } })
-          .run();
+        writeSettings(tx, config.settings);
       });
     },
 

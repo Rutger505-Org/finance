@@ -127,6 +127,8 @@ export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
   /** Amounts in euros, as in `settingsSchema`. */
   transfers: text("transfers", { mode: "json" }).$type<Settings["transfers"]>().notNull(),
+  /** Link to the bank's statement download page; null when unset. */
+  bankExportUrl: text("bank_export_url"),
   updatedAt: timestamps.updatedAt,
 });
 

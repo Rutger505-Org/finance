@@ -741,6 +741,22 @@ describe("repository", () => {
     expect(o.fixed).toBeUndefined();
   });
 
+  test("bank export link: absent keeps it, null clears it", () => {
+    const transfers = [{ name: "T", cycle: monthly(1), amount: "auto" as const }];
+    expect(repository.getSettings().bankExportUrl).toBeNull();
+    repository.putSettings({ transfers });
+    expect(repository.getSettings().bankExportUrl).toBeNull();
+    expect(repository.putSettings({ transfers, bankExportUrl: "https://bank.example/export" }).bankExportUrl).toBe(
+      "https://bank.example/export",
+    );
+    expect(repository.putSettings({ transfers }).bankExportUrl).toBe("https://bank.example/export");
+    const config = repository.getConfig();
+    expect(config.settings.bankExportUrl).toBe("https://bank.example/export");
+    repository.replaceConfig({ ...config, settings: { transfers } });
+    expect(repository.getSettings().bankExportUrl).toBe("https://bank.example/export");
+    expect(repository.putSettings({ transfers, bankExportUrl: null }).bankExportUrl).toBeNull();
+  });
+
   test("a transfer takes a whole income; that income can't be deleted", () => {
     const bijbaan = repository.createIncome({ name: "Bijbaan", amount: 100, cycle: monthly(20) });
     repository.createExpense({ name: "Huur", amount: 150, cycle: monthly(28), account: "current" });

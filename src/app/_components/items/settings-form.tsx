@@ -46,6 +46,7 @@ export function SettingsForm({
 }) {
   const formId = useId();
   const [transfers, setTransfers] = useState(() => settings.transfers.map(transferState));
+  const [bankExportUrl, setBankExportUrl] = useState(settings.bankExportUrl ?? "");
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
   const savedKeys = transfers.slice(0, settings.transfers.length).map((t) => t.key);
@@ -74,7 +75,7 @@ export function SettingsForm({
       value.push({ name: t.name, cycle: cycleValue(t.cycle), amount });
     }
     startTransition(async () => {
-      setResult(await saveSettings({ transfers: value }));
+      setResult(await saveSettings({ transfers: value, bankExportUrl: bankExportUrl.trim() || null }));
     });
   }
 
@@ -160,6 +161,18 @@ export function SettingsForm({
           </fieldset>
         );
       })}
+      <div className="space-y-1">
+        <Label htmlFor={`${formId}-bank-export-url`}>Link afschriften downloaden</Label>
+        <Input
+          id={`${formId}-bank-export-url`}
+          type="url"
+          inputMode="url"
+          value={bankExportUrl}
+          placeholder="https://bank.example/export"
+          onChange={(event) => setBankExportUrl(event.target.value)}
+        />
+        <p className="text-muted-foreground text-xs">Optioneel: staat als link bij Uitgaven.</p>
+      </div>
       <div className="flex flex-wrap gap-3">
         <Button
           type="button"

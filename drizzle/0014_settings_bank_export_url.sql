@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `bank_export_url` text;

@@ -258,6 +258,12 @@ export type TransferAmount = z.infer<typeof transferAmountSchema>;
 export const transferSchema = z.strictObject({ name, cycle: cycleSchema, amount: transferAmountSchema });
 export type Transfer = z.infer<typeof transferSchema>;
 
+const bankExportUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain, error: "Vul een geldige http(s)-link in" }));
+
 export const settingsSchema = z.strictObject({
   /** Names are unique: booked lines link a transfer by name. */
   transfers: z
@@ -265,11 +271,17 @@ export const settingsSchema = z.strictObject({
     .min(1)
     .max(10)
     .superRefine((transfers, ctx) => uniqueValues(transfers.map((transfer) => transfer.name), ctx)),
+  /**
+   * Bank page where the statements (afschriften) are downloaded, linked on Uitgaven.
+   * On write: absent keeps the stored link, null clears it. Reads always include it (null when unset).
+   */
+  bankExportUrl: bankExportUrl.nullable().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const defaultSettings: Settings = {
   transfers: [{ name: "Overboeking naar vaste lasten", cycle: { type: "monthly", day: 1 }, amount: "auto" }],
+  bankExportUrl: null,
 };
 
 /** Income ids the transfers take their amount from. */

@@ -14,6 +14,18 @@ import {
 } from "./schemas";
 
 describe("schemas", () => {
+  test("settings take an optional http(s) bank export link", () => {
+    const transfers = [{ name: "T", cycle: { type: "monthly" as const, day: 1 }, amount: "auto" as const }];
+    const parse = (bankExportUrl?: unknown) => settingsSchema.safeParse({ transfers, bankExportUrl });
+    expect(settingsSchema.safeParse({ transfers }).data).toStrictEqual({ transfers });
+    expect(parse(null).data?.bankExportUrl).toBeNull();
+    expect(parse(" https://bank.example/export ").data?.bankExportUrl).toBe("https://bank.example/export");
+    expect(parse("http://bank.example/export?x=1").success).toBe(true);
+    for (const invalid of ["", "bank.example/export", "ftp://bank.example/export", "javascript:alert(1)", "https://"]) {
+      expect(parse(invalid).success).toBe(false);
+    }
+  });
+
   test("amounts allow at most 2 decimals", () => {
     expect(euros.safeParse(19.49).success).toBe(true);
     expect(euros.safeParse(0.1 + 0.2).success).toBe(true);

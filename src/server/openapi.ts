@@ -204,8 +204,13 @@ export function openApiDocument() {
         },
       },
       "/api/v1/settings": {
-        get: { tags: ["Settings"], summary: "Transfer settings", responses: { "200": ok("Settings") } },
-        put: { tags: ["Settings"], summary: "Replace the transfer settings", requestBody: body("Settings"), responses: { "200": ok("Settings"), ...errors } },
+        get: { tags: ["Settings"], summary: "Transfer settings and bank export link (`bankExportUrl`, null when unset)", responses: { "200": ok("Settings") } },
+        put: {
+          tags: ["Settings"],
+          summary: "Replace the transfer settings; `bankExportUrl` absent keeps the stored link, null clears it",
+          requestBody: body("Settings"),
+          responses: { "200": ok("Settings"), ...errors },
+        },
       },
       "/api/v1/scenarios": {
         get: {
