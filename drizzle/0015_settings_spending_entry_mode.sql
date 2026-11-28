@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `spending_entry_mode` text DEFAULT 'manual' NOT NULL;

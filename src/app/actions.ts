@@ -20,6 +20,7 @@ import {
   savingsTransferCreate,
   scenarioCreate,
   scenarioPatch,
+  settingsPatch,
   settingsSchema,
   spendingCreate,
   spendingPatch,
@@ -80,6 +81,11 @@ export async function deleteExpense(id: number) {
 
 export async function saveSettings(input: unknown) {
   return run(() => repository.putSettings(settingsSchema.parse(input)), "Opgeslagen");
+}
+
+/** Changes only the given non-transfer settings (entry mode on Uitgaven, bank export link). */
+export async function patchSettings(input: unknown) {
+  return run(() => repository.patchSettings(settingsPatch.parse(input)));
 }
 
 /** Saves a checkpoint; the message says how far off the expected balance was. */

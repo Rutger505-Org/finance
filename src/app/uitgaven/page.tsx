@@ -14,6 +14,7 @@ import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OneOffIncomeList } from "./losse-inkomsten/_components/one-off-income-list";
+import { SpendingEntryCard } from "./_components/spending-entry-card";
 import { SpendingForm } from "./_components/spending-form";
 import { SpendingList } from "./_components/spending-list";
 
@@ -37,6 +38,7 @@ export default async function SpendingPage({
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
   };
+  const settings = repository.getSettings();
   const spendings = repository.listSpendings(monthRange(month));
   const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   // Excluded categories don't count in the totals and the chart; per outing keeps every spending, like Uitjes.
@@ -58,18 +60,15 @@ export default async function SpendingPage({
         <MonthNav path="/uitgaven" month={month} current={current} />
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Toevoegen</CardTitle>
-          <CardDescription>
+      <SpendingEntryCard mode={settings.spendingEntryMode ?? "manual"} bankExportUrl={settings.bankExportUrl ?? null}>
+        <div className="space-y-4">
+          <p className="text-muted-foreground text-sm">
             Losse uitgaven van je lopende rekening. Categorie = waaraan, uitje = waarvoor. Een negatief bedrag is
             terugbetaald (Tikkie).
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
           <SpendingForm lookups={lookups} today={today} />
-        </CardContent>
-      </Card>
+        </div>
+      </SpendingEntryCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
