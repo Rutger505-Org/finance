@@ -88,6 +88,26 @@ export function monthComparison(spendings: InsightSpending[], today: Day): Month
   };
 }
 
+export interface CategoryComparison {
+  id: number | null;
+  comparison: MonthComparison;
+}
+
+/** monthComparison per category with spending this or last month; biggest this month first. */
+export function categoryComparisons(spendings: InsightSpending[], today: Day): CategoryComparison[] {
+  const from = startOfMonth(startOfMonth(today) - 1);
+  const ids = new Set(between(spendings, from, today).map((s) => s.categoryId));
+  return [...ids]
+    .map((id) => ({ id, comparison: monthComparison(spendings.filter((s) => s.categoryId === id), today) }))
+    .filter((c) => c.comparison.total !== 0 || c.comparison.lastMonthTotal !== 0)
+    .sort(
+      (a, b) =>
+        b.comparison.total - a.comparison.total ||
+        b.comparison.lastMonthTotal - a.comparison.lastMonthTotal ||
+        (a.id ?? Infinity) - (b.id ?? Infinity),
+    );
+}
+
 /** Totals per week (Mon–Sun) for the last `weeks` weeks, oldest first; the current week counts up to today. */
 export function weeklyTotals(spendings: InsightSpending[], today: Day, weeks = 12): { start: Day; total: number }[] {
   const first = startOfWeek(today) - (weeks - 1) * 7;

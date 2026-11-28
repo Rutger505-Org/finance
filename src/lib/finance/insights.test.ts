@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { isoDay, parseDay } from "./dates";
 import {
   busiestWeekday,
+  categoryComparisons,
   daysSinceLastSpending,
   lastOutings,
   monthComparison,
@@ -32,6 +33,23 @@ describe("insights", () => {
       toInsightSpending({ date: "2026-03-10", amount: 12.5, categoryId: 1, counterpartyId: null, outingId: 2 }),
     ).toEqual({ day: parseDay("2026-03-10"), amount: 1250, categoryId: 1, counterpartyId: null, outingId: 2 });
     expect(toInsightSpending({ date: "2026-03-10", amount: 0.29, categoryId: null, counterpartyId: null, outingId: null }).amount).toBe(29);
+  });
+
+  test("month comparison per category, biggest this month first", () => {
+    const spendings = [
+      line("2026-02-10", 500, { categoryId: 1 }),
+      line("2026-03-02", 300, { categoryId: 1 }),
+      line("2026-03-03", 800, { categoryId: 2 }),
+      line("2026-03-04", 200),
+      line("2026-01-05", 900, { categoryId: 3 }),
+      line("2026-03-05", 400, { categoryId: 4 }),
+      line("2026-03-06", -400, { categoryId: 4 }),
+    ];
+    const result = categoryComparisons(spendings, parseDay("2026-03-10"));
+    expect(result.map((c) => c.id)).toEqual([2, 1, null]);
+    expect(result[1].comparison.total).toBe(300);
+    expect(result[1].comparison.lastMonthSoFar).toBe(500);
+    expect(result[0].comparison.lastMonthTotal).toBe(0);
   });
 
   test("month and week starts", () => {

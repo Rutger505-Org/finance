@@ -1,4 +1,5 @@
 import { BalancesCard, type AccountBalance } from "@/app/_components/overview/balances-card";
+import { CategoryMonthCard } from "@/app/_components/overview/category-month-card";
 import { FactsCard } from "@/app/_components/overview/facts-card";
 import { FreeToSpendCard } from "@/app/_components/overview/free-to-spend-card";
 import { MonthCard } from "@/app/_components/overview/month-card";
@@ -9,6 +10,7 @@ import { accountLabel } from "@/lib/finance/balances";
 import { dayFromYMD, parseDay, toYMD, type Day } from "@/lib/finance/dates";
 import {
   busiestWeekday,
+  categoryComparisons,
   daysSinceLastSpending,
   lastOutings,
   monthComparison,
@@ -38,7 +40,7 @@ const cents = (euros: number) => Math.round(euros * 100);
 const nameOf = (list: { id: number; name: string }[], none: string) => (id: number | null) =>
   id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
 
-/** Dashboard: free to spend, this month, per week, where it goes, outings, balances and a few fun facts. */
+/** Dashboard: free to spend, this month (total + per category), per week, where it goes, outings, balances and a few fun facts. */
 export default function OverviewPage() {
   const today = getToday();
   const raw = repository.listSpendings();
@@ -57,6 +59,13 @@ export default function OverviewPage() {
       <FreeToSpendCard current={repository.overview(today).current} today={today} />
       <div className="grid gap-6 md:grid-cols-2">
         <MonthCard comparison={monthComparison(spendings, today)} />
+        <CategoryMonthCard
+          categories={categoryComparisons(spendings, today).map(({ id, comparison }) => ({
+            key: id === null ? "none" : String(id),
+            name: categoryName(id),
+            comparison,
+          }))}
+        />
         <WhereCard
           categories={topTotals(thisMonth, "categoryId")}
           counterparties={topTotals(thisMonth, "counterpartyId", 5, true)}
