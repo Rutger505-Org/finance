@@ -1,7 +1,8 @@
 import { MonthNav } from "@/app/_components/month-nav";
 import { PieChart } from "@/components/pie-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { isoDay } from "@/lib/finance/dates";
+import { bankExportPeriod } from "@/lib/finance/bank-export";
+import { isoDay, parseDay } from "@/lib/finance/dates";
 import {
   counted,
   isValidMonth,
@@ -30,7 +31,8 @@ export default async function SpendingPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { maand } = await searchParams;
-  const today = isoDay(getToday());
+  const todayDay = getToday();
+  const today = isoDay(todayDay);
   const current = today.slice(0, 7);
   const month = typeof maand === "string" && isValidMonth(maand) ? maand : current;
   const lookups = {
@@ -39,6 +41,8 @@ export default async function SpendingPage({
     counterparties: repository.listCounterparties(),
   };
   const settings = repository.getSettings();
+  const lastBooked = repository.lastBookedLineDate();
+  const exportPeriod = bankExportPeriod(lastBooked === null ? null : parseDay(lastBooked), todayDay);
   const spendings = repository.listSpendings(monthRange(month));
   const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   // Excluded categories don't count in the totals and the chart; per outing keeps every spending, like Uitjes.
@@ -60,7 +64,9 @@ export default async function SpendingPage({
         <MonthNav path="/uitgaven" month={month} current={current} />
       </div>
 
-      <SpendingEntryCard mode={settings.spendingEntryMode ?? "manual"} bankExportUrl={settings.bankExportUrl ?? null}>
+      <SpendingEntryCard mode={settings.spendingEntryMode ?? "manual"} bankExportUrl={settings.bankExportUrl ?? null}
+        exportPeriod={exportPeriod}
+      >
         <div className="space-y-4">
           <p className="text-muted-foreground text-sm">
             Losse uitgaven van je lopende rekening. Categorie = waaraan, uitje = waarvoor. Een negatief bedrag is

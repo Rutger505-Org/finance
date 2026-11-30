@@ -39,6 +39,14 @@ const insertSkipped = (
 const monthly = (day: number) => ({ type: "monthly", day }) as const;
 
 describe("repository", () => {
+  test("last booked line date", () => {
+    expect(repository.lastBookedLineDate()).toBeNull();
+    insertSkipped("a", "2026-10-03", -100);
+    insertSkipped("b", "2026-10-12", -100);
+    insertSkipped("c", "2026-10-05", -100);
+    expect(repository.lastBookedLineDate()).toBe("2026-10-12");
+  });
+
   test("only one main income", () => {
     const a = repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
     const b = repository.createIncome({ name: "Bijbaan", amount: 100, cycle: monthly(10), main: true });

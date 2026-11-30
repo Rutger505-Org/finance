@@ -1608,6 +1608,12 @@ export function createRepository(db: Db) {
     },
 
     getSettings,
+
+    /** Latest date of a booked statement line, YYYY-MM-DD; null when nothing is booked yet. */
+    lastBookedLineDate(): string | null {
+      return db.select({ date: sql<string | null>`max(${bookedLine.date})` }).from(bookedLine).get()?.date ?? null;
+    },
+
     putSettings(value: Settings): Settings {
       checkLinkedIncomes(
         value,

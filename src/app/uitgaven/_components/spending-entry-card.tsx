@@ -7,17 +7,22 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { isoDay, type Day } from "@/lib/finance/dates";
 import type { SpendingEntryMode } from "@/lib/finance/schemas";
+import { date } from "@/lib/format";
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
 /** "Toevoegen" on Uitgaven: open the bank's statement download page, or enter a spending by hand (`children`). */
 export function SpendingEntryCard({
   mode: savedMode,
   bankExportUrl,
+  exportPeriod,
   children,
 }: {
   mode: SpendingEntryMode;
   bankExportUrl: string | null;
+  /** Dates to pick on the bank's page; null when nothing is booked yet. */
+  exportPeriod: { from: Day; to: Day } | null;
   children: ReactNode;
 }) {
   // Optimistic: the tab switches right away, goes back if saving fails.
@@ -52,7 +57,10 @@ export function SpendingEntryCard({
         </CardHeader>
         <CardContent>
           <TabsContent value="download">
-            <BankExportLink url={bankExportUrl} />
+            <div className="space-y-3">
+              <BankExportLink url={bankExportUrl} />
+              {exportPeriod && <ExportPeriod {...exportPeriod} />}
+            </div>
           </TabsContent>
           <TabsContent value="manual">{children}</TabsContent>
         </CardContent>
@@ -79,6 +87,27 @@ function BankExportLink({ url }: { url: string | null }) {
     );
   }
   return <BankExportUrlForm url={url} onDone={url ? () => setEditing(false) : undefined} />;
+}
+
+/** Dates to fill in on the bank's page: dd-mm-jjjj like its date fields, weekday to check at a glance. */
+function ExportPeriod({ from, to }: { from: Day; to: Day }) {
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="tabular-nums">
+        Kies van <span className="font-medium">{numeric(from)}</span> ({date(from)}) t/m{" "}
+        <span className="font-medium">{numeric(to)}</span> ({date(to)}).
+      </p>
+      <p className="text-muted-foreground text-xs">
+        Van = laatste dag met geboekte regels, die zit er weer in; regels die al geboekt zijn worden overgeslagen.
+      </p>
+    </div>
+  );
+}
+
+/** "29-11-2026", as typed in a bank's date field. */
+function numeric(day: Day): string {
+  const [year, month, dayOfMonth] = isoDay(day).split("-");
+  return `${dayOfMonth}-${month}-${year}`;
 }
 
 function BankExportUrlForm({ url, onDone }: { url: string | null; onDone?: () => void }) {
