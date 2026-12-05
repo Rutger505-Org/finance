@@ -1,6 +1,5 @@
 import { MonthNav } from "@/app/_components/month-nav";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { AddCard } from "@/components/add-card";
+import { ListCard } from "@/components/add-toggle";
 import { isoDay } from "@/lib/finance/dates";
 import { isValidMonth, monthRange } from "@/lib/finance/spending";
 import { moneyEuros, monthLabel } from "@/lib/format";
@@ -33,24 +32,14 @@ export default async function OneOffIncomesPage({
         <MonthNav path="/uitgaven/losse-inkomsten" month={month} current={current} />
       </div>
 
-      <AddCard
-        title="Nieuwe inkomst"
-        description="Geld dat binnenkomt op je lopende rekening maar geen vast inkomen is: iets tweedehands verkocht, een bijdrage van familie. Geld terug voor een uitgave (Tikkie) is een negatieve uitgave."
+      <ListCard
+        title={<>Totaal: {moneyEuros(total)}</>}
+        description={`${incomes.length} ${incomes.length === 1 ? "losse inkomst" : "losse inkomsten"}`}
+        help="Geld dat binnenkomt op je lopende rekening maar geen vast inkomen is: iets tweedehands verkocht, een bijdrage van familie. Geld terug voor een uitgave (Tikkie) is een negatieve uitgave."
+        form={<OneOffIncomeForm counterparties={counterparties} today={today} />}
       >
-        <OneOffIncomeForm counterparties={counterparties} today={today} />
-      </AddCard>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Totaal: {moneyEuros(total)}</CardTitle>
-          <CardDescription>
-            {incomes.length} {incomes.length === 1 ? "losse inkomst" : "losse inkomsten"}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <OneOffIncomeList incomes={incomes} counterparties={counterparties} today={today} />
-        </CardContent>
-      </Card>
+        <OneOffIncomeList incomes={incomes} counterparties={counterparties} today={today} />
+      </ListCard>
     </>
   );
 }
