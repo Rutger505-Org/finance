@@ -1,9 +1,10 @@
 "use client";
 
 import { patchSettings, type ActionResult } from "@/app/actions";
+import { AddToggleHeader } from "@/components/add-card";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -27,6 +28,7 @@ export function SpendingEntryCard({
 }) {
   // Optimistic: the tab switches right away, goes back if saving fails.
   const [mode, setMode] = useState(savedMode);
+  const [open, setOpen] = useState(false);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [, startTransition] = useTransition();
 
@@ -48,22 +50,26 @@ export function SpendingEntryCard({
     <Card>
       <Tabs value={mode} onValueChange={change} className="gap-0">
         <CardHeader className="space-y-3">
-          <CardTitle>Toevoegen</CardTitle>
-          <TabsList>
-            <TabsTrigger value="download">Afschriften downloaden</TabsTrigger>
-            <TabsTrigger value="manual">Handmatig invoeren</TabsTrigger>
-          </TabsList>
+          <AddToggleHeader title="Nieuwe uitgave" open={open} onToggle={() => setOpen(!open)} />
+          {open && (
+            <TabsList>
+              <TabsTrigger value="download">Afschriften downloaden</TabsTrigger>
+              <TabsTrigger value="manual">Handmatig invoeren</TabsTrigger>
+            </TabsList>
+          )}
           <ResultMessage result={result} />
         </CardHeader>
-        <CardContent>
-          <TabsContent value="download">
-            <div className="space-y-3">
-              <BankExportLink url={bankExportUrl} />
-              {exportPeriod && <ExportPeriod {...exportPeriod} />}
-            </div>
-          </TabsContent>
-          <TabsContent value="manual">{children}</TabsContent>
-        </CardContent>
+        {open && (
+          <CardContent>
+            <TabsContent value="download">
+              <div className="space-y-3">
+                <BankExportLink url={bankExportUrl} />
+                {exportPeriod && <ExportPeriod {...exportPeriod} />}
+              </div>
+            </TabsContent>
+            <TabsContent value="manual">{children}</TabsContent>
+          </CardContent>
+        )}
       </Tabs>
     </Card>
   );

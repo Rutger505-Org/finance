@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AddCard } from "@/components/add-card";
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings } from "@/lib/finance/outing-calendar";
 import { outingTotals, recurringOutings, trendHref } from "@/lib/finance/outing-trend";
@@ -84,14 +85,9 @@ export default async function OutingsPage({
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Nieuw uitje</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <OutingForm />
-        </CardContent>
-      </Card>
+      <AddCard title="Nieuw uitje">
+        <OutingForm />
+      </AddCard>
 
       {recurring.length > 0 && (
         <Card>
