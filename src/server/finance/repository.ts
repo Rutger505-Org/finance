@@ -53,7 +53,6 @@ import {
   type ScenarioDto,
   type ScenarioPatch,
   type Settings,
-  type SettingsPatch,
   type SpendingCreate,
   type SpendingDto,
   type SpendingFilter,
@@ -340,17 +339,9 @@ function conflict(error: unknown, message: string): never {
   throw error;
 }
 
-/** Fields of `patch` that are present; absent ones keep the stored value. */
-function presentSettings(patch: SettingsPatch) {
-  return {
-    ...(patch.bankExportUrl !== undefined && { bankExportUrl: patch.bankExportUrl }),
-    ...(patch.spendingEntryMode !== undefined && { spendingEntryMode: patch.spendingEntryMode }),
-  };
-}
-
-/** Upserts the settings row; absent `bankExportUrl`/`spendingEntryMode` keep the stored value, null clears the link. */
+/** Upserts the settings row. */
 function writeSettings(db: Pick<Db, "insert">, value: Settings) {
-  const set = { transfers: value.transfers, ...presentSettings(value) };
+  const set = { transfers: value.transfers };
   db.insert(settings)
     .values({ id: 1, ...set })
     .onConflictDoUpdate({ target: settings.id, set })
@@ -370,9 +361,7 @@ export function createRepository(db: Db) {
 
   function getSettings(): Settings {
     const row = db.select().from(settings).where(eq(settings.id, 1)).get();
-    return row
-      ? { transfers: row.transfers, bankExportUrl: row.bankExportUrl, spendingEntryMode: row.spendingEntryMode }
-      : defaultSettings;
+    return row ? { transfers: row.transfers } : defaultSettings;
   }
 
   /** A transfer may only take its amount from an income that exists. */
@@ -1609,11 +1598,6 @@ export function createRepository(db: Db) {
 
     getSettings,
 
-    /** Latest date of a booked statement line, YYYY-MM-DD; null when nothing is booked yet. */
-    lastBookedLineDate(): string | null {
-      return db.select({ date: sql<string | null>`max(${bookedLine.date})` }).from(bookedLine).get()?.date ?? null;
-    },
-
     putSettings(value: Settings): Settings {
       checkLinkedIncomes(
         value,
@@ -1627,17 +1611,6 @@ export function createRepository(db: Db) {
       );
       assertNotLinked(db, [], [], droppedTransfers(value));
       writeSettings(db, value);
-      return getSettings();
-    },
-
-    /** Updates only the given fields; transfers are untouched (defaults when nothing was saved yet). */
-    patchSettings(patch: SettingsPatch): Settings {
-      const set = presentSettings(patch);
-      if (Object.keys(set).length === 0) return getSettings();
-      db.insert(settings)
-        .values({ id: 1, transfers: getSettings().transfers, ...set })
-        .onConflictDoUpdate({ target: settings.id, set })
-        .run();
       return getSettings();
     },
 

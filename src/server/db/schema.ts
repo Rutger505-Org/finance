@@ -6,7 +6,6 @@ import type {
   PlanLinkKind,
   SavingsWithdrawal,
   Settings,
-  SpendingEntryMode,
 } from "@/lib/finance/schemas";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
@@ -128,10 +127,6 @@ export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
   /** Amounts in euros, as in `settingsSchema`. */
   transfers: text("transfers", { mode: "json" }).$type<Settings["transfers"]>().notNull(),
-  /** Link to the bank's statement download page; null when unset. */
-  bankExportUrl: text("bank_export_url"),
-  /** Toevoegen card on Uitgaven: "download" (bank link) or "manual" (form). */
-  spendingEntryMode: text("spending_entry_mode").$type<SpendingEntryMode>().notNull().default("manual"),
   updatedAt: timestamps.updatedAt,
 });
 

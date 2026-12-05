@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { parseDay } from "@/lib/finance/dates";
 import {
   counterpartyCreate,
-  defaultSettings,
   savingsAccountCreate,
   type PlanBooking,
 } from "@/lib/finance/schemas";
@@ -39,14 +38,6 @@ const insertSkipped = (
 const monthly = (day: number) => ({ type: "monthly", day }) as const;
 
 describe("repository", () => {
-  test("last booked line date", () => {
-    expect(repository.lastBookedLineDate()).toBeNull();
-    insertSkipped("a", "2026-10-03", -100);
-    insertSkipped("b", "2026-10-12", -100);
-    insertSkipped("c", "2026-10-05", -100);
-    expect(repository.lastBookedLineDate()).toBe("2026-10-12");
-  });
-
   test("only one main income", () => {
     const a = repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
     const b = repository.createIncome({ name: "Bijbaan", amount: 100, cycle: monthly(10), main: true });
@@ -748,57 +739,6 @@ describe("repository", () => {
     expect(o.expenses.map((line) => line.name)).toEqual(["Telefoon"]);
     expect(o.current?.balance).toBe(10000);
     expect(o.fixed).toBeUndefined();
-  });
-
-  test("bank export link: absent keeps it, null clears it", () => {
-    const transfers = [{ name: "T", cycle: monthly(1), amount: "auto" as const }];
-    expect(repository.getSettings().bankExportUrl).toBeNull();
-    repository.putSettings({ transfers });
-    expect(repository.getSettings().bankExportUrl).toBeNull();
-    expect(repository.putSettings({ transfers, bankExportUrl: "https://bank.example/export" }).bankExportUrl).toBe(
-      "https://bank.example/export",
-    );
-    expect(repository.putSettings({ transfers }).bankExportUrl).toBe("https://bank.example/export");
-    const config = repository.getConfig();
-    expect(config.settings.bankExportUrl).toBe("https://bank.example/export");
-    repository.replaceConfig({ ...config, settings: { transfers } });
-    expect(repository.getSettings().bankExportUrl).toBe("https://bank.example/export");
-    expect(repository.putSettings({ transfers, bankExportUrl: null }).bankExportUrl).toBeNull();
-  });
-
-  test("spending entry mode: manual by default, absent keeps it", () => {
-    const transfers = [{ name: "T", cycle: monthly(1), amount: "auto" as const }];
-    expect(repository.getSettings().spendingEntryMode).toBe("manual");
-    repository.putSettings({ transfers });
-    expect(repository.getSettings().spendingEntryMode).toBe("manual");
-    expect(repository.putSettings({ transfers, spendingEntryMode: "download" }).spendingEntryMode).toBe("download");
-    expect(repository.putSettings({ transfers }).spendingEntryMode).toBe("download");
-    const config = repository.getConfig();
-    expect(config.settings.spendingEntryMode).toBe("download");
-    repository.replaceConfig({ ...config, settings: { transfers } });
-    expect(repository.getSettings().spendingEntryMode).toBe("download");
-    expect(repository.putSettings({ transfers, spendingEntryMode: "manual" }).spendingEntryMode).toBe("manual");
-  });
-
-  test("patchSettings changes only the given fields", () => {
-    // Nothing saved yet: writes the default transfers along.
-    expect(repository.patchSettings({ spendingEntryMode: "download" })).toStrictEqual({
-      ...defaultSettings,
-      spendingEntryMode: "download",
-    });
-    const transfers = [{ name: "T", cycle: monthly(1), amount: 100 }];
-    repository.putSettings({ transfers, bankExportUrl: "https://bank.example/export" });
-    expect(repository.patchSettings({ spendingEntryMode: "manual" })).toStrictEqual({
-      transfers,
-      bankExportUrl: "https://bank.example/export",
-      spendingEntryMode: "manual",
-    });
-    expect(repository.patchSettings({ bankExportUrl: null })).toStrictEqual({
-      transfers,
-      bankExportUrl: null,
-      spendingEntryMode: "manual",
-    });
-    expect(repository.patchSettings({})).toStrictEqual(repository.getSettings());
   });
 
   test("a transfer takes a whole income; that income can't be deleted", () => {

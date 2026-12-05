@@ -196,7 +196,7 @@ export function openApiDocument() {
         get: { tags: ["Config"], summary: "Settings, incomes and expenses as one document", responses: { "200": ok("Config") } },
         put: {
           tags: ["Config"],
-          summary: "Replace settings, incomes and expenses; absent `bankExportUrl`/`spendingEntryMode` keep the stored value",
+          summary: "Replace settings, incomes and expenses",
           description:
             "Items with an id update that record, items without one are created, records missing from the document are deleted. Balances are not touched.",
           requestBody: body("Config"),
@@ -204,10 +204,10 @@ export function openApiDocument() {
         },
       },
       "/api/v1/settings": {
-        get: { tags: ["Settings"], summary: "Transfer settings, bank export link (`bankExportUrl`, null when unset) and Uitgaven entry mode (`spendingEntryMode`: `download` | `manual`, default `manual`)", responses: { "200": ok("Settings") } },
+        get: { tags: ["Settings"], summary: "Transfer settings", responses: { "200": ok("Settings") } },
         put: {
           tags: ["Settings"],
-          summary: "Replace the transfer settings; absent `bankExportUrl`/`spendingEntryMode` keep the stored value, `bankExportUrl: null` clears the link",
+          summary: "Replace the transfer settings",
           requestBody: body("Settings"),
           responses: { "200": ok("Settings"), ...errors },
         },

@@ -1,5 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { AddCard } from "@/components/add-card";
+import { AddToggle } from "@/components/add-toggle";
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings } from "@/lib/finance/outing-calendar";
 import { outingTotals, recurringOutings, trendHref } from "@/lib/finance/outing-trend";
@@ -47,21 +47,27 @@ export default async function OutingsPage({
         Feestjes en avonden uit, met alles wat erbij hoort: ook het ticket van maanden ervoor.
       </p>
 
-      <nav aria-label="Weergave" className="bg-muted inline-flex rounded-lg p-1 text-sm">
-        {views.map((view) => (
-          <Link
-            key={view.label}
-            href={view.href}
-            aria-current={view.list === list ? "page" : undefined}
-            className={cn(
-              "text-muted-foreground hover:text-foreground rounded-md px-3 py-1",
-              view.list === list && "bg-background text-foreground font-medium shadow-sm",
-            )}
-          >
-            {view.label}
-          </Link>
-        ))}
-      </nav>
+      <AddToggle
+        title="Nieuw uitje"
+        form={<OutingForm />}
+        toolbar={
+          <nav aria-label="Weergave" className="bg-muted inline-flex rounded-lg p-1 text-sm">
+            {views.map((view) => (
+              <Link
+                key={view.label}
+                href={view.href}
+                aria-current={view.list === list ? "page" : undefined}
+                className={cn(
+                  "text-muted-foreground hover:text-foreground rounded-md px-3 py-1",
+                  view.list === list && "bg-background text-foreground font-medium shadow-sm",
+                )}
+              >
+                {view.label}
+              </Link>
+            ))}
+          </nav>
+        }
+      />
 
       {list ? (
         <OutingList
@@ -84,10 +90,6 @@ export default async function OutingsPage({
           }))}
         />
       )}
-
-      <AddCard title="Nieuw uitje">
-        <OutingForm />
-      </AddCard>
 
       {recurring.length > 0 && (
         <Card>
