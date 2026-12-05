@@ -31,7 +31,7 @@ export function SpendingForm({
   spending?: SpendingDto;
   lookups: Lookups;
   today: string;
-  onDone?: () => void;
+  onDone: () => void;
 }) {
   const id = useId();
   const [date, setDate] = useState(spending?.date ?? today);
@@ -82,15 +82,8 @@ export function SpendingForm({
         counterpartyId: idOrNull(counterpartyId),
         note: note.trim() || null,
       });
-      setResult(response.ok && !spending ? { ok: true, message: `Toegevoegd: ${description}` } : response);
-      if (!response.ok) return;
-      if (spending) onDone?.();
-      else {
-        // Keep date, time, outing and category: the next drink of the same night is one amount away.
-        setAmount("");
-        setDescription("");
-        setNote("");
-      }
+      setResult(response);
+      if (response.ok) onDone();
     });
   }
 
@@ -200,11 +193,9 @@ export function SpendingForm({
         <Button type="submit" disabled={pending}>
           {spending ? "Opslaan" : "Toevoegen"}
         </Button>
-        {onDone && (
-          <Button type="button" variant="ghost" onClick={onDone}>
-            Annuleren
-          </Button>
-        )}
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Annuleren
+        </Button>
       </div>
     </form>
   );

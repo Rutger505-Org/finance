@@ -258,16 +258,6 @@ export type TransferAmount = z.infer<typeof transferAmountSchema>;
 export const transferSchema = z.strictObject({ name, cycle: cycleSchema, amount: transferAmountSchema });
 export type Transfer = z.infer<typeof transferSchema>;
 
-const bankExportUrl = z
-  .string()
-  .trim()
-  .max(2000)
-  .pipe(z.url({ protocol: /^https?$/, hostname: z.regexes.domain, error: "Vul een geldige http(s)-link in" }));
-
-export const spendingEntryModes = ["download", "manual"] as const;
-export const spendingEntryModeSchema = z.enum(spendingEntryModes);
-export type SpendingEntryMode = z.infer<typeof spendingEntryModeSchema>;
-
 export const settingsSchema = z.strictObject({
   /** Names are unique: booked lines link a transfer by name. */
   transfers: z
@@ -275,27 +265,11 @@ export const settingsSchema = z.strictObject({
     .min(1)
     .max(10)
     .superRefine((transfers, ctx) => uniqueValues(transfers.map((transfer) => transfer.name), ctx)),
-  /**
-   * Bank page where the statements (afschriften) are downloaded, linked on Uitgaven.
-   * On write: absent keeps the stored link, null clears it. Reads always include it (null when unset).
-   */
-  bankExportUrl: bankExportUrl.nullable().optional(),
-  /**
-   * What the "Toevoegen" card on Uitgaven shows: the bank download link or the manual form.
-   * On write: absent keeps the stored mode. Reads always include it.
-   */
-  spendingEntryMode: spendingEntryModeSchema.optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
-/** Changes only the given non-transfer settings (UI toggles); absent fields keep their stored value. */
-export const settingsPatch = settingsSchema.omit({ transfers: true });
-export type SettingsPatch = z.infer<typeof settingsPatch>;
-
 export const defaultSettings: Settings = {
   transfers: [{ name: "Overboeking naar vaste lasten", cycle: { type: "monthly", day: 1 }, amount: "auto" }],
-  bankExportUrl: null,
-  spendingEntryMode: "manual",
 };
 
 /** Income ids the transfers take their amount from. */

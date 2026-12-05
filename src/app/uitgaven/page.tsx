@@ -1,8 +1,7 @@
 import { MonthNav } from "@/app/_components/month-nav";
 import { PieChart } from "@/components/pie-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { bankExportPeriod } from "@/lib/finance/bank-export";
-import { isoDay, parseDay } from "@/lib/finance/dates";
+import { isoDay } from "@/lib/finance/dates";
 import {
   counted,
   isValidMonth,
@@ -15,8 +14,6 @@ import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OneOffIncomeList } from "./losse-inkomsten/_components/one-off-income-list";
-import { SpendingEntryCard } from "./_components/spending-entry-card";
-import { SpendingForm } from "./_components/spending-form";
 import { SpendingList } from "./_components/spending-list";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +28,7 @@ export default async function SpendingPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { maand } = await searchParams;
-  const todayDay = getToday();
-  const today = isoDay(todayDay);
+  const today = isoDay(getToday());
   const current = today.slice(0, 7);
   const month = typeof maand === "string" && isValidMonth(maand) ? maand : current;
   const lookups = {
@@ -40,9 +36,6 @@ export default async function SpendingPage({
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
   };
-  const settings = repository.getSettings();
-  const lastBooked = repository.lastBookedLineDate();
-  const exportPeriod = bankExportPeriod(lastBooked === null ? null : parseDay(lastBooked), todayDay);
   const spendings = repository.listSpendings(monthRange(month));
   const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   // Excluded categories don't count in the totals and the chart; per outing keeps every spending, like Uitjes.
@@ -63,18 +56,6 @@ export default async function SpendingPage({
         <h2 className="text-xl font-semibold first-letter:uppercase">{monthLabel(month)}</h2>
         <MonthNav path="/uitgaven" month={month} current={current} />
       </div>
-
-      <SpendingEntryCard mode={settings.spendingEntryMode ?? "manual"} bankExportUrl={settings.bankExportUrl ?? null}
-        exportPeriod={exportPeriod}
-      >
-        <div className="space-y-4">
-          <p className="text-muted-foreground text-sm">
-            Losse uitgaven van je lopende rekening. Categorie = waaraan, uitje = waarvoor. Een negatief bedrag is
-            terugbetaald (Tikkie).
-          </p>
-          <SpendingForm lookups={lookups} today={today} />
-        </div>
-      </SpendingEntryCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -145,14 +126,7 @@ export default async function SpendingPage({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Alle uitgaven</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <SpendingList spendings={spendings} lookups={lookups} today={today} />
-        </CardContent>
-      </Card>
+      <SpendingList spendings={spendings} lookups={lookups} today={today} />
     </>
   );
 }

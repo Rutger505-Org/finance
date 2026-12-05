@@ -10,40 +10,10 @@ import {
   formatIssues,
   oneOffIncomeCreate,
   rebook,
-  settingsPatch,
   settingsSchema,
 } from "./schemas";
 
 describe("schemas", () => {
-  test("settings take an optional http(s) bank export link", () => {
-    const transfers = [{ name: "T", cycle: { type: "monthly" as const, day: 1 }, amount: "auto" as const }];
-    const parse = (bankExportUrl?: unknown) => settingsSchema.safeParse({ transfers, bankExportUrl });
-    expect(settingsSchema.safeParse({ transfers }).data).toStrictEqual({ transfers });
-    expect(parse(null).data?.bankExportUrl).toBeNull();
-    expect(parse(" https://bank.example/export ").data?.bankExportUrl).toBe("https://bank.example/export");
-    expect(parse("http://bank.example/export?x=1").success).toBe(true);
-    for (const invalid of ["", "bank.example/export", "ftp://bank.example/export", "javascript:alert(1)", "https://"]) {
-      expect(parse(invalid).success).toBe(false);
-    }
-  });
-
-  test("settings take an optional spending entry mode", () => {
-    const transfers = [{ name: "T", cycle: { type: "monthly" as const, day: 1 }, amount: "auto" as const }];
-    const parse = (spendingEntryMode?: unknown) => settingsSchema.safeParse({ transfers, spendingEntryMode });
-    expect(parse().data).toStrictEqual({ transfers, spendingEntryMode: undefined });
-    expect(parse("download").data?.spendingEntryMode).toBe("download");
-    expect(parse("manual").data?.spendingEntryMode).toBe("manual");
-    for (const invalid of [null, "", "Manual", "import", 1]) expect(parse(invalid).success).toBe(false);
-  });
-
-  test("settings patch takes only the non-transfer fields", () => {
-    expect(settingsPatch.parse({})).toStrictEqual({});
-    expect(settingsPatch.parse({ spendingEntryMode: "download" })).toStrictEqual({ spendingEntryMode: "download" });
-    expect(settingsPatch.parse({ bankExportUrl: null })).toStrictEqual({ bankExportUrl: null });
-    expect(settingsPatch.safeParse({ spendingEntryMode: "other" }).success).toBe(false);
-    expect(settingsPatch.safeParse({ transfers: [] }).success).toBe(false);
-  });
-
   test("amounts allow at most 2 decimals", () => {
     expect(euros.safeParse(19.49).success).toBe(true);
     expect(euros.safeParse(0.1 + 0.2).success).toBe(true);
