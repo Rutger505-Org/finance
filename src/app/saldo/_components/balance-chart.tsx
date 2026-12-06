@@ -17,6 +17,8 @@ export interface ChartCheckpoint {
   date: string;
   time: string | null;
   amount: number;
+  /** Cents the walk expected at that moment, null for the first checkpoint. */
+  expected: number | null;
   difference: number | null;
 }
 
@@ -103,18 +105,48 @@ export function BalanceChart({
     PAD.top + (1 - (value - scale.low) / (scale.high - scale.low)) * INNER_H;
   const indexOf = new Map(points.map((point, index) => [point.date, index]));
 
+  // x is continuous time: day i ends at x(i), so a timed checkpoint sits
+  // between x(i - 1) and x(i), an untimed one at the end of its day.
+  const at = (checkpoint: ChartCheckpoint) => {
+    const index = indexOf.get(checkpoint.date)!;
+    if (!checkpoint.time) return x(index);
+    const [hours = 0, minutes = 0] = checkpoint.time.split(":").map(Number);
+    return x(Math.max(0, index - 1 + (hours * 60 + minutes) / 1440));
+  };
+
   // Null only before the first checkpoint, so the known days are one stretch.
+  // The line passes through every checkpoint: a vertical step from what was
+  // expected to the counted amount, since the walk resets there.
   const first = points.findIndex((point) => point.balance !== null);
   const last = points.length - 1;
-  const line = points
-    .slice(first)
+  const corners = [
+    ...[...inRange]
+      .sort((a, b) => at(a) - at(b))
+      .flatMap((checkpoint) => {
+        const cx = at(checkpoint);
+        const step =
+          checkpoint.expected === null ||
+          checkpoint.expected === checkpoint.amount
+            ? []
+            : [{ x: cx, y: checkpoint.expected, rank: 0 }];
+        return [...step, { x: cx, y: checkpoint.amount, rank: 0 }];
+      }),
+    ...points.slice(first).map((point, offset) => ({
+      x: x(first + offset),
+      y: point.balance!,
+      rank: 1,
+    })),
+  ]
+    // Stable sort keeps expected before amount; a day's end comes after its checkpoints.
+    .sort((a, b) => a.x - b.x || a.rank - b.rank);
+  const line = corners
     .map(
-      (point, offset) =>
-        `${offset === 0 ? "M" : "L"}${x(first + offset).toFixed(1)},${y(point.balance!).toFixed(1)}`,
+      (corner, index) =>
+        `${index === 0 ? "M" : "L"}${corner.x.toFixed(1)},${y(corner.y).toFixed(1)}`,
     )
     .join("");
   const baseline = y(scale.low).toFixed(1);
-  const area = `${line}L${x(last).toFixed(1)},${baseline}L${x(first).toFixed(1)},${baseline}Z`;
+  const area = `${line}L${x(last).toFixed(1)},${baseline}L${corners[0].x.toFixed(1)},${baseline}Z`;
 
   // A date label about every 90 pixels.
   const labelEvery = Math.max(
@@ -208,7 +240,7 @@ export function BalanceChart({
         {inRange.map((checkpoint, index) => (
           <circle
             key={index}
-            cx={x(indexOf.get(checkpoint.date)!)}
+            cx={at(checkpoint)}
             cy={y(checkpoint.amount)}
             r={5}
             strokeWidth={2}
@@ -247,7 +279,8 @@ export function BalanceChart({
         >
           <p className="font-medium">{date(parseDay(hovered.date))}</p>
           <p>
-            Verwacht: {hovered.balance === null ? "–" : money(hovered.balance)}
+            Verwacht eind van de dag:{" "}
+            {hovered.balance === null ? "–" : money(hovered.balance)}
           </p>
           {hoveredCheckpoints.map((checkpoint, index) => (
             <p key={index} className="text-muted-foreground">
