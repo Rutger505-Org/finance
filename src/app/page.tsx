@@ -7,7 +7,7 @@ import { PeriodCard } from "@/app/_components/overview/period-card";
 import { WeeklyCard } from "@/app/_components/overview/weekly-card";
 import { WhereCard } from "@/app/_components/overview/where-card";
 import { accountLabel } from "@/lib/finance/balances";
-import { dayFromYMD, isoDay, parseDay, toYMD, type Day } from "@/lib/finance/dates";
+import { dayFromYMD, parseDay, toYMD, type Day } from "@/lib/finance/dates";
 import {
   busiestWeekday,
   categoryComparisons,
@@ -23,11 +23,13 @@ import {
   weeklyTotals,
   type InsightSpending,
 } from "@/lib/finance/insights";
-import { periodAt, shiftPeriod } from "@/lib/finance/period";
+import { periodHref, periodRange, selectedPeriod, shiftPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
 import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { counted, potTotals } from "@/lib/finance/spending";
+import { counted, inCountingRange, outingDates, potTotals, sum } from "@/lib/finance/spending";
 import { dateLong, money, periodLabel } from "@/lib/format";
+import { TermijnHeader } from "@/components/pickers";
+import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 
@@ -40,35 +42,47 @@ const cents = (euros: number) => Math.round(euros * 100);
 const nameOf = (list: { id: number; name: string }[], none: string) => (id: number | null) =>
   id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
 
-/** Dashboard: free to spend, this termijn (total + per category), per week, where it goes, outings, balances and a few fun facts. */
-export default function OverviewPage() {
+/**
+ * Dashboard: free to spend and balances (now), the chosen termijn (`?termijn=`, total + netto + per category against
+ * the one before), per week, where it goes, outings and a few fun facts.
+ */
+export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
   const today = getToday();
   const raw = repository.listSpendings();
   const categories = repository.listCategories();
-  // Excluded categories don't count in the insights; outings keep every spending.
+  const outings = repository.listOutings();
+  // Excluded categories don't count in the insights; outings keep every spending. An outing's spendings count on its date.
+  const dates = outingDates(outings);
   const spendings = counted(raw, categories)
-    .map(toInsightSpending)
+    .map((s) => toInsightSpending(s, dates))
     .filter((s) => s.day <= today);
   const cycle = repository.periodCycle();
-  const period = periodAt(cycle, today);
+  const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), today);
+  const isCurrent = period.start === current.start;
   const previousPeriod = shiftPeriod(cycle, period, -1);
-  const thisPeriod = spendings.filter((s) => s.day >= period.start);
-  const fromPots = potTotals(
-    raw
-      .filter((s) => s.date >= isoDay(period.start) && s.date <= isoDay(today))
-      .map((s) => ({ ...s, amount: cents(s.amount) })),
-  );
+  // The chosen termijn counts up to today when it's running, in full when it's over (nothing yet when it's ahead).
+  const asOf = Math.max(period.start, Math.min(today, period.end));
+  const range = periodRange({ start: period.start, end: asOf });
+  const received = sum(repository.listOneOffIncomes(range).map((income) => ({ amount: Math.round(income.amount * 100) })));
+  const thisPeriod = spendings.filter((s) => s.day >= period.start && s.day <= asOf);
+  // Pot spendings don't count; the note says how many fell in the same days (by the same counting rule).
+  const fromPots = potTotals(inCountingRange(raw, dates, range).map((s) => ({ ...s, amount: cents(s.amount) })));
   const categoryName = nameOf(categories, "Geen categorie");
   const counterpartyName = nameOf(repository.listCounterparties(), "Onbekend");
 
   return (
     <>
       <h1 className="text-2xl font-semibold">Overzicht</h1>
+      <TermijnHeader cycle={cycle} period={period} current={current} today={today} />
       <FreeToSpendCard current={repository.overview(today).current} today={today} />
       <div className="grid gap-6 md:grid-cols-2">
         <PeriodCard
-          comparison={periodComparison(spendings, period, previousPeriod, today)}
+          comparison={periodComparison(spendings, period, previousPeriod, asOf)}
           label={periodLabel(period, today)}
+          isCurrent={isCurrent}
+          received={received}
+          href={periodHref("/uitgaven", period, current)}
           note={
             fromPots.count > 0
               ? `${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee.`
@@ -76,7 +90,8 @@ export default function OverviewPage() {
           }
         />
         <CategoryPeriodCard
-          categories={categoryComparisons(spendings, period, previousPeriod, today).map(({ id, comparison }) => ({
+          isCurrent={isCurrent}
+          categories={categoryComparisons(spendings, period, previousPeriod, asOf).map(({ id, comparison }) => ({
             key: id === null ? "none" : String(id),
             name: categoryName(id),
             comparison,
@@ -88,8 +103,8 @@ export default function OverviewPage() {
           categoryName={categoryName}
           counterpartyName={counterpartyName}
         />
-        <WeeklyCard weeks={weeklyTotals(spendings, today)} />
-        <OutingsCard {...outingsSummary(raw, today)} />
+        <WeeklyCard weeks={weeklyTotals(spendings, asOf)} isCurrent={isCurrent} />
+        <OutingsCard {...outingsSummary(outings, raw, asOf)} />
         <BalancesCard accounts={balances()} />
         <FactsCard facts={facts(spendings, today, counterpartyName)} />
       </div>
@@ -97,8 +112,11 @@ export default function OverviewPage() {
   );
 }
 
-function outingsSummary(raw: { outingId: number | null; amount: number }[], today: Day) {
-  const outings = repository.listOutings();
+function outingsSummary(
+  outings: ReturnType<typeof repository.listOutings>,
+  raw: { outingId: number | null; amount: number }[],
+  today: Day,
+) {
   const totals = outingTotals(raw);
   const top = mostExpensiveOuting(outings, totals);
   return {

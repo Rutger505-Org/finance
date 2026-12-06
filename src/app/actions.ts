@@ -33,9 +33,7 @@ import { money } from "@/lib/format";
 import { repository, today } from "@/server/finance";
 import { HttpError } from "@/server/http-error";
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { SCENARIO_COOKIE } from "@/server/scenario";
 import { ZodError } from "zod";
 
 export type ActionResult =
@@ -172,12 +170,6 @@ export async function saveCategory(id: number | null, input: unknown) {
 
 export async function deleteCategory(id: number) {
   return run(() => repository.deleteCategory(id));
-}
-
-/** The scenario shown on Inkomsten and Vaste lasten; remembered in a cookie. */
-export async function selectScenario(id: number) {
-  (await cookies()).set(SCENARIO_COOKIE, String(id), { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
-  revalidatePath("/", "layout");
 }
 
 /** Returns the scenario's id, so the switch can select one it just created. */

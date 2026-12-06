@@ -1,4 +1,4 @@
-import type { PieSlice } from "@/components/pie-chart";
+import type { PieSlice } from "@/components/charts";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { cyclesPerYear, endedBefore, nextOccurrenceWithin } from "@/lib/finance/schedule";
 import type { Cycle } from "@/lib/finance/schemas";

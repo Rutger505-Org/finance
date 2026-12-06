@@ -1,17 +1,19 @@
 import { SpendingList } from "@/app/uitgaven/_components/spending-list";
+import { PieChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isoDay, parseDay } from "@/lib/finance/dates";
-import { periodAt, periodHref } from "@/lib/finance/period";
+import { periodAt, TERMIJN_PARAM } from "@/lib/finance/period";
 import { outingTotals, recurringOutings, trendHref, trendStats } from "@/lib/finance/outing-trend";
-import { sum } from "@/lib/finance/spending";
+import { sum, totalsBy } from "@/lib/finance/spending";
 import { money } from "@/lib/format";
+import { withParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CategoryTotals } from "../_components/category-totals";
 import { DayTotals, outingWhen } from "../_components/outing-days";
 import { OutingActions } from "../_components/outing-form";
+import { VIEW_PARAM } from "../_components/segment-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -56,18 +58,16 @@ export default async function OutingPage({ params, searchParams }: Props) {
   const average = group && trendStats(group.points)!.average;
   const difference = average === undefined ? 0 : total - average;
 
-  // Back to the termijn the outing starts in.
+  // Back to the termijn the outing starts in, in the view it came from.
   const cycle = repository.periodCycle();
-  const agenda = outing.date
-    ? periodHref("/uitgaven/uitjes", periodAt(cycle, parseDay(outing.date)), periodAt(cycle, todayDay))
-    : "/uitgaven/uitjes";
+  const termijn = outing.date === null ? null : periodAt(cycle, parseDay(outing.date)).start;
+  const termijnParam = termijn === null || termijn === periodAt(cycle, todayDay).start ? null : isoDay(termijn);
   const back =
     terug === "lijst"
-      ? { href: "/uitgaven/uitjes?weergave=lijst", label: "← Lijst" }
-      : {
-          href: agenda,
-          label: "← Agenda",
-        };
+      ? { href: withParams("/uitgaven/uitjes", "", { [TERMIJN_PARAM]: termijnParam, [VIEW_PARAM]: "lijst" }), label: "← Lijst" }
+      : { href: withParams("/uitgaven/uitjes", "", { [TERMIJN_PARAM]: termijnParam }), label: "← Agenda" };
+  const categoryName = (id: number | null) =>
+    id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
 
   return (
     <>
@@ -92,8 +92,16 @@ export default async function OutingPage({ params, searchParams }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <CategoryTotals lines={lines} categories={lookups.categories} />
-          <DayTotals outing={outing} spendings={spendings} />
+          {lines.length > 0 && (
+            <PieChart
+              title={`Uitgaven per categorie van ${outing.name}`}
+              slices={totalsBy(lines, "categoryId").map((t) => ({
+                key: String(t.id),
+                label: categoryName(t.id),
+                value: t.amount,
+              }))}
+            />
+          )}
           {group && average !== undefined && (
             <p className="text-sm">
               {difference === 0
@@ -108,7 +116,6 @@ export default async function OutingPage({ params, searchParams }: Props) {
               </Link>
             </p>
           )}
-          <OutingActions outing={outing} afterDelete={back.href} />
         </CardContent>
       </Card>
 
@@ -116,12 +123,14 @@ export default async function OutingPage({ params, searchParams }: Props) {
         <CardHeader>
           <CardTitle>Uitgaven</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          <DayTotals outing={outing} spendings={spendings} />
           {spendings.length === 0 ? (
             <p className="text-muted-foreground text-sm">Nog geen uitgaven bij dit uitje.</p>
           ) : (
             <SpendingList spendings={spendings} lookups={lookups} today={today} />
           )}
+          <OutingActions outing={outing} afterDelete={back.href} />
         </CardContent>
       </Card>
     </>

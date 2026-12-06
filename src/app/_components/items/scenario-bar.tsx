@@ -1,18 +1,29 @@
 "use client";
 
-import { deleteScenario, saveScenario, selectScenario, type ActionResult } from "@/app/actions";
+import { deleteScenario, saveScenario, type ActionResult } from "@/app/actions";
+import { ScenarioPicker } from "@/components/pickers";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { parseDay } from "@/lib/finance/dates";
 import type { ScenarioDto } from "@/lib/finance/schemas";
+import { SCENARIO_PARAM } from "@/lib/scenario";
+import { dateLong } from "@/lib/format";
+import { withParams } from "@/lib/url";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 
-/** Switch between scenarios (remembered in a cookie) and add, rename or delete them. */
+/** Switch between scenarios (ScenarioPicker, `?scenario=`) and add, edit (name, start date) or delete them. */
 export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[]; selected: ScenarioDto }) {
-  const [mode, setMode] = useState<"new" | "rename" | null>(null);
+  const [mode, setMode] = useState<"new" | "edit" | null>(null);
   const [name, setName] = useState("");
+  const [startDate, setStartDate] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
 
   const act = (fn: () => Promise<ActionResult | void>) =>
     startTransition(async () => {
@@ -21,25 +32,31 @@ export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[];
       if (!response || response.ok) setMode(null);
     });
 
-  function open(next: "new" | "rename") {
+  function open(next: "new" | "edit") {
     setMode(mode === next ? null : next);
-    setName(next === "rename" ? selected.name : "");
+    setName(next === "edit" ? selected.name : "");
+    setStartDate(next === "edit" ? (selected.startDate ?? "") : "");
     setResult(null);
   }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
     act(async () => {
-      if (mode === "rename") return saveScenario(selected.id, { name });
-      const response = await saveScenario(null, { name });
-      if (response.ok && response.id) await selectScenario(response.id);
+      const input = { name, startDate: startDate || null };
+      if (mode === "edit") return saveScenario(selected.id, input);
+      const response = await saveScenario(null, input);
+      if (response.ok && response.id) router.push(withParams(pathname, search.toString(), { [SCENARIO_PARAM]: String(response.id) }));
       return response;
     });
   }
 
   function remove() {
     if (!confirm(`Situatie "${selected.name}" verwijderen? Posten die alleen hierin zitten gaan mee.`)) return;
-    act(() => deleteScenario(selected.id));
+    act(async () => {
+      const response = await deleteScenario(selected.id);
+      if (response.ok) router.push(withParams(pathname, search.toString(), { [SCENARIO_PARAM]: null }));
+      return response;
+    });
   }
 
   function makeReal() {
@@ -52,30 +69,12 @@ export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[];
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Situatie" className="bg-muted inline-flex flex-wrap rounded-lg p-1">
-          {scenarios.map((scenario) => (
-            <button
-              key={scenario.id}
-              type="button"
-              role="tab"
-              aria-selected={scenario.id === selected.id}
-              disabled={pending}
-              onClick={() => act(() => selectScenario(scenario.id))}
-              className={
-                scenario.id === selected.id
-                  ? "bg-background rounded-md px-3 py-1 text-sm font-medium shadow"
-                  : "text-muted-foreground hover:text-foreground rounded-md px-3 py-1 text-sm"
-              }
-            >
-              {scenario.name}
-            </button>
-          ))}
-        </div>
+        <ScenarioPicker scenarios={scenarios} selected={selected} />
         <Button size="sm" variant="ghost" onClick={() => open("new")} aria-label="Situatie toevoegen">
           + Situatie
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => open("rename")}>
-          Hernoemen
+        <Button size="sm" variant="ghost" onClick={() => open("edit")}>
+          Bewerken
         </Button>
         {!selected.real && (
           <>
@@ -89,24 +88,45 @@ export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[];
         )}
       </div>
       {mode && (
-        <form onSubmit={submit} className="flex flex-wrap gap-2">
-          <Input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Naam van de situatie"
-            className="w-56"
-            required
-            autoFocus
-          />
+        <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="scenario-name">Naam</Label>
+            <Input
+              id="scenario-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Naam van de situatie"
+              className="w-56"
+              required
+              autoFocus
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="scenario-start">Startdatum</Label>
+            <Input
+              id="scenario-start"
+              type="date"
+              value={startDate}
+              onChange={(event) => setStartDate(event.target.value)}
+              className="w-44"
+              aria-describedby="scenario-start-help"
+            />
+          </div>
           <Button type="submit" size="sm" disabled={pending}>
             {mode === "new" ? "Toevoegen" : "Opslaan"}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setMode(null)}>
             Annuleren
           </Button>
+          <p id="scenario-start-help" className="text-muted-foreground w-full text-xs">
+            Startdatum: vanaf wanneer dit scenario geldt; leeg = nu. Spaargeld wordt vanaf dan verdeeld.
+          </p>
         </form>
       )}
       <ResultMessage result={result} />
+      {selected.startDate && (
+        <p className="text-muted-foreground text-sm">Geldt vanaf {dateLong(parseDay(selected.startDate))}.</p>
+      )}
       {!selected.real && (
         <p className="text-muted-foreground text-sm">
           Vergelijking: het overzicht en de overboekingen rekenen met de echte situatie.

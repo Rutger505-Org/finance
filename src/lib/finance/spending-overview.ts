@@ -1,5 +1,5 @@
 import { outingKey } from "./outing-trend";
-import { sum, totalsBy, type SpendingLine, type Total } from "./spending";
+import { counted, inCountingRange, potTotals, sum, totalsBy, type SpendingLine, type Total } from "./spending";
 
 /** One recurring outing name in a termijn; cents. */
 export interface RecurringBucket {
@@ -27,7 +27,7 @@ export interface SpendingOverview {
 
 /**
  * Buckets for `lines` (already filtered to the termijn and to counted categories). An outing counts as recurring
- * when it is dated and its trimmed name is in `recurringNames` (from `recurringOutings`, like `outingsSummary`).
+ * when it is dated and its trimmed name is in `recurringNames` (`recurringNames`).
  */
 export function spendingOverview(
   lines: SpendingLine[],
@@ -72,5 +72,46 @@ export function spendingOverview(
       count: other.count,
       outings: other.ids.size,
     },
+  };
+}
+
+/** A termijn's spendings by the counting rule, bucketed like `spendingOverview`; amounts of `lines` and up in cents. */
+export interface TermijnSpendings<T> {
+  /** Spendings (euros, as given) whose counting date lies in the termijn, excluded categories included: for lists. */
+  spendings: T[];
+  /** The counted ones (no excluded category, not from a pot), in cents. */
+  lines: (T & SpendingLine)[];
+  /** What the excluded categories left out (a pot spending in one only counts under `fromPots`). */
+  excluded: { count: number; amount: number };
+  /** What the pot spendings left out. */
+  fromPots: { count: number; amount: number };
+  overview: SpendingOverview;
+}
+
+/**
+ * Everything Uitgaven shows for one termijn (`range`, inclusive YYYY-MM-DD) from all spendings (euros): the counting
+ * rule (`inCountingRange`), excluded categories and pot spendings out (`counted`), then the buckets. `names` = the recurring names.
+ */
+export function termijnSpendings<
+  T extends { date: string; amount: number; outingId: number | null; categoryId: number | null; potId?: number | null },
+>(
+  all: T[],
+  lookups: { outings: { id: number; name: string; date: string | null }[]; categories: { id: number; excluded: boolean }[] },
+  range: { from: string; to: string },
+  names: Set<string>,
+): TermijnSpendings<T> {
+  const spendings = inCountingRange(all, lookups.outings, range);
+  const inCents = spendings.map((s) => ({ ...s, amount: Math.round(s.amount * 100) }));
+  const lines = counted(inCents, lookups.categories);
+  const fromPots = potTotals(inCents);
+  return {
+    spendings,
+    lines,
+    excluded: {
+      count: inCents.length - lines.length - fromPots.count,
+      amount: sum(inCents) - sum(lines) - fromPots.amount,
+    },
+    fromPots,
+    overview: spendingOverview(lines, lookups.outings, names),
   };
 }

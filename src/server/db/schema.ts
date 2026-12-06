@@ -29,6 +29,8 @@ export const scenario = sqliteTable("scenario", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull().unique(),
   real: integer("real", { mode: "boolean" }).notNull().default(false),
+  /** YYYY-MM-DD from which it applies (e.g. a move); null = now. Savings are spread from then on. */
+  startDate: text("start_date"),
   ...timestamps,
 });
 

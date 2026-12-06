@@ -1,27 +1,34 @@
 import { parseDay, type Day } from "./dates";
 import { periodLength, type Period } from "./period";
-import { sum } from "./spending";
+import { countingDate, sum, type OutingDates } from "./spending";
 
 /** Calculations for the overview dashboard. Amounts are cents; negative is money back (same as /uitgaven). */
 
 export interface InsightSpending {
+  /** The day it counts on (`countingDate`): the outing's date for an outing's spending, else the payment date. */
   day: Day;
+  /** Payment date. */
+  paid: Day;
   amount: number;
   categoryId: number | null;
   counterpartyId: number | null;
   outingId: number | null;
 }
 
-/** A spending as returned by the repository (euros, ISO date) → cents and Day. */
-export function toInsightSpending(s: {
-  date: string;
-  amount: number;
-  categoryId: number | null;
-  counterpartyId: number | null;
-  outingId: number | null;
-}): InsightSpending {
+/** A spending as returned by the repository (euros, ISO date) → cents and Day; `outings` sets its counting day. */
+export function toInsightSpending(
+  s: {
+    date: string;
+    amount: number;
+    categoryId: number | null;
+    counterpartyId: number | null;
+    outingId: number | null;
+  },
+  outings: OutingDates = new Map(),
+): InsightSpending {
   return {
-    day: parseDay(s.date),
+    day: parseDay(countingDate(s, outings)),
+    paid: parseDay(s.date),
     amount: Math.round(s.amount * 100),
     categoryId: s.categoryId,
     counterpartyId: s.counterpartyId,
@@ -201,9 +208,9 @@ export function mostExpensiveDay(spendings: InsightSpending[]): { day: Day; tota
   return best;
 }
 
-/** Days since the last spending (not money back) up to today; null without one. */
+/** Days since the last payment (not money back) up to today; null without one. */
 export function daysSinceLastSpending(spendings: InsightSpending[], today: Day): number | null {
-  const days = spendings.filter((s) => s.amount > 0 && s.day <= today).map((s) => s.day);
+  const days = spendings.filter((s) => s.amount > 0 && s.paid <= today).map((s) => s.paid);
   return days.length === 0 ? null : today - Math.max(...days);
 }
 

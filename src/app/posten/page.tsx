@@ -6,7 +6,7 @@ import {
 import { itemRow, monthlySlices, perMonth } from "@/app/_components/items/rows";
 import { ScenarioBar } from "@/app/_components/items/scenario-bar";
 import { TransfersCard } from "@/app/_components/items/transfers-card";
-import { PieChart } from "@/components/pie-chart";
+import { PieChart } from "@/components/charts";
 import {
   Card,
   CardContent,
@@ -16,10 +16,13 @@ import {
 } from "@/components/ui/card";
 import { isValidIsoDate, isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
+import type { ScenarioDto } from "@/lib/finance/schemas";
 import { moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import { selectedScenario } from "@/server/scenario";
+import { SCENARIO_PARAM } from "@/lib/scenario";
+import { param, searchString } from "@/lib/url";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -33,13 +36,15 @@ export default async function PostenPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { datum } = await searchParams;
+  const params = await searchParams;
+  const datum = param(params, "datum");
+  const scenarioParam = param(params, SCENARIO_PARAM);
   const today = getToday();
   const day =
-    typeof datum === "string" && isValidIsoDate(datum)
+    datum !== undefined && isValidIsoDate(datum)
       ? parseDay(datum)
       : today;
-  const { scenarios, selected } = await selectedScenario();
+  const { scenarios, selected } = await selectedScenario(scenarioParam);
   const incomes = inScenario(repository.listIncomes(), selected.id);
   const expenses = inScenario(repository.listExpenses(), selected.id);
   return (
@@ -49,8 +54,8 @@ export default async function PostenPage({
         <ScenarioBar scenarios={scenarios} selected={selected} />
       </div>
       <MonthlyCard
-        scenarioId={selected.id}
-        realId={scenarios.find((s) => s.real)?.id}
+        scenario={selected}
+        real={scenarios.find((s) => s.real)}
         today={today}
       />
       <div className="grid gap-6 lg:grid-cols-2">
@@ -102,7 +107,12 @@ export default async function PostenPage({
       {selected.real && (
         <>
           <TransfersCard today={today} />
-          <FixedAccountCard day={day} today={today} />
+          <FixedAccountCard
+            day={day}
+            today={today}
+            // The shown scenario explicitly, also when it came from the cookie.
+            search={searchString({ ...params, [SCENARIO_PARAM]: String(selected.id) })}
+          />
         </>
       )}
     </>
@@ -111,26 +121,27 @@ export default async function PostenPage({
 
 /** Average incomes minus fixed costs per month, plus what the savings of this scenario add; compared with the real one. */
 function MonthlyCard({
-  scenarioId,
-  realId,
+  scenario,
+  real,
   today,
 }: {
-  scenarioId: number;
-  realId?: number;
+  scenario: ScenarioDto;
+  real?: ScenarioDto;
   today: Day;
 }) {
   const incomes = repository.listIncomes();
   const expenses = repository.listExpenses();
   const accounts = repository.listSavingsAccounts();
+  const scenarioId = scenario.id;
   const left = (id: number) =>
     perMonth(inScenario(incomes, id), today) - perMonth(inScenario(expenses, id), today);
-  const spendable = (id: number) =>
-    left(id) + (savingsPerMonth(accounts, id, today) ?? 0);
+  const spendable = (s: ScenarioDto) =>
+    left(s.id) + (savingsPerMonth(accounts, s, today) ?? 0);
   const own = left(scenarioId);
-  const savings = savingsPerMonth(accounts, scenarioId, today);
+  const savings = savingsPerMonth(accounts, scenario, today);
   const difference =
-    realId !== undefined && realId !== scenarioId
-      ? spendable(scenarioId) - spendable(realId)
+    real !== undefined && real.id !== scenarioId
+      ? spendable(scenario) - spendable(real)
       : null;
   const lines: { label: string; value: number; strong?: boolean }[] = [
     { label: "Inkomsten", value: perMonth(inScenario(incomes, scenarioId), today) },
@@ -149,8 +160,9 @@ function MonthlyCard({
       <CardHeader>
         <CardTitle>Per maand</CardTitle>
         <CardDescription>
-          Gemiddeld, actieve posten en spaarrekeningen in deze situatie.{" "}
-          <Link href="/spaargeld" className="underline">
+          Gemiddeld, actieve posten en spaarrekeningen in deze situatie
+          {savings !== null && scenario.startDate ? " (spaargeld vanaf de startdatum)" : ""}.{" "}
+          <Link href={`/spaargeld?${SCENARIO_PARAM}=${scenario.id}`} className="underline">
             Spaargeld
           </Link>
         </CardDescription>

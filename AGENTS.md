@@ -7,6 +7,7 @@ Personal finance app (Next.js + SQLite/Drizzle, no auth). What it calculates, de
 - **Public repo**: never put real personal data (names, amounts, pay days, IBANs, places, outings) in code, tests, fixtures, placeholders or commit messages. Mock data only (Salaris 500, Telefoon 20, IBAN NL91ABNA0417164300). Check the diff before pushing.
 - **No import feature** in the app: an agent reads bank exports and books lines through the API (README "Bookings").
 - **Compose must work from a fresh clone**: someone runs it on their own laptop (Docker Desktop, own empty DB, migrations on every start, update banner via `.git` build context). Test with the local `finance` image removed.
+- **Page layout**: pickers (URL) → charts → tables/forms; shared charts/pickers/colors/counting rule only.
 - **Before committing**: `bun test && bun run typecheck && bun run lint`; `bun db:generate` after changing `src/server/db/schema.ts`.
 
 ## Layout

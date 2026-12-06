@@ -144,8 +144,17 @@ export type ExpensePatch = z.infer<typeof expensePatch>;
 export type ExpenseDto = z.infer<typeof expenseDto>;
 
 /** A situation to compare. The real one is what the overview and transfers use; there is always exactly one. */
-const scenarioFields = { name: z.string().trim().min(1).max(50), real: z.boolean() };
-export const scenarioCreate = z.strictObject({ ...scenarioFields, real: scenarioFields.real.optional() });
+const scenarioFields = {
+  name: z.string().trim().min(1).max(50),
+  real: z.boolean(),
+  /** From when it applies (e.g. a move); null = now. Savings are spread from then on. */
+  startDate: isoDate.nullable(),
+};
+export const scenarioCreate = z.strictObject({
+  ...scenarioFields,
+  real: scenarioFields.real.optional(),
+  startDate: scenarioFields.startDate.optional(),
+});
 /** `real: true` makes this the real scenario; the real flag can't be switched off directly. */
 export const scenarioPatch = z.strictObject(scenarioFields).partial();
 export const scenarioDto = z.strictObject({ id, ...scenarioFields });

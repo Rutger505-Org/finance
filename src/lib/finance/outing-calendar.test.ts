@@ -8,6 +8,7 @@ import {
   outingCalendar,
   outingHref,
   outingRange,
+  outingsInPeriod,
   type OutingSpending,
 } from "./outing-calendar";
 
@@ -252,5 +253,25 @@ describe("outing calendar", () => {
   test("detail href", () => {
     expect(outingHref(7)).toBe("/uitgaven/uitjes/7");
     expect(outingHref(7, true)).toBe("/uitgaven/uitjes/7?terug=lijst");
+  });
+});
+
+describe("outings in a termijn", () => {
+  test("dated ones overlapping it, undated ones with a spending paid in it", () => {
+    const period = { start: parseDay("2026-03-15"), end: parseDay("2026-04-14") };
+    const outings = [
+      { id: 1, date: "2026-03-20", endDate: null },
+      { id: 2, date: "2026-03-10", endDate: "2026-03-16" }, // trip into the termijn
+      { id: 3, date: "2026-04-15", endDate: null }, // next termijn, ticket paid in this one
+      { id: 4, date: null, endDate: null },
+      { id: 5, date: null, endDate: null },
+    ];
+    const spendings = [
+      { date: "2026-03-20", outingId: 3 },
+      { date: "2026-04-01", outingId: 4 },
+      { date: "2026-02-01", outingId: 5 },
+      { date: "2026-03-20", outingId: null },
+    ];
+    expect(outingsInPeriod(outings, spendings, period).map((o) => o.id)).toEqual([1, 2, 4]);
   });
 });

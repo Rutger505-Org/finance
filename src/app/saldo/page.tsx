@@ -15,11 +15,15 @@ import { isoDay } from "@/lib/finance/dates";
 import { periodAt, shiftPeriod } from "@/lib/finance/period";
 import type { BalanceAccount } from "@/lib/finance/schemas";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
+import { param, type SearchParams } from "@/lib/url";
+import { logger } from "@/server/log";
 import type { Metadata } from "next";
 import { CheckpointForm } from "./_components/checkpoint-form";
 import { CheckpointList } from "./_components/checkpoint-list";
 import { SaldoView } from "./_components/saldo-view";
-import type { AccountView, ChangeItem } from "./_components/types";
+import { ACCOUNT_PARAM, accountKey, type AccountView, type ChangeItem } from "./_components/types";
+
+const log = logger("saldo");
 
 export const dynamic = "force-dynamic";
 
@@ -97,7 +101,8 @@ function groupSince(
   return [...groups.values()];
 }
 
-export default function SaldoPage() {
+export default async function SaldoPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const requested = param(await searchParams, ACCOUNT_PARAM);
   const today = getToday();
   // The last two termijnen: from the start of the previous one.
   const cycle = repository.periodCycle();
@@ -109,13 +114,13 @@ export default function SaldoPage() {
     savingsAccountId: number | null;
   }[] = [
     {
-      key: "current",
+      key: accountKey("current", null),
       label: accountLabel.current,
       account: "current",
       savingsAccountId: null,
     },
     {
-      key: "fixed",
+      key: accountKey("fixed", null),
       label: accountLabel.fixed,
       account: "fixed",
       savingsAccountId: null,
@@ -124,7 +129,7 @@ export default function SaldoPage() {
     ...(hasBufferAccount()
       ? [
           {
-            key: "buffer",
+            key: accountKey("buffer", null),
             label: accountLabel.buffer,
             account: "buffer" as const,
             savingsAccountId: null,
@@ -132,7 +137,7 @@ export default function SaldoPage() {
         ]
       : []),
     ...repository.listSavingsAccounts().map((savings) => ({
-      key: `savings:${savings.id}`,
+      key: accountKey("savings", savings.id),
       label: savings.name,
       account: "savings" as const,
       savingsAccountId: savings.id,
@@ -173,6 +178,8 @@ export default function SaldoPage() {
       since: groupSince(account.account, result.since),
     };
   });
+  const selected = views.find((view) => view.key === requested) ?? views[0];
+  if (requested !== undefined && selected.key !== requested) log.warn("unknown account param", { requested });
   const skipped = repository.countSkippedLines();
   const off = views.filter((view) => {
     const last = view.checkpoints[0];
@@ -202,6 +209,7 @@ export default function SaldoPage() {
           Boek ze opnieuw als uitgave, inkomst, spaaroverboeking of vaste post.
         </p>
       )}
+      <SaldoView views={views} selected={selected.key} />
       <Card>
         <CardHeader>
           <CardTitle>Checkpoint</CardTitle>
@@ -221,11 +229,12 @@ export default function SaldoPage() {
                 view.points.map((point) => [point.date, point.balance]),
               ),
             }))}
+            key={selected.key}
+            initialKey={selected.key}
             today={isoDay(today)}
           />
         </CardContent>
       </Card>
-      <SaldoView views={views} />
       <Card>
         <CardHeader>
           <CardTitle>Checkpoints</CardTitle>

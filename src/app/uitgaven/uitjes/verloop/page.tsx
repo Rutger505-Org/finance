@@ -1,4 +1,4 @@
-import { LineChart } from "@/components/line-chart";
+import { LineChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { outingKey, outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
 import { dateLong, money } from "@/lib/format";

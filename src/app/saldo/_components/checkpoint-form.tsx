@@ -24,13 +24,16 @@ const clock = () => new Date().toTimeString().slice(0, 5);
 /** Records a checkpoint: the real balance of one account, today by default. */
 export function CheckpointForm({
   accounts,
+  initialKey,
   today,
 }: {
   accounts: AccountOption[];
+  /** Account selected at first, e.g. the one picked on the page. */
+  initialKey?: string;
   today: string;
 }) {
   const id = useId();
-  const [key, setKey] = useState(accounts[0].key);
+  const [key, setKey] = useState(initialKey ?? accounts[0].key);
   const [date, setDate] = useState(today);
   const [time, setTime] = useState("");
   const [amount, setAmount] = useState("");

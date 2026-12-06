@@ -1,7 +1,7 @@
 import { parseDay, type Day } from "./dates";
 import { periodAt, shiftPeriod, type Period } from "./period";
 import type { Cycle } from "./schemas";
-import { sum } from "./spending";
+import { countingDate, outingDates, sum } from "./spending";
 
 /** One dated outing in a trend; `total` in cents. */
 export interface TrendPoint {
@@ -10,9 +10,14 @@ export interface TrendPoint {
   total: number;
 }
 
-/** Outings sharing a (trimmed) name, at least two of them dated; points sorted by day. */
-export interface TrendGroup {
+/** Named amounts on days (cents), for a per-termijn chart (`chartPeriods`, `periodTotals`). */
+export interface PeriodGroup {
   name: string;
+  points: { day: Day; total: number }[];
+}
+
+/** Outings sharing a (trimmed) name, at least two of them dated; points sorted by day. */
+export interface TrendGroup extends PeriodGroup {
   points: TrendPoint[];
 }
 
@@ -55,6 +60,38 @@ export function recurringOutings(
     .sort((a, b) => a.name.localeCompare(b.name, "nl"));
 }
 
+/** The recurring names (see `recurringOutings`); totals don't matter for which names recur. */
+export const recurringNames = (outings: { id: number; name: string; date: string | null }[]): Set<string> =>
+  new Set(recurringOutings(outings, new Map()).map((group) => group.name));
+
+/**
+ * Outing spendings (euros) as per-termijn chart groups by the counting rule (`countingDate`): one group per recurring
+ * name (dated outing, name in `names`), then every other outing together as `other` (left out when empty). Same
+ * buckets as `spendingOverview`; pass counted spendings so excluded categories stay out. Amounts in cents.
+ */
+export function outingSpendingGroups(
+  spendings: { date: string; amount: number; outingId: number | null }[],
+  outings: { id: number; name: string; date: string | null }[],
+  names: Set<string>,
+  other: string,
+): PeriodGroup[] {
+  const byId = new Map(outings.map((outing) => [outing.id, outing]));
+  const dates = outingDates(outings);
+  const groups = new Map<string, PeriodGroup["points"]>([...names].sort((a, b) => a.localeCompare(b, "nl")).map((name) => [name, []]));
+  const rest: PeriodGroup["points"] = [];
+  for (const s of spendings) {
+    if (s.outingId === null) continue;
+    const outing = byId.get(s.outingId);
+    const key = outing?.date != null ? outingKey(outing.name) : null;
+    const points = (key === null ? undefined : groups.get(key)) ?? rest;
+    points.push({ day: parseDay(countingDate(s, dates)), total: cents(s.amount) });
+  }
+  return [
+    ...[...groups].filter(([, points]) => points.length > 0).map(([name, points]) => ({ name, points })),
+    ...(rest.length > 0 ? [{ name: other, points: rest }] : []),
+  ];
+}
+
 export function trendStats(points: { total: number }[]): { average: number; min: number; max: number } | null {
   if (points.length === 0) return null;
   const totals = points.map((p) => p.total);
@@ -65,109 +102,11 @@ export function trendStats(points: { total: number }[]): { average: number; min:
   };
 }
 
-/** 1, 2, 2.5 or 5 times a power of ten, at least `raw`. */
-function niceStep(raw: number): number {
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].find((m) => m * power >= raw - 1e-9) ?? 10;
-  return step * power;
-}
-
-/** Round ticks covering 0 and all values, about `target` intervals; at least 0 to 100. */
-export function niceTicks(values: number[], target = 5): number[] {
-  const low = Math.min(0, ...values);
-  const high = Math.max(low + 100, ...values);
-  const step = Math.max(1, niceStep((high - low) / target));
-  const ticks: number[] = [];
-  for (let tick = Math.floor(low / step) * step; tick < high + step; tick += step) {
-    ticks.push(tick);
-    if (tick >= high && ticks.length >= 2) break;
-  }
-  return ticks;
-}
-
-/** Linear map from `domain` to `range`; an empty domain maps to the middle of the range. */
-export function scaleLinear([d0, d1]: [number, number], [r0, r1]: [number, number]): (value: number) => number {
-  if (d0 === d1) return () => (r0 + r1) / 2;
-  return (value) => r0 + ((value - d0) / (d1 - d0)) * (r1 - r0);
-}
-
-/** Indices of x positions (ascending) to label, at least `minGap` apart; keeps first and, if it fits, last. */
-export function labelIndices(xs: number[], minGap: number): number[] {
-  if (xs.length === 0) return [];
-  const last = xs.length - 1;
-  const kept = [0];
-  for (let i = 1; i < last; i++) {
-    if (xs[i] - xs[kept.at(-1)!] >= minGap && xs[last] - xs[i] >= minGap) kept.push(i);
-  }
-  if (last > 0 && xs[last] - xs[0] >= minGap) kept.push(last);
-  return kept;
-}
-
-/** All-time or in-range totals of one recurring name; cents. */
-export interface RecurringTotal {
-  name: string;
-  count: number;
-  total: number;
-  /** Per outing, rounded to the cent. */
-  average: number;
-}
-
-export interface OutingsSummary {
-  /** All outings, recurring and one-off. */
-  count: number;
-  total: number;
-  /** Sorted by total (highest first), then name. */
-  recurring: RecurringTotal[];
-  recurringTotal: number;
-  /** Outings whose name isn't recurring, plus undated ones (they have no place in a trend). */
-  oneOff: { count: number; total: number };
-}
-
-/** Totals per recurring name (`recurring`, from `recurringOutings`) and of the one-off rest, over all outings. */
-export function outingsSummary(
-  outings: { id: number; name: string; date: string | null }[],
-  totals: Map<number, number>,
-  recurring: TrendGroup[],
-): OutingsSummary {
-  const names = new Set(recurring.map((g) => g.name));
-  const groups = new Map<string, { count: number; total: number }>();
-  const oneOff = { count: 0, total: 0 };
-  for (const outing of outings) {
-    const total = totals.get(outing.id) ?? 0;
-    const key = outingKey(outing.name);
-    if (outing.date !== null && names.has(key)) {
-      const group = groups.get(key) ?? { count: 0, total: 0 };
-      group.count += 1;
-      group.total += total;
-      groups.set(key, group);
-    } else {
-      oneOff.count += 1;
-      oneOff.total += total;
-    }
-  }
-  const rows = [...groups]
-    .map(([name, { count, total }]) => ({
-      name,
-      count,
-      total,
-      average: Math.round(total / count),
-    }))
-    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "nl"));
-  const recurringTotal = rows.reduce((acc, row) => acc + row.total, 0);
-  return {
-    count: oneOff.count + rows.reduce((acc, row) => acc + row.count, 0),
-    total: recurringTotal + oneOff.total,
-    recurring: rows,
-    recurringTotal,
-    oneOff,
-  };
-}
-
 /**
  * Up to `max` consecutive termijnen for a per-termijn chart: ending at the later of `current` and the termijn of the
  * last point, without leading termijnen that have no point. Empty when there are no points.
  */
-export function chartPeriods(cycle: Cycle | undefined, groups: TrendGroup[], current: Period, max = 12): Period[] {
+export function chartPeriods(cycle: Cycle | undefined, groups: PeriodGroup[], current: Period, max = 12): Period[] {
   const days = groups.flatMap((g) => g.points.map((p) => p.day));
   if (days.length === 0) return [];
   const lastDay = Math.max(...days);
@@ -182,7 +121,7 @@ export function chartPeriods(cycle: Cycle | undefined, groups: TrendGroup[], cur
 }
 
 /** Total per termijn (cents, 0 without an outing) for each group, aligned with `periods`. */
-export function periodTotals(groups: TrendGroup[], periods: Period[]): { name: string; values: number[] }[] {
+export function periodTotals(groups: PeriodGroup[], periods: Period[]): { name: string; values: number[] }[] {
   return groups.map((group) => ({
     name: group.name,
     values: periods.map((p) =>

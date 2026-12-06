@@ -13,22 +13,25 @@ import { OutingActions } from "./outing-form";
 
 const cents = (euros: number) => Math.round(euros * 100);
 
-/** Every outing as a card, with its spendings folded away. */
+/** The given outings (e.g. of one termijn) as cards, with their spendings folded away. */
 export function OutingList({
+  outings,
   lookups,
   linked,
   recurringNames,
   today,
 }: {
+  outings: Lookups["outings"];
+  /** All of them, for the spending forms. */
   lookups: Lookups;
   /** Spendings linked to an outing. */
   linked: SpendingDto[];
   recurringNames: Set<string>;
   today: string;
 }) {
-  if (lookups.outings.length === 0) return <p className="text-muted-foreground text-sm">Nog geen uitjes.</p>;
+  if (outings.length === 0) return <p className="text-muted-foreground text-sm">Geen uitjes deze termijn.</p>;
 
-  return lookups.outings.map((outing) => {
+  return outings.map((outing) => {
     const spendings = linked.filter((s) => s.outingId === outing.id);
     const lines = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
     return (

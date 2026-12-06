@@ -1,6 +1,19 @@
 import type { ChangeKind } from "@/lib/finance/balances";
 import type { BalanceAccount } from "@/lib/finance/schemas";
-import type { ChartCheckpoint, ChartPoint } from "./balance-chart";
+import type { BalanceCheckpoint, BalancePoint } from "@/components/charts";
+
+/** Search param of the account shown on Saldo; left out for the current account. */
+export const ACCOUNT_PARAM = "rekening";
+
+const ACCOUNT_KEYS: Record<Exclude<BalanceAccount, "savings">, string> = {
+  current: "lopend",
+  fixed: "vast",
+  buffer: "buffer",
+};
+
+/** URL value of an account: "lopend", "vast", "buffer" or "spaar-<id>". */
+export const accountKey = (account: BalanceAccount, savingsAccountId: number | null): string =>
+  account === "savings" ? `spaar-${savingsAccountId}` : ACCOUNT_KEYS[account];
 
 /** One change of an account's balance; amounts in cents. */
 export interface ChangeItem {
@@ -18,7 +31,7 @@ export interface ChangeItem {
 
 /** Everything the Saldo page shows of one account; amounts in cents. */
 export interface AccountView {
-  /** "current", "fixed" or "savings:<id>" */
+  /** `?rekening=` value: "lopend", "vast", "buffer" or "spaar-<id>" (see accountKey). */
   key: string;
   label: string;
   account: BalanceAccount;
@@ -26,9 +39,9 @@ export interface AccountView {
   /** Expected balance at the end of today. */
   expected: number | null;
   /** Expected balance at the end of each day in the chart window, by date. */
-  points: ChartPoint[];
+  points: BalancePoint[];
   /** All checkpoints, newest first, with what changed since the one before. */
-  checkpoints: (ChartCheckpoint & {
+  checkpoints: (BalanceCheckpoint & {
     id: number;
     expected: number | null;
     changes: ChangeItem[];
