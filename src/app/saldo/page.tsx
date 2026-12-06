@@ -192,6 +192,7 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
           Boek ze opnieuw als uitgave, inkomst, spaaroverboeking of vaste post.
         </p>
       )}
+      <SaldoView views={views} selected={selected.key} />
       <Card>
         <CardHeader>
           <CardTitle>Checkpoint</CardTitle>
@@ -217,7 +218,6 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
           />
         </CardContent>
       </Card>
-      <SaldoView views={views} selected={selected.key} />
       <Card>
         <CardHeader>
           <CardTitle>Checkpoints</CardTitle>

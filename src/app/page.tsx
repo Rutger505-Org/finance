@@ -23,11 +23,13 @@ import {
   weeklyTotals,
   type InsightSpending,
 } from "@/lib/finance/insights";
-import { periodAt, shiftPeriod } from "@/lib/finance/period";
+import { periodHref, periodRange, selectedPeriod, shiftPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
 import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { counted, outingDates } from "@/lib/finance/spending";
+import { counted, outingDates, sum } from "@/lib/finance/spending";
 import { dateLong, money, periodLabel } from "@/lib/format";
+import { TermijnHeader } from "@/components/pickers";
+import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 
@@ -40,8 +42,12 @@ const cents = (euros: number) => Math.round(euros * 100);
 const nameOf = (list: { id: number; name: string }[], none: string) => (id: number | null) =>
   id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
 
-/** Dashboard: free to spend, this termijn (total + per category), per week, where it goes, outings, balances and a few fun facts. */
-export default function OverviewPage() {
+/**
+ * Dashboard: free to spend and balances (now), the chosen termijn (`?termijn=`, total + netto + per category against
+ * the one before), per week, where it goes, outings and a few fun facts.
+ */
+export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
   const today = getToday();
   const raw = repository.listSpendings();
   const categories = repository.listCategories();
@@ -52,23 +58,33 @@ export default function OverviewPage() {
     .map((s) => toInsightSpending(s, dates))
     .filter((s) => s.day <= today);
   const cycle = repository.periodCycle();
-  const period = periodAt(cycle, today);
+  const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), today);
+  const isCurrent = period.start === current.start;
   const previousPeriod = shiftPeriod(cycle, period, -1);
-  const thisPeriod = spendings.filter((s) => s.day >= period.start);
+  // The chosen termijn counts up to today when it's running, in full when it's over (nothing yet when it's ahead).
+  const asOf = Math.max(period.start, Math.min(today, period.end));
+  const range = periodRange({ start: period.start, end: asOf });
+  const received = sum(repository.listOneOffIncomes(range).map((income) => ({ amount: Math.round(income.amount * 100) })));
+  const thisPeriod = spendings.filter((s) => s.day >= period.start && s.day <= asOf);
   const categoryName = nameOf(categories, "Geen categorie");
   const counterpartyName = nameOf(repository.listCounterparties(), "Onbekend");
 
   return (
     <>
       <h1 className="text-2xl font-semibold">Overzicht</h1>
+      <TermijnHeader cycle={cycle} period={period} current={current} today={today} />
       <FreeToSpendCard current={repository.overview(today).current} today={today} />
       <div className="grid gap-6 md:grid-cols-2">
         <PeriodCard
-          comparison={periodComparison(spendings, period, previousPeriod, today)}
+          comparison={periodComparison(spendings, period, previousPeriod, asOf)}
           label={periodLabel(period, today)}
+          isCurrent={isCurrent}
+          received={received}
+          href={periodHref("/uitgaven", period, current)}
         />
         <CategoryPeriodCard
-          categories={categoryComparisons(spendings, period, previousPeriod, today).map(({ id, comparison }) => ({
+          isCurrent={isCurrent}
+          categories={categoryComparisons(spendings, period, previousPeriod, asOf).map(({ id, comparison }) => ({
             key: id === null ? "none" : String(id),
             name: categoryName(id),
             comparison,
@@ -80,8 +96,8 @@ export default function OverviewPage() {
           categoryName={categoryName}
           counterpartyName={counterpartyName}
         />
-        <WeeklyCard weeks={weeklyTotals(spendings, today)} />
-        <OutingsCard {...outingsSummary(outings, raw, today)} />
+        <WeeklyCard weeks={weeklyTotals(spendings, asOf)} isCurrent={isCurrent} />
+        <OutingsCard {...outingsSummary(outings, raw, asOf)} />
         <BalancesCard accounts={balances()} />
         <FactsCard facts={facts(spendings, today, counterpartyName)} />
       </div>

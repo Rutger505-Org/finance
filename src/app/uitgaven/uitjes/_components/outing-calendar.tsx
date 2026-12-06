@@ -1,26 +1,20 @@
-import { TermijnPicker } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toYMD, type Day } from "@/lib/finance/dates";
 import { weekday, weekdayNames } from "@/lib/finance/insights";
 import { outingCalendar, outingHref, type CalendarChip, type CalendarOuting } from "@/lib/finance/outing-calendar";
 import type { Period } from "@/lib/finance/period";
-import type { Cycle } from "@/lib/finance/schemas";
-import { dateLong, dateRange, money, moneyRounded, periodLabel } from "@/lib/format";
+import { dateLong, dateRange, money, moneyRounded } from "@/lib/format";
 import { HEAT_CLASSES } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 
-/** A termijn of outings as a Mon–Sun grid with day totals, tinted by amount. */
+/** A termijn of outings (picked by the page's TermijnPicker) as a Mon–Sun grid with day totals, tinted by amount. */
 export function OutingCalendar({
-  cycle,
   period,
-  current,
   today,
   outings,
 }: {
-  cycle: Cycle | undefined;
   period: Period;
-  current: Period;
   today: Day;
   outings: CalendarOuting[];
 }) {
@@ -28,16 +22,15 @@ export function OutingCalendar({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
+      <CardHeader>
         <div className="space-y-1">
-          <CardTitle className="first-letter:uppercase">{periodLabel(period, today)}</CardTitle>
+          <CardTitle>Agenda</CardTitle>
           <CardDescription className="tabular-nums">
             {calendar.count === 0
               ? "Geen uitjes deze termijn"
               : `${calendar.count} ${calendar.count === 1 ? "uitje" : "uitjes"} · ${money(calendar.total)}`}
           </CardDescription>
         </div>
-        <TermijnPicker cycle={cycle} period={period} current={current} />
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-1">

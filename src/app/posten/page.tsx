@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import { selectedScenario } from "@/server/scenario";
 import { SCENARIO_PARAM } from "@/lib/scenario";
-import { param } from "@/lib/url";
+import { param, searchString } from "@/lib/url";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -107,7 +107,12 @@ export default async function PostenPage({
       {selected.real && (
         <>
           <TransfersCard today={today} />
-          <FixedAccountCard day={day} today={today} />
+          <FixedAccountCard
+            day={day}
+            today={today}
+            // The shown scenario explicitly, also when it came from the cookie.
+            search={searchString({ ...params, [SCENARIO_PARAM]: String(selected.id) })}
+          />
         </>
       )}
     </>

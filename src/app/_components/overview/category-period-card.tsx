@@ -1,6 +1,6 @@
 "use client";
 
-import { PeriodChart, PeriodDifference } from "@/app/_components/overview/period-card";
+import { PeriodChart, PeriodDifference, termNames } from "@/app/_components/overview/period-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import type { PeriodComparison } from "@/lib/finance/insights";
@@ -14,15 +14,18 @@ export interface NamedComparison {
   comparison: PeriodComparison;
 }
 
-/** The termijn card for one category, picked from a list (biggest this termijn first). */
-export function CategoryPeriodCard({ categories }: { categories: NamedComparison[] }) {
+/** The termijn card for one category, picked from a list (biggest in the chosen termijn first). */
+export function CategoryPeriodCard({ categories, isCurrent }: { categories: NamedComparison[]; isCurrent: boolean }) {
+  const names = termNames(isCurrent);
   const [key, setKey] = useState(categories[0]?.key);
   if (categories.length === 0) {
     return (
       <Card>
         <CardHeader>
           <CardTitle>Per categorie</CardTitle>
-          <CardDescription>Nog geen uitgaven deze of vorige termijn.</CardDescription>
+          <CardDescription>
+            Nog geen uitgaven in deze termijn of de {names.previous.toLowerCase()}.
+          </CardDescription>
         </CardHeader>
       </Card>
     );
@@ -32,7 +35,7 @@ export function CategoryPeriodCard({ categories }: { categories: NamedComparison
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
-          <CardDescription>Deze termijn per categorie</CardDescription>
+          <CardDescription>{names.chosen} per categorie</CardDescription>
           <Select
             aria-label="Categorie"
             className="w-auto max-w-[60%]"
@@ -48,11 +51,11 @@ export function CategoryPeriodCard({ categories }: { categories: NamedComparison
         </div>
         <CardTitle className="text-2xl tabular-nums">{money(selected.comparison.total)}</CardTitle>
         <CardDescription>
-          <PeriodDifference comparison={selected.comparison} />
+          <PeriodDifference comparison={selected.comparison} isCurrent={isCurrent} />
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <PeriodChart comparison={selected.comparison} />
+        <PeriodChart comparison={selected.comparison} isCurrent={isCurrent} />
       </CardContent>
     </Card>
   );

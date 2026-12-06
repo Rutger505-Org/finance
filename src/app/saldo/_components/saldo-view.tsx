@@ -47,6 +47,12 @@ export function SaldoView({ views, selected }: { views: AccountView[]; selected:
 
   return (
     <>
+      <ParamPicker
+        param={ACCOUNT_PARAM}
+        label="Rekening"
+        value={valueOf(view.key)}
+        options={views.map((v) => ({ value: valueOf(v.key), label: v.label }))}
+      />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {views.map((v) => {
           const latest = v.checkpoints[0];
@@ -81,13 +87,7 @@ export function SaldoView({ views, selected }: { views: AccountView[]; selected:
         })}
       </div>
       <Card>
-        <CardHeader className="space-y-3">
-          <ParamPicker
-            param={ACCOUNT_PARAM}
-            label="Rekening"
-            value={valueOf(view.key)}
-            options={views.map((v) => ({ value: valueOf(v.key), label: v.label }))}
-          />
+        <CardHeader>
           <CardTitle>{view.label}: afgelopen 2 termijnen</CardTitle>
           <CardDescription>
             Verwacht saldo aan het eind van elke dag; bij elk checkpoint begint

@@ -11,8 +11,8 @@ const ANCHOR = "vaste-lastenrekening";
 const nextLabel = (nextDue: Day | null, day: Day) =>
   nextDue === null ? "gestopt" : relativeDate(nextDue, day);
 
-/** Required balance of the fixed-costs account on `day` (real scenario), reserved per expense, with date navigation via `?datum=`. */
-export function FixedAccountCard({ day, today }: { day: Day; today: Day }) {
+/** Required balance of the fixed-costs account on `day` (real scenario), reserved per expense, with date navigation via `?datum=` (keeping the other params in `search`). */
+export function FixedAccountCard({ day, today, search }: { day: Day; today: Day; search: string }) {
   const overview = repository.overview(day);
   const expenses = [...overview.expenses].sort(
     (a, b) =>
@@ -29,7 +29,7 @@ export function FixedAccountCard({ day, today }: { day: Day; today: Day }) {
             {dateLong(day)}
           </p>
         </div>
-        <DateNav day={day} today={today} path="/posten" anchor={ANCHOR} />
+        <DateNav day={day} today={today} path="/posten" search={search} anchor={ANCHOR} />
       </div>
 
       {overview.warnings.map((warning) => (
