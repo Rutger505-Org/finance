@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
     { source: "/inkomsten", destination: "/posten", permanent: false },
     { source: "/vaste-lasten", destination: "/posten", permanent: false },
     { source: "/uitjes", destination: "/uitgaven/uitjes", permanent: false },
+    { source: "/uitgaven/uitjes/overzicht", destination: "/uitgaven", permanent: false },
     { source: "/tegenrekeningen", destination: "/uitgaven/tegenrekeningen", permanent: false },
   ],
   typescript: {

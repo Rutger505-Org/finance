@@ -113,7 +113,7 @@ export interface RecurringTotal {
 }
 
 export interface OutingsSummary {
-  /** All outings in range, recurring and one-off. */
+  /** All outings, recurring and one-off. */
   count: number;
   total: number;
   /** Sorted by total (highest first), then name. */
@@ -123,25 +123,19 @@ export interface OutingsSummary {
   oneOff: { count: number; total: number };
 }
 
-/**
- * Totals per recurring name (`recurring`, from `recurringOutings` over all outings) and of the one-off rest, for
- * outings dated within `range` (inclusive); without a range all outings count, undated ones too.
- */
+/** Totals per recurring name (`recurring`, from `recurringOutings`) and of the one-off rest, over all outings. */
 export function outingsSummary(
   outings: { id: number; name: string; date: string | null }[],
   totals: Map<number, number>,
   recurring: TrendGroup[],
-  range?: { start: Day; end: Day },
 ): OutingsSummary {
   const names = new Set(recurring.map((g) => g.name));
   const groups = new Map<string, { count: number; total: number }>();
   const oneOff = { count: 0, total: 0 };
   for (const outing of outings) {
-    const day = outing.date === null ? null : parseDay(outing.date);
-    if (range && (day === null || day < range.start || day > range.end)) continue;
     const total = totals.get(outing.id) ?? 0;
     const key = outingKey(outing.name);
-    if (day !== null && names.has(key)) {
+    if (outing.date !== null && names.has(key)) {
       const group = groups.get(key) ?? { count: 0, total: 0 };
       group.count += 1;
       group.total += total;
@@ -196,9 +190,3 @@ export function periodTotals(groups: TrendGroup[], periods: Period[]): { name: s
     ),
   }));
 }
-
-/** First and last day of the `count` termijnen ending with `current`. */
-export const lastPeriods = (cycle: Cycle | undefined, current: Period, count: number): Period => ({
-  start: shiftPeriod(cycle, current, -(count - 1)).start,
-  end: current.end,
-});

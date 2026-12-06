@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   chartPeriods,
   labelIndices,
-  lastPeriods,
   outingsSummary,
   periodTotals,
   niceTicks,
@@ -119,18 +118,6 @@ describe("outings overview", () => {
     expect(summary).toMatchObject({ count: 7, total: 10501 });
   });
 
-  test("summary within a range keeps recurring names, drops undated", () => {
-    const summary = outingsSummary(outings, totals, recurring, {
-      start: parseDay("2026-01-15"),
-      end: parseDay("2026-02-14"),
-    });
-    expect(summary.recurring).toEqual([
-      { name: "Quiz Night", count: 1, total: 2001, average: 2001 },
-      { name: "Bowling", count: 1, total: 1500, average: 1500 },
-    ]);
-    expect(summary.oneOff).toEqual({ count: 2, total: 4000 });
-    expect(summary.total).toBe(7501);
-  });
 
   test("empty summary", () => {
     expect(outingsSummary([], new Map(), [])).toEqual({
@@ -177,17 +164,5 @@ describe("outings overview", () => {
       { name: "Bowling", values: [0, 1500, 1500] },
       { name: "Quiz Night", values: [1000, 2001, 0] },
     ]);
-  });
-
-  test("last n termijnen", () => {
-    const current = {
-      start: parseDay("2026-04-15"),
-      end: parseDay("2026-05-14"),
-    };
-    expect(lastPeriods(monthly15, current, 1)).toEqual(current);
-    expect(lastPeriods(monthly15, current, 3)).toEqual({
-      start: parseDay("2026-02-15"),
-      end: current.end,
-    });
   });
 });
