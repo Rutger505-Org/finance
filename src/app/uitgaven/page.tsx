@@ -13,7 +13,7 @@ import {
   trendHref,
 } from "@/lib/finance/outing-trend";
 import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
-import { counted, sum } from "@/lib/finance/spending";
+import { counted, outingLinesInRange, sum } from "@/lib/finance/spending";
 import { spendingOverview } from "@/lib/finance/spending-overview";
 import { dateCompact, money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
@@ -60,7 +60,12 @@ export default async function SpendingPage({
     counterparties: repository.listCounterparties(),
   };
   const spendings = repository.listSpendings(range);
-  const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
+  // Outing spendings count in the termijn of the outing's date, so a tikkie paid after pay day stays with its outing.
+  const all = outingLinesInRange(
+    repository.listSpendings().map((s) => ({ ...s, amount: cents(s.amount) })),
+    lookups.outings,
+    range,
+  );
   // Excluded categories count nowhere here, also not in an outing's bucket, so the buckets add up to the total.
   const lines = counted(all, lookups.categories);
   const excludedCount = all.length - lines.length;
