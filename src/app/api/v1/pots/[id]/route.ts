@@ -1,0 +1,24 @@
+import { potPatch } from "@/lib/finance/schemas";
+import { repository } from "@/server/finance";
+import { handle, type IdContext, json, noContent, parseId, readJson } from "@/server/http";
+
+export const dynamic = "force-dynamic";
+
+export function GET(_request: Request, { params }: IdContext) {
+  return handle(async () => json(repository.getPot(parseId((await params).id))));
+}
+
+export function PATCH(request: Request, { params }: IdContext) {
+  return handle(async () => {
+    const id = parseId((await params).id);
+    return json(repository.updatePot(id, potPatch.parse(await readJson(request))));
+  });
+}
+
+/** Its spendings stay, without pot. */
+export function DELETE(_request: Request, { params }: IdContext) {
+  return handle(async () => {
+    repository.deletePot(parseId((await params).id));
+    return noContent();
+  });
+}

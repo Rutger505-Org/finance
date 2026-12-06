@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { counted } from "./spending";
 import { spendingOverview, termijnSpendings } from "./spending-overview";
 
 const outings = [
@@ -63,6 +64,33 @@ describe("spending overview", () => {
     expect(overview.recurring.map((r) => r.name)).toEqual(["Board Games", "Quiz Night"]);
   });
 
+  test("pot spendings and excluded categories, filtered out by counted, land in no bucket", () => {
+    const categories = [
+      { id: 1, excluded: false },
+      { id: 2, excluded: true },
+    ];
+    const fromPot = (amount: number, categoryId: number | null, outingId: number | null) => ({
+      ...line(amount, categoryId, outingId),
+      potId: 7,
+    });
+    const lines = counted(
+      [
+        { ...line(500, 1, null), potId: null },
+        fromPot(900, 1, null),
+        fromPot(300, 1, 1),
+        fromPot(200, 2, 3),
+        line(400, 2, null),
+        line(100, 1, 3),
+      ],
+      categories,
+    );
+    const overview = spendingOverview(lines, outings, recurring);
+    expect(overview.total).toBe(600);
+    expect(overview.categories).toEqual([{ id: 1, amount: 500, count: 1 }]);
+    expect(overview.recurring).toEqual([]);
+    expect(overview.otherOutings).toEqual({ amount: 100, count: 1, outings: 1 });
+  });
+
   test("empty", () => {
     expect(spendingOverview([], outings, recurring)).toEqual({
       total: 0,
@@ -104,5 +132,24 @@ describe("termijn spendings", () => {
     expect(result.overview.total).toBe(4650);
     expect(result.overview.recurring).toEqual([{ name: "Quiz Night", amount: 3200, count: 2, outings: 2 }]);
     expect(result.overview.otherOutings).toEqual({ amount: 900, count: 1, outings: 1 });
+    expect(result.fromPots).toEqual({ count: 0, amount: 0 });
+  });
+
+  test("pot spendings out of the buckets and the excluded count, kept for the list", () => {
+    const result = termijnSpendings(
+      [
+        spending("2026-03-11", 5.5, 1, null),
+        { ...spending("2026-03-12", 20, 1, null), potId: 1 },
+        { ...spending("2026-03-13", 4, 2, null), potId: 1 }, // pot spending in an excluded category: only a pot one
+        spending("2026-03-14", 8, 2, null),
+      ],
+      { outings, categories },
+      { from: "2026-03-01", to: "2026-03-31" },
+      recurring,
+    );
+    expect(result.spendings).toHaveLength(4);
+    expect(result.fromPots).toEqual({ count: 2, amount: 2400 });
+    expect(result.excluded).toEqual({ count: 1, amount: 800 });
+    expect(result.overview.total).toBe(550);
   });
 });

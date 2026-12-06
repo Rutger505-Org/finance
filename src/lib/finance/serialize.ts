@@ -36,6 +36,7 @@ export function serializeOverview(o: Overview) {
       cycle: t.cycle,
       amount: euros(t.amount),
       source: t.source,
+      account: t.account,
       income: t.income ?? null,
       next: isoDay(t.next),
     })),
@@ -47,6 +48,7 @@ export function serializeOverview(o: Overview) {
           daysLeft: o.current.daysLeft ?? null,
           additions: o.current.additions.map(movement),
           deductions: o.current.deductions.map(movement),
+          toWithdraw: euros(o.current.toWithdraw),
           free: euros(o.current.free),
           perDay: o.current.perDay === undefined ? null : euros(o.current.perDay),
         }
@@ -57,7 +59,8 @@ export function serializeOverview(o: Overview) {
       income: euros(o.monthly.income),
       costs: euros(o.monthly.costs),
       transfer: euros(o.monthly.transfer),
-      left: euros(o.monthly.income - o.monthly.transfer),
+      buffer: euros(o.monthly.buffer),
+      left: euros(o.monthly.income - o.monthly.transfer - o.monthly.buffer),
     },
     warnings: o.warnings,
   };

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "480b1014-6e12-4ef8-889c-cc21d2996b6e",
+  "id": "15644280-e24e-4e13-82b6-8d1673f46e49",
   "prevId": "89db07b9-59b1-4668-904c-47fe2dff9c1b",
   "tables": {
     "balance": {
@@ -131,6 +131,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "buffer_withdrawal_id": {
+          "name": "buffer_withdrawal_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "plan_kind": {
           "name": "plan_kind",
           "type": "text",
@@ -210,6 +217,13 @@
           ],
           "isUnique": false
         },
+        "booked_line_buffer_withdrawal_idx": {
+          "name": "booked_line_buffer_withdrawal_idx",
+          "columns": [
+            "buffer_withdrawal_id"
+          ],
+          "isUnique": false
+        },
         "booked_line_plan_idx": {
           "name": "booked_line_plan_idx",
           "columns": [
@@ -257,8 +271,95 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "booked_line_buffer_withdrawal_id_buffer_withdrawal_id_fk": {
+          "name": "booked_line_buffer_withdrawal_id_buffer_withdrawal_id_fk",
+          "tableFrom": "booked_line",
+          "tableTo": "buffer_withdrawal",
+          "columnsFrom": [
+            "buffer_withdrawal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "buffer_withdrawal": {
+      "name": "buffer_withdrawal",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "date": {
+          "name": "date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "time": {
+          "name": "time",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "buffer_withdrawal_date_idx": {
+          "name": "buffer_withdrawal_date_idx",
+          "columns": [
+            "date"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -790,6 +891,87 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "pot": {
+      "name": "pot",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount_per_term": {
+          "name": "amount_per_term",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "from_date": {
+          "name": "from_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "until_date": {
+          "name": "until_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "active": {
+          "name": "active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "scenario_ids": {
+          "name": "scenario_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "savings_account": {
       "name": "savings_account",
       "columns": {
@@ -999,13 +1181,6 @@
           "autoincrement": false,
           "default": false
         },
-        "start_date": {
-          "name": "start_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -1050,6 +1225,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "buffer_iban": {
+          "name": "buffer_iban",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "updated_at": {
@@ -1125,6 +1307,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "pot_id": {
+          "name": "pot_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "note": {
           "name": "note",
           "type": "text",
@@ -1159,6 +1348,13 @@
           "name": "spending_outing_idx",
           "columns": [
             "outing_id"
+          ],
+          "isUnique": false
+        },
+        "spending_pot_idx": {
+          "name": "spending_pot_idx",
+          "columns": [
+            "pot_id"
           ],
           "isUnique": false
         }
@@ -1196,6 +1392,19 @@
           "tableTo": "counterparty",
           "columnsFrom": [
             "counterparty_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "spending_pot_id_pot_id_fk": {
+          "name": "spending_pot_id_pot_id_fk",
+          "tableFrom": "spending",
+          "tableTo": "pot",
+          "columnsFrom": [
+            "pot_id"
           ],
           "columnsTo": [
             "id"

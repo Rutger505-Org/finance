@@ -26,11 +26,11 @@ import {
 import { periodHref, periodRange, selectedPeriod, shiftPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
 import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { counted, outingDates, sum } from "@/lib/finance/spending";
+import { counted, inCountingRange, outingDates, potTotals, sum } from "@/lib/finance/spending";
 import { dateLong, money, periodLabel } from "@/lib/format";
 import { TermijnHeader } from "@/components/pickers";
 import { param, type SearchParams } from "@/lib/url";
-import { today as getToday, repository } from "@/server/finance";
+import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +66,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const range = periodRange({ start: period.start, end: asOf });
   const received = sum(repository.listOneOffIncomes(range).map((income) => ({ amount: Math.round(income.amount * 100) })));
   const thisPeriod = spendings.filter((s) => s.day >= period.start && s.day <= asOf);
+  // Pot spendings don't count; the note says how many fell in the same days (by the same counting rule).
+  const fromPots = potTotals(inCountingRange(raw, dates, range).map((s) => ({ ...s, amount: cents(s.amount) })));
   const categoryName = nameOf(categories, "Geen categorie");
   const counterpartyName = nameOf(repository.listCounterparties(), "Onbekend");
 
@@ -81,6 +83,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           isCurrent={isCurrent}
           received={received}
           href={periodHref("/uitgaven", period, current)}
+          note={
+            fromPots.count > 0
+              ? `${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee.`
+              : undefined
+          }
         />
         <CategoryPeriodCard
           isCurrent={isCurrent}
@@ -123,7 +130,7 @@ function outingsSummary(
 }
 
 function balances(): AccountBalance[] {
-  const latest = (account: "current" | "fixed"): AccountBalance => {
+  const latest = (account: "current" | "fixed" | "buffer"): AccountBalance => {
     const row = repository.listBalances({ account, limit: 1 })[0];
     return {
       key: account,
@@ -135,6 +142,7 @@ function balances(): AccountBalance[] {
   return [
     latest("current"),
     latest("fixed"),
+    ...(hasBufferAccount() ? [latest("buffer")] : []),
     ...repository.listSavingsAccounts().map(
       (account): AccountBalance => {
         const amount = savingsBalance(account);

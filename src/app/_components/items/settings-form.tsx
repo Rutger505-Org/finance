@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import type { Settings, Transfer } from "@/lib/finance/schemas";
+import { transferAccount, type Settings, type TransferAccount } from "@/lib/finance/schemas";
 import { amountText, parseAmount } from "@/lib/format";
 import { useId, useState, useTransition } from "react";
 import { CycleFields, cycleState, cycleValue, type CycleState } from "./cycle-fields";
@@ -18,11 +18,12 @@ interface TransferState {
   mode: "auto" | "fixed" | "income";
   amount: string;
   income: string;
+  account: TransferAccount;
 }
 
 let nextKey = 0;
 
-function transferState(transfer?: Transfer): TransferState {
+function transferState(transfer?: Settings["transfers"][number]): TransferState {
   const amount = transfer?.amount ?? "auto";
   return {
     key: nextKey++,
@@ -31,6 +32,7 @@ function transferState(transfer?: Transfer): TransferState {
     mode: amount === "auto" ? "auto" : typeof amount === "number" ? "fixed" : "income",
     amount: typeof amount === "number" ? amountText(amount) : "",
     income: typeof amount === "object" ? String(amount.income) : "",
+    account: transfer ? transferAccount(transfer) : "fixed",
   };
 }
 
@@ -45,7 +47,8 @@ export function SettingsForm({
   amounts: string[];
 }) {
   const formId = useId();
-  const [transfers, setTransfers] = useState(() => settings.transfers.map(transferState));
+  const [transfers, setTransfers] = useState(() => settings.transfers.map((t) => transferState(t)));
+  const [bufferIban, setBufferIban] = useState(settings.bufferIban ?? "");
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
   const savedKeys = transfers.slice(0, settings.transfers.length).map((t) => t.key);
@@ -55,7 +58,7 @@ export function SettingsForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const value: { name: string; cycle: unknown; amount: unknown }[] = [];
+    const value: { name: string; cycle: unknown; amount: unknown; account?: TransferAccount }[] = [];
     for (const [index, t] of transfers.entries()) {
       let amount: unknown = "auto";
       if (t.mode === "fixed") {
@@ -71,10 +74,11 @@ export function SettingsForm({
         }
         amount = { income: Number(t.income) };
       }
-      value.push({ name: t.name, cycle: cycleValue(t.cycle), amount });
+      // Omitted = fixed, like settings saved before there was a buffer account.
+      value.push({ name: t.name, cycle: cycleValue(t.cycle), amount, ...(t.account === "buffer" && { account: t.account }) });
     }
     startTransition(async () => {
-      setResult(await saveSettings({ transfers: value }));
+      setResult(await saveSettings({ transfers: value, bufferIban: bufferIban.trim() || null }));
     });
   }
 
@@ -113,6 +117,18 @@ export function SettingsForm({
             <CycleFields value={t.cycle} onChange={(cycle) => update(t.key, { cycle })} idPrefix={id} />
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
+                <Label htmlFor={`${id}-account`}>Naar</Label>
+                <Select
+                  id={`${id}-account`}
+                  value={t.account}
+                  onChange={(event) => update(t.key, { account: event.target.value as TransferAccount })}
+                  className="w-48"
+                >
+                  <option value="fixed">Vaste lasten</option>
+                  <option value="buffer">Buffer (potjes)</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
                 <Label htmlFor={`${id}-mode`}>Bedrag</Label>
                 <Select
                   id={`${id}-mode`}
@@ -120,7 +136,9 @@ export function SettingsForm({
                   onChange={(event) => update(t.key, { mode: event.target.value as TransferState["mode"] })}
                   className="w-56"
                 >
-                  <option value="auto">Automatisch (de rest)</option>
+                  <option value="auto">
+                    {t.account === "buffer" ? "Automatisch (inleg potjes)" : "Automatisch (de rest)"}
+                  </option>
                   <option value="fixed">Vast bedrag</option>
                   <option value="income">Heel inkomen</option>
                 </Select>
@@ -160,6 +178,16 @@ export function SettingsForm({
           </fieldset>
         );
       })}
+      <div className="max-w-sm space-y-1">
+        <Label htmlFor={`${formId}-buffer-iban`}>IBAN bufferrekening (optioneel)</Label>
+        <Input
+          id={`${formId}-buffer-iban`}
+          value={bufferIban}
+          onChange={(event) => setBufferIban(event.target.value)}
+          placeholder="NL91 ABNA 0417 1643 00"
+          className="font-mono"
+        />
+      </div>
       <div className="flex flex-wrap gap-3">
         <Button
           type="button"

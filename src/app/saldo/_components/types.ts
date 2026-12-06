@@ -5,9 +5,15 @@ import type { BalanceCheckpoint, BalancePoint } from "@/components/charts";
 /** Search param of the account shown on Saldo; left out for the current account. */
 export const ACCOUNT_PARAM = "rekening";
 
-/** URL value of an account: "lopend", "vast" or "spaar-<id>". */
+const ACCOUNT_KEYS: Record<Exclude<BalanceAccount, "savings">, string> = {
+  current: "lopend",
+  fixed: "vast",
+  buffer: "buffer",
+};
+
+/** URL value of an account: "lopend", "vast", "buffer" or "spaar-<id>". */
 export const accountKey = (account: BalanceAccount, savingsAccountId: number | null): string =>
-  account === "current" ? "lopend" : account === "fixed" ? "vast" : `spaar-${savingsAccountId}`;
+  account === "savings" ? `spaar-${savingsAccountId}` : ACCOUNT_KEYS[account];
 
 /** One change of an account's balance; amounts in cents. */
 export interface ChangeItem {
@@ -25,7 +31,7 @@ export interface ChangeItem {
 
 /** Everything the Saldo page shows of one account; amounts in cents. */
 export interface AccountView {
-  /** `?rekening=` value: "lopend", "vast" or "spaar-<id>" (see accountKey). */
+  /** `?rekening=` value: "lopend", "vast", "buffer" or "spaar-<id>" (see accountKey). */
   key: string;
   label: string;
   account: BalanceAccount;

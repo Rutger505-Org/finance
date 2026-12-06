@@ -47,13 +47,14 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
+    pots: repository.listPots(),
   };
   const allSpendings = repository.listSpendings();
   // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
   const names = recurringNames(lookups.outings);
-  // The counting rule (outing spendings in the termijn of the outing's date) and excluded categories out of the
-  // buckets, so they add up to the total; the list shows the same spendings as the totals, by payment date.
-  const { spendings, lines, excluded, overview } = termijnSpendings(allSpendings, lookups, range, names);
+  // The counting rule (outing spendings in the termijn of the outing's date); excluded categories and pot spendings
+  // out of the buckets, so they add up to the total; the list shows the same spendings as the totals, by payment date.
+  const { spendings, lines, excluded, fromPots, overview } = termijnSpendings(allSpendings, lookups, range, names);
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const { total } = overview;
@@ -120,6 +121,8 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
             uitjes en overige uitjes
             {excluded.count > 0 &&
               `; ${excluded.count} in uitgesloten categorieën (${money(excluded.amount)}) ${excluded.count === 1 ? "telt" : "tellen"} niet mee`}
+            {fromPots.count > 0 &&
+              `; ${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee`}
             .
           </CardDescription>
         </CardHeader>

@@ -106,6 +106,41 @@ export const savingsTransfer = sqliteTable(
   ],
 );
 
+/**
+ * A pot: a virtual part of the buffer account for irregular purchases. Every termijn from `from` on it gets
+ * `amountPerTerm`; spendings with its `potId` come off it.
+ */
+export const pot = sqliteTable("pot", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  amountPerTerm: integer("amount_per_term").notNull(),
+  /** YYYY-MM-DD: the termijn containing it is the first to contribute. */
+  from: text("from_date").notNull(),
+  /** YYYY-MM-DD: the termijn containing it is the last to contribute; null = no end. */
+  until: text("until_date"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  scenarioIds: scenarioIds(),
+  note: text("note"),
+  ...timestamps,
+});
+
+/** Real money moved from the buffer account back to the current account. Always positive. Not per pot. */
+export const bufferWithdrawal = sqliteTable(
+  "buffer_withdrawal",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** YYYY-MM-DD */
+    date: text("date").notNull(),
+    /** HH:MM, as `spending.time`. */
+    time: text("time"),
+    amount: integer("amount").notNull(),
+    description: text("description").notNull(),
+    note: text("note"),
+    ...timestamps,
+  },
+  (table) => [index("buffer_withdrawal_date_idx").on(table.date)],
+);
+
 /** A checkpoint: the real balance of an account at the end of `date`, or at `time` that day. */
 export const balance = sqliteTable(
   "balance",
@@ -129,6 +164,8 @@ export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
   /** Amounts in euros, as in `settingsSchema`. */
   transfers: text("transfers", { mode: "json" }).$type<Settings["transfers"]>().notNull(),
+  /** Uppercase without spaces. */
+  bufferIban: text("buffer_iban"),
   updatedAt: timestamps.updatedAt,
 });
 
@@ -197,12 +234,15 @@ export const spending = sqliteTable(
     categoryId: integer("category_id").references(() => category.id, { onDelete: "set null" }),
     outingId: integer("outing_id").references(() => outing.id, { onDelete: "set null" }),
     counterpartyId: integer("counterparty_id").references(() => counterparty.id, { onDelete: "set null" }),
+    /** Paid for from this pot: comes off the pot, doesn't count in spending insights or free to spend. */
+    potId: integer("pot_id").references(() => pot.id, { onDelete: "set null" }),
     note: text("note"),
     ...timestamps,
   },
   (table) => [
     index("spending_date_idx").on(table.date),
     index("spending_outing_idx").on(table.outingId),
+    index("spending_pot_idx").on(table.potId),
   ],
 );
 
@@ -226,7 +266,8 @@ export const oneOffIncome = sqliteTable(
 );
 
 /**
- * A statement line that has been booked: as (part of) a spending, one-off income or savings transfer, linked to a
+ * A statement line that has been booked: as (part of) a spending, one-off income, savings transfer or buffer
+ * withdrawal, linked to a
  * plan occurrence, or skipped (old data only). Exactly one of those per line. Lines themselves aren't stored.
  */
 export const bookedLine = sqliteTable(
@@ -249,6 +290,9 @@ export const bookedLine = sqliteTable(
       () => savingsTransfer.id,
       { onDelete: "cascade" },
     ),
+    bufferWithdrawalId: integer("buffer_withdrawal_id").references(() => bufferWithdrawal.id, {
+      onDelete: "cascade",
+    }),
     /**
      * Linked to a plan occurrence (see `planLink`): `planIncomeId` for income, `planExpenseId` for expense and
      * refund, `planTransfer` (name in settings) for transfer, each with `planDate`; fixed has none of them.
@@ -268,6 +312,7 @@ export const bookedLine = sqliteTable(
     index("booked_line_spending_idx").on(table.spendingId),
     index("booked_line_one_off_income_idx").on(table.oneOffIncomeId),
     index("booked_line_savings_transfer_idx").on(table.savingsTransferId),
+    index("booked_line_buffer_withdrawal_idx").on(table.bufferWithdrawalId),
     index("booked_line_plan_idx").on(table.planKind),
   ],
 );

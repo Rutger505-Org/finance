@@ -263,9 +263,25 @@ export interface Savings {
 export const transferAmountSchema = z.union([z.literal("auto"), euros, z.strictObject({ income: id })]);
 export type TransferAmount = z.infer<typeof transferAmountSchema>;
 
-/** Recurring transfer from the current account to the fixed-costs account. */
-export const transferSchema = z.strictObject({ name, cycle: cycleSchema, amount: transferAmountSchema });
+/** Where a transfer from the current account goes: the fixed-costs account or the buffer account (pots). */
+export const transferAccountSchema = z.enum(["fixed", "buffer"]);
+export type TransferAccount = z.infer<typeof transferAccountSchema>;
+
+/** Recurring transfer from the current account to the fixed-costs account (default) or the buffer account. */
+export const transferSchema = z.strictObject({
+  name,
+  cycle: cycleSchema,
+  amount: transferAmountSchema,
+  account: transferAccountSchema
+    .optional()
+    .describe(
+      'Destination; omitted = "fixed". For a buffer transfer "auto" is the active pots\' contributions per termijn, spread over the auto buffer transfers.',
+    ),
+});
 export type Transfer = z.infer<typeof transferSchema>;
+
+/** A transfer's destination; old settings without `account` go to the fixed-costs account. */
+export const transferAccount = (transfer: { account?: TransferAccount }): TransferAccount => transfer.account ?? "fixed";
 
 export const settingsSchema = z.strictObject({
   /** Names are unique: booked lines link a transfer by name. */
@@ -274,11 +290,16 @@ export const settingsSchema = z.strictObject({
     .min(1)
     .max(10)
     .superRefine((transfers, ctx) => uniqueValues(transfers.map((transfer) => transfer.name), ctx)),
+  bufferIban: iban
+    .nullable()
+    .optional()
+    .describe("IBAN of the buffer account (pots), to recognise its lines; omitted on PUT = keep the saved one."),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const defaultSettings: Settings = {
   transfers: [{ name: "Overboeking naar vaste lasten", cycle: { type: "monthly", day: 1 }, amount: "auto" }],
+  bufferIban: null,
 };
 
 /** Income ids the transfers take their amount from. */
@@ -288,8 +309,8 @@ export function linkedIncomeIds(settings: Settings): number[] {
   );
 }
 
-/** Accounts with checkpoints: the two of `accountSchema` and the savings accounts. */
-export const balanceAccountSchema = z.enum(["current", "fixed", "savings"]);
+/** Accounts with checkpoints: the two of `accountSchema`, the buffer account (pots) and the savings accounts. */
+export const balanceAccountSchema = z.enum(["current", "fixed", "buffer", "savings"]);
 export type BalanceAccount = z.infer<typeof balanceAccountSchema>;
 
 /** A checkpoint: the real balance at the end of `date`, or at `time` that day. */
@@ -328,6 +349,106 @@ export const savingsAccountDto = z.strictObject({
   transfers: z.array(savingsTransferDto),
 });
 export type SavingsAccountDto = z.infer<typeof savingsAccountDto>;
+
+/**
+ * A pot: a virtual part of the buffer account for irregular purchases (clothes, a bike). Every termijn from `from`
+ * on it gets `amountPerTerm`; spendings linked to it (`potId`) come off it. No cap.
+ */
+const potFields = {
+  name,
+  /** Contribution per termijn (pay period of the main income). */
+  amountPerTerm: euros,
+  from: isoDate.describe(
+    "First day it gets contributions: the termijn containing it counts in full, then one per termijn.",
+  ),
+  until: isoDate
+    .nullable()
+    .describe("Last day it gets contributions (the termijn containing it counts); null = no end. The pot keeps its balance."),
+  /** Inactive or not in the real scenario: no contributions at all (paused); its spendings still come off it. */
+  active: z.boolean(),
+  /** Scenarios it belongs to; null for all. Only the real scenario's active pots get contributions. */
+  scenarioIds: scenarioIdsSchema,
+  note,
+};
+const potCreateFields = {
+  ...potFields,
+  /** Defaults to today. */
+  from: potFields.from.optional(),
+  until: potFields.until.optional(),
+  active: potFields.active.optional(),
+  scenarioIds: scenarioIdsSchema.optional(),
+  note: note.optional(),
+};
+export const potCreate = z.strictObject(potCreateFields).superRefine(boundsInOrder);
+export const potPatch = z.strictObject(potFields).partial().superRefine(boundsInOrder);
+export const potDto = z.strictObject({ id, ...potFields });
+export type PotCreate = z.infer<typeof potCreate>;
+export type PotPatch = z.infer<typeof potPatch>;
+export type PotDto = z.infer<typeof potDto>;
+
+/** What a pot has had and spent per termijn. */
+export const potTermDto = z.strictObject({
+  /** First and last day of the termijn, inclusive. */
+  start: isoDate,
+  end: isoDate,
+  contributed: euros,
+  spent: signedEuros,
+});
+export const potSummaryDto = z.strictObject({
+  ...potDto.shape,
+  /** Contributions from `from` through the current termijn (or `until`'s); 0 when inactive or not in the real scenario. */
+  contributed: euros,
+  /** Linked spendings through today (negative ones, money back, lower it). */
+  spent: signedEuros,
+  /** contributed − spent. */
+  balance: signedEuros,
+  /** Oldest first, from the termijn of `from` (or the first spending, if earlier) through the current one. */
+  perTerm: z.array(potTermDto),
+  /** spent / number of termijnen in `perTerm`; null without any. */
+  averageSpentPerTerm: signedEuros.nullable(),
+});
+export const potsSummaryDto = z.strictObject({
+  pots: z.array(potSummaryDto),
+  buffer: z.strictObject({
+    /** Sum of the pots' balances. */
+    pots: signedEuros,
+    /** Pot spendings not yet moved back to the current account: Σ pot spendings − Σ buffer withdrawals, all time. */
+    toWithdraw: signedEuros,
+    /** Expected balance of the buffer account today from its latest checkpoint; null without one. */
+    expected: signedEuros.nullable(),
+    /** Its latest checkpoint, null without one. */
+    balance: z.strictObject({ amount: signedEuros, date: isoDate, time: clockTime.nullable() }).nullable(),
+    /** Planned contribution of all active pots of the real scenario per termijn. */
+    perTerm: euros,
+  }),
+});
+export type PotTermDto = z.infer<typeof potTermDto>;
+export type PotSummaryDto = z.infer<typeof potSummaryDto>;
+export type PotsSummaryDto = z.infer<typeof potsSummaryDto>;
+
+const withdrawalAmount = euros.refine((value) => value > 0, { message: "Bedrag moet groter dan 0 zijn" });
+
+/** Money moved from the buffer account back to the current account (pot purchases paid from current). Not per pot. */
+const bufferWithdrawalFields = {
+  date: isoDate,
+  /** Time on `date`, null when unknown; ordered against checkpoints like a spending's. */
+  time: clockTime.nullable(),
+  amount: withdrawalAmount,
+  description: transferDescription,
+  note,
+};
+export const bufferWithdrawalCreate = z.strictObject({
+  ...bufferWithdrawalFields,
+  /** Defaults to today. */
+  date: isoDate.optional(),
+  time: clockTime.nullable().optional(),
+  note: note.optional(),
+});
+export const bufferWithdrawalDto = z.strictObject({ id, ...bufferWithdrawalFields });
+export const bufferWithdrawalFilter = z.strictObject({ from: isoDate.optional(), to: isoDate.optional() });
+export type BufferWithdrawalCreate = z.infer<typeof bufferWithdrawalCreate>;
+export type BufferWithdrawalDto = z.infer<typeof bufferWithdrawalDto>;
+export type BufferWithdrawalFilter = z.infer<typeof bufferWithdrawalFilter>;
 
 const optionalId = id.nullable();
 
@@ -449,6 +570,8 @@ const spendingFields = {
   categoryId: optionalId,
   outingId: optionalId,
   counterpartyId: optionalId,
+  /** Paid for from this pot: it comes off the pot and doesn't count in spending insights or free to spend. */
+  potId: optionalId,
   note,
 };
 export const spendingCreate = z.strictObject({
@@ -460,6 +583,7 @@ export const spendingCreate = z.strictObject({
   categoryId: optionalId.optional(),
   outingId: optionalId.optional(),
   counterpartyId: optionalId.optional(),
+  potId: optionalId.optional(),
   note: note.optional(),
 });
 export const spendingPatch = z.strictObject(spendingFields).partial();
@@ -470,6 +594,7 @@ export const spendingFilter = z.strictObject({
   categoryId: z.coerce.number().pipe(id).optional(),
   outingId: z.coerce.number().pipe(id).optional(),
   counterpartyId: z.coerce.number().pipe(id).optional(),
+  potId: z.coerce.number().pipe(id).optional(),
 });
 export type SpendingCreate = z.infer<typeof spendingCreate>;
 export type SpendingPatch = z.infer<typeof spendingPatch>;
@@ -527,6 +652,19 @@ export const savingsBooking = z.strictObject({
 });
 export type SavingsBooking = z.infer<typeof savingsBooking>;
 
+/**
+ * Current-account lines that are money back from the buffer account (a buffer withdrawal). `amount` defaults to
+ * the sum of the lines, `date` to the first line's.
+ */
+export const bufferBooking = z.strictObject({
+  description: transferDescription,
+  note: note.optional(),
+  date: isoDate.optional(),
+  time: clockTime.nullable().optional(),
+  amount: withdrawalAmount.optional(),
+});
+export type BufferBooking = z.infer<typeof bufferBooking>;
+
 export const planLinkKind = z.enum(["income", "expense", "refund", "transfer", "fixed"]);
 export type PlanLinkKind = z.infer<typeof planLinkKind>;
 
@@ -558,6 +696,7 @@ export const booking = z.union([
   z.strictObject({ lines, spending: spendingCreate }),
   z.strictObject({ lines, income: oneOffIncomeCreate }),
   z.strictObject({ lines, savings: savingsBooking }),
+  z.strictObject({ lines, buffer: bufferBooking }),
   z.strictObject({ lines, plan: planBooking }),
   z.strictObject({ lines, skip: skipBooking }),
 ]);
@@ -566,6 +705,7 @@ const bookingTarget = z.union([
   z.strictObject({ spending: spendingCreate }),
   z.strictObject({ income: oneOffIncomeCreate }),
   z.strictObject({ savings: savingsBooking }),
+  z.strictObject({ buffer: bufferBooking }),
   z.strictObject({ plan: planBooking }),
 ]);
 export const bookings = z
@@ -597,6 +737,7 @@ export const bookedLineDto = z.strictObject({
   spendingId: id.nullable(),
   oneOffIncomeId: id.nullable(),
   savingsTransferId: id.nullable(),
+  bufferWithdrawalId: id.nullable(),
   plan: planBooking.nullable(),
   /** Old bookings only. */
   skip: z.string().nullable(),
@@ -632,10 +773,13 @@ export const configSchema = z
     expenses: z.array(
       z.strictObject({ id: id.optional(), ...expenseCreateFields }).superRefine(boundsInOrder),
     ),
+    /** Omitted: the pots stay as they are. */
+    pots: z.array(z.strictObject({ id: id.optional(), ...potCreateFields }).superRefine(boundsInOrder)).optional(),
   })
   .superRefine((config, ctx) => {
     uniqueIds(config.incomes, ctx, "incomes");
     uniqueIds(config.expenses, ctx, "expenses");
+    if (config.pots) uniqueIds(config.pots, ctx, "pots");
     const incomeIds = new Set(config.incomes.flatMap((income) => income.id ?? []));
     config.settings.transfers.forEach((transfer, index) => {
       if (typeof transfer.amount === "object" && !incomeIds.has(transfer.amount.income)) {

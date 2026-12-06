@@ -38,6 +38,7 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
+    pots: repository.listPots(),
   };
   const allSpendings = repository.listSpendings();
   const linked = allSpendings.filter((s) => s.outingId !== null);

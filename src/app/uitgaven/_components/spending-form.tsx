@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import type { CategoryDto, CounterpartyDto, OutingDto, SpendingDto } from "@/lib/finance/schemas";
+import type { CategoryDto, CounterpartyDto, OutingDto, PotDto, SpendingDto } from "@/lib/finance/schemas";
 import { amountText, parseAmount } from "@/lib/format";
 import { useId, useState, useTransition } from "react";
 
@@ -14,6 +14,7 @@ export interface Lookups {
   categories: CategoryDto[];
   outings: OutingDto[];
   counterparties: CounterpartyDto[];
+  pots: PotDto[];
 }
 
 const NEW_OUTING = "new";
@@ -40,6 +41,7 @@ export function SpendingForm({
   const [description, setDescription] = useState(spending?.description ?? "");
   const [categoryId, setCategoryId] = useState(text(spending?.categoryId));
   const [outingId, setOutingId] = useState(text(spending?.outingId));
+  const [potId, setPotId] = useState(text(spending?.potId));
   const [outingName, setOutingName] = useState("");
   const [outingDate, setOutingDate] = useState(spending?.date ?? today);
   const [counterpartyId, setCounterpartyId] = useState(text(spending?.counterpartyId));
@@ -80,6 +82,7 @@ export function SpendingForm({
         categoryId: idOrNull(categoryId),
         outingId: outing,
         counterpartyId: idOrNull(counterpartyId),
+        potId: idOrNull(potId),
         note: note.trim() || null,
       });
       setResult(response);
@@ -160,6 +163,19 @@ export function SpendingForm({
             ))}
           </Select>
         </div>
+        {(lookups.pots.length > 0 || potId !== "") && (
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-pot`}>Potje</Label>
+            <Select id={`${id}-pot`} value={potId} onChange={(event) => setPotId(event.target.value)}>
+              <option value="">Geen</option>
+              {lookups.pots.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
       </div>
       {outingId === NEW_OUTING && (
         <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">

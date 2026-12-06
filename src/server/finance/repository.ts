@@ -1,5 +1,12 @@
 import { isoDay, type Day } from "@/lib/finance/dates";
-import { planChanges, reconcile, type Change, type PlanLine, type Reconciliation } from "@/lib/finance/balances";
+import {
+  planChanges,
+  reconcile,
+  type Change,
+  type PlanAccount,
+  type PlanLine,
+  type Reconciliation,
+} from "@/lib/finance/balances";
 import {
   buildOverview,
   dueDays,
@@ -20,6 +27,10 @@ import {
   type BookedLineFilter,
   type Booking,
   type BalanceDto,
+  type BufferBooking,
+  type BufferWithdrawalCreate,
+  type BufferWithdrawalDto,
+  type BufferWithdrawalFilter,
   type CategoryCreate,
   type CategoryDto,
   type CategoryPatch,
@@ -41,6 +52,10 @@ import {
   type OutingDto,
   type OutingPatch,
   type PlanBooking,
+  type PotCreate,
+  type PotDto,
+  type PotPatch,
+  type PotsSummaryDto,
   type Rebook,
   type SavingsAccountCreate,
   type SavingsAccountDto,
@@ -61,6 +76,7 @@ import {
 } from "@/lib/finance/schemas";
 import { parseDay } from "@/lib/finance/dates";
 import { mainIncome } from "@/lib/finance/period";
+import { potsPerTerm, potSummary, toWithdraw } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
@@ -71,6 +87,7 @@ import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 const {
   balance,
   bookedLine,
+  bufferWithdrawal,
   category,
   counterparty,
   counterpartyAlias,
@@ -78,6 +95,7 @@ const {
   income,
   oneOffIncome,
   outing,
+  pot,
   savingsAccount,
   savingsTransfer,
   scenario,
@@ -94,6 +112,8 @@ type CounterpartyRow = typeof counterparty.$inferSelect;
 type SpendingRow = typeof spending.$inferSelect;
 type OneOffIncomeRow = typeof oneOffIncome.$inferSelect;
 type SavingsTransferRow = typeof savingsTransfer.$inferSelect;
+type PotRow = typeof pot.$inferSelect;
+type BufferWithdrawalRow = typeof bufferWithdrawal.$inferSelect;
 
 const toCents = (euros: number) => Math.round(euros * 100);
 const toEuros = (cents: number) => cents / 100;
@@ -135,6 +155,45 @@ const boundsOf = (row: { from: string | null; until: string | null }): Required<
 /** "from 2026-01-01 until 2026-12-31", the set sides only. */
 const boundsLabel = (row: { from: string | null; until: string | null }) =>
   [row.from && `from ${row.from}`, row.until && `until ${row.until}`].filter(Boolean).join(" ");
+
+function potDto(row: PotRow): PotDto {
+  return {
+    id: row.id,
+    name: row.name,
+    amountPerTerm: toEuros(row.amountPerTerm),
+    from: row.from,
+    until: row.until,
+    active: row.active,
+    scenarioIds: row.scenarioIds,
+    note: row.note,
+  };
+}
+
+/** A pot row as `PotInput`; `contributing` false (inactive, other scenario) gives no contributions. */
+const potInput = (row: PotRow, contributing = true) => ({
+  id: row.id,
+  amountPerTerm: contributing ? row.amountPerTerm : 0,
+  from: parseDay(row.from),
+  until: row.until === null ? null : parseDay(row.until),
+});
+
+function potValues(input: PotPatch) {
+  return {
+    ...input,
+    amountPerTerm: input.amountPerTerm === undefined ? undefined : toCents(input.amountPerTerm),
+  };
+}
+
+function bufferWithdrawalDto(row: BufferWithdrawalRow): BufferWithdrawalDto {
+  return {
+    id: row.id,
+    date: row.date,
+    time: row.time,
+    amount: toEuros(row.amount),
+    description: row.description,
+    note: row.note,
+  };
+}
 
 function balanceDto(row: BalanceRow): BalanceDto {
   return {
@@ -252,6 +311,7 @@ function bookedLineDto(row: BookedLineRow): BookedLineDto {
     spendingId: row.spendingId,
     oneOffIncomeId: row.oneOffIncomeId,
     savingsTransferId: row.savingsTransferId,
+    bufferWithdrawalId: row.bufferWithdrawalId,
     plan: planOf(row),
     skip: row.skipReason,
   };
@@ -274,6 +334,7 @@ function spendingDto(row: SpendingRow): SpendingDto {
     categoryId: row.categoryId,
     outingId: row.outingId,
     counterpartyId: row.counterpartyId,
+    potId: row.potId,
     note: row.note,
   };
 }
@@ -346,9 +407,12 @@ function conflict(error: unknown, message: string): never {
   throw error;
 }
 
-/** Upserts the settings row. */
+/** Upserts the settings row; `bufferIban` undefined keeps the saved one. */
 function writeSettings(db: Pick<Db, "insert">, value: Settings) {
-  const set = { transfers: value.transfers };
+  const set = {
+    transfers: value.transfers,
+    ...(value.bufferIban === undefined ? {} : { bufferIban: value.bufferIban && normalizeIban(value.bufferIban) }),
+  };
   db.insert(settings)
     .values({ id: 1, ...set })
     .onConflictDoUpdate({ target: settings.id, set })
@@ -366,9 +430,14 @@ export function createRepository(db: Db) {
     return row ? expenseDto(row) : notFound("Expense", id);
   }
 
+  function getPot(id: number): PotDto {
+    const row = db.select().from(pot).where(eq(pot.id, id)).get();
+    return row ? potDto(row) : notFound("Pot", id);
+  }
+
   function getSettings(): Settings {
     const row = db.select().from(settings).where(eq(settings.id, 1)).get();
-    return row ? { transfers: row.transfers } : defaultSettings;
+    return row ? { transfers: row.transfers, bufferIban: row.bufferIban } : defaultSettings;
   }
 
   /** A transfer may only take its amount from an income that exists. */
@@ -402,7 +471,12 @@ export function createRepository(db: Db) {
     if (missing.length) throw new HttpError(400, `${path}: scenario ${missing.join(", ")} does not exist`);
   }
 
-  /** Active incomes and expenses of the real scenario, in cents. */
+  /** Active pots of the real scenario, in cents. */
+  function activePots(real = realScenarioId()) {
+    return inScenario(db.select().from(pot).where(eq(pot.active, true)).orderBy(asc(pot.id)).all(), real);
+  }
+
+  /** Active incomes, expenses and pots of the real scenario, in cents. */
   function planInput(): PlanInput {
     const real = realScenarioId();
     return {
@@ -418,6 +492,7 @@ export function createRepository(db: Db) {
         ...transfer,
         amount: typeof transfer.amount === "number" ? toCents(transfer.amount) : transfer.amount,
       })),
+      pots: activePots(real).map((row) => potInput(row)),
     };
   }
 
@@ -482,6 +557,24 @@ export function createRepository(db: Db) {
     );
   }
 
+  /** A withdrawal is real money that moved: not in the future. */
+  function insertBufferWithdrawal(target: Db | Tx, input: BufferWithdrawalCreate, today: Day): BufferWithdrawalDto {
+    const date = input.date ?? isoDay(today);
+    if (date > isoDay(today)) throw new HttpError(400, "date: a buffer withdrawal can't be in the future");
+    const row = target
+      .insert(bufferWithdrawal)
+      .values({
+        date,
+        time: input.time ?? null,
+        amount: toCents(input.amount),
+        description: input.description,
+        note: input.note ?? null,
+      })
+      .returning()
+      .get();
+    return bufferWithdrawalDto(row);
+  }
+
   /** A transfer is real money that moved: not in the future. */
   function insertSavingsTransfer(target: Db | Tx, input: SavingsTransferCreate, today: Day): SavingsTransferDto {
     const date = input.date ?? isoDay(today);
@@ -506,8 +599,13 @@ export function createRepository(db: Db) {
   }
 
   /** Foreign keys aren't enforced (bun:sqlite has them off), so check references here. */
-  function assertRefs(refs: { categoryId?: number | null; outingId?: number | null; counterpartyId?: number | null }) {
-    const missing = (table: typeof category | typeof outing | typeof counterparty, id: number) =>
+  function assertRefs(refs: {
+    categoryId?: number | null;
+    outingId?: number | null;
+    counterpartyId?: number | null;
+    potId?: number | null;
+  }) {
+    const missing = (table: typeof category | typeof outing | typeof counterparty | typeof pot, id: number) =>
       !db.select({ id: table.id }).from(table).where(eq(table.id, id)).get();
     if (refs.categoryId != null && missing(category, refs.categoryId)) {
       throw new HttpError(400, `categoryId: category ${refs.categoryId} does not exist`);
@@ -517,6 +615,9 @@ export function createRepository(db: Db) {
     }
     if (refs.counterpartyId != null && missing(counterparty, refs.counterpartyId)) {
       throw new HttpError(400, `counterpartyId: counterparty ${refs.counterpartyId} does not exist`);
+    }
+    if (refs.potId != null && missing(pot, refs.potId)) {
+      throw new HttpError(400, `potId: pot ${refs.potId} does not exist`);
     }
   }
 
@@ -552,6 +653,7 @@ export function createRepository(db: Db) {
         categoryId,
         outingId: input.outingId ?? null,
         counterpartyId: input.counterpartyId ?? null,
+        potId: input.potId ?? null,
         note: input.note ?? null,
       })
       .returning()
@@ -759,11 +861,13 @@ export function createRepository(db: Db) {
     spending?: SpendingCreate;
     income?: OneOffIncomeCreate;
     savings?: SavingsTransferCreate;
+    buffer?: BufferWithdrawalCreate;
     plan?: PlanBooking;
   };
+  type Booked = SpendingDto | OneOffIncomeDto | SavingsTransferDto | BufferWithdrawalDto | null;
 
   const skipGone =
-    "skipping is no longer possible: book the lines as a spending, income (one-off income), savings (savings transfer) or plan (income, expense, refund, transfer or fixed)";
+    "skipping is no longer possible: book the lines as a spending, income (one-off income), savings (savings transfer), buffer (buffer withdrawal) or plan (income, expense, refund, transfer or fixed)";
 
   /** Validates a booking item; errors start with `path`. */
   function prepareBooking(
@@ -793,6 +897,7 @@ export function createRepository(db: Db) {
       prefixed("", () => assertPlan(item.plan, item.lines, "plan", input()));
       return { lines: item.lines, plan: item.plan };
     }
+    if ("buffer" in item) return { lines: item.lines, buffer: prepareBuffer(item.buffer, item.lines, path) };
     const { account, amount, date, ...rest } = item.savings;
     const total = item.lines.reduce(
       (sum, line) => sum + toCents(line.amount),
@@ -818,11 +923,20 @@ export function createRepository(db: Db) {
     };
   }
 
-  function insertBooking(
-    tx: Tx,
-    item: Prepared,
-    today: Day,
-  ): SpendingDto | OneOffIncomeDto | SavingsTransferDto | null {
+  /** Money back from the buffer account: in on the current account, amount defaults to the lines' sum. */
+  function prepareBuffer(buffer: BufferBooking, lines: BookingLine[], path: string): BufferWithdrawalCreate {
+    const { amount, date, ...rest } = buffer;
+    const total = lines.reduce((sum, line) => sum + toCents(line.amount), 0);
+    if (amount === undefined && total <= 0) {
+      throw new HttpError(
+        400,
+        `${path}.buffer.amount: the lines add up to ${toEuros(total)}, but a buffer withdrawal is money in (positive)`,
+      );
+    }
+    return { ...rest, date: date ?? lines[0].date, amount: amount ?? toEuros(total) };
+  }
+
+  function insertBooking(tx: Tx, item: Prepared, today: Day): Booked {
     const spent = item.spending
       ? insertSpending(tx, item.spending, today)
       : null;
@@ -832,6 +946,7 @@ export function createRepository(db: Db) {
     const transfer = item.savings
       ? insertSavingsTransfer(tx, item.savings, today)
       : null;
+    const withdrawal = item.buffer ? insertBufferWithdrawal(tx, item.buffer, today) : null;
     for (const line of item.lines) {
       tx.insert(bookedLine)
         .values({
@@ -841,16 +956,17 @@ export function createRepository(db: Db) {
           spendingId: spent?.id ?? null,
           oneOffIncomeId: received?.id ?? null,
           savingsTransferId: transfer?.id ?? null,
+          bufferWithdrawalId: withdrawal?.id ?? null,
           ...planColumns(item.plan ?? null),
           skipReason: null,
         })
         .run();
     }
-    return spent ?? received ?? transfer;
+    return spent ?? received ?? transfer ?? withdrawal;
   }
 
   /** Every booked line linked to the plan, named after its item, for reconciling. */
-  function planLines(account: "current" | "fixed"): PlanLine[] {
+  function planLines(account: PlanAccount): PlanLine[] {
     const incomeNames = new Map(
       db
         .select({ id: income.id, name: income.name })
@@ -919,6 +1035,138 @@ export function createRepository(db: Db) {
             };
         }
       });
+  }
+
+    /**
+   * An account's checkpoints, each compared with what it should have been, and its expected balance per day
+   * from `from` through `until`: the real scenario's incomes, expenses and transfers (buffer transfers on the
+   * current and buffer account), the spendings and one-off incomes (current account), the savings transfers and
+   * buffer withdrawals (both sides) and the planned withdrawals after `today` (savings; earlier ones are history,
+   * the real ones are transfers).
+   */
+  function reconcileAccount(
+    account: BalanceAccount,
+    savingsAccountId: number | null,
+    from: Day,
+    until: Day,
+    today: Day,
+  ): Reconciliation {
+    const rows = db
+      .select()
+      .from(balance)
+      .where(
+        and(
+          eq(balance.account, account),
+          savingsAccountId === null ? undefined : eq(balance.savingsAccountId, savingsAccountId),
+        ),
+      )
+      .all();
+    const checkpoints = rows.map((row) => ({ id: row.id, day: parseDay(row.date), time: row.time, amount: row.amount }));
+    const first = Math.min(from, ...checkpoints.map((checkpoint) => checkpoint.day));
+    const after = first - 1;
+    let changes: Change[];
+    const transfers = db
+      .select({ transfer: savingsTransfer, account: savingsAccount.name })
+      .from(savingsTransfer)
+      .innerJoin(savingsAccount, eq(savingsAccount.id, savingsTransfer.savingsAccountId))
+      .where(
+        and(
+          gte(savingsTransfer.date, isoDay(after + 1)),
+          lte(savingsTransfer.date, isoDay(until)),
+          account === "savings" ? eq(savingsTransfer.savingsAccountId, savingsAccountId ?? -1) : undefined,
+        ),
+      )
+      .all();
+    if (account === "savings") {
+      const withdrawals = savingsAccountId === null ? [] : getSavingsAccount(savingsAccountId).withdrawals;
+      changes = withdrawals
+        .map((w): Change => ({ day: parseDay(w.date), time: null, name: w.name, amount: -toCents(w.amount), kind: "withdrawal" }))
+        .filter((change) => change.day > Math.max(after, today) && change.day <= until);
+      for (const { transfer } of transfers) {
+        changes.push({
+          day: parseDay(transfer.date),
+          time: transfer.time,
+          name: transfer.description,
+          amount: -transfer.amount,
+          kind: transfer.amount > 0 ? "toCurrent" : "fromCurrent",
+        });
+      }
+    } else {
+      changes = planChanges(
+        planInput(),
+        account,
+        after,
+        until,
+        planLines(account),
+      );
+      const withdrawals = db
+        .select()
+        .from(bufferWithdrawal)
+        .where(and(gte(bufferWithdrawal.date, isoDay(after + 1)), lte(bufferWithdrawal.date, isoDay(until))))
+        .all();
+      if (account !== "fixed") {
+        for (const row of withdrawals) {
+          changes.push({
+            day: parseDay(row.date),
+            time: row.time,
+            name: row.description,
+            amount: account === "current" ? row.amount : -row.amount,
+            kind: account === "current" ? "fromBuffer" : "toCurrent",
+          });
+        }
+      }
+      if (account === "current") {
+        const rows = db
+          .select()
+          .from(spending)
+          .where(and(gte(spending.date, isoDay(after + 1)), lte(spending.date, isoDay(until))))
+          .all();
+        for (const row of rows) {
+          changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: -row.amount, kind: "spending" });
+        }
+        const incomes = db
+          .select()
+          .from(oneOffIncome)
+          .where(and(gte(oneOffIncome.date, isoDay(after + 1)), lte(oneOffIncome.date, isoDay(until))))
+          .all();
+        for (const row of incomes) {
+          changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: row.amount, kind: "oneOffIncome" });
+        }
+        for (const { transfer, account: name } of transfers) {
+          changes.push({
+            day: parseDay(transfer.date),
+            time: transfer.time,
+            name: `${name}: ${transfer.description}`,
+            amount: transfer.amount,
+            kind: transfer.amount > 0 ? "fromSavings" : "toSavings",
+          });
+        }
+      }
+    }
+    return reconcile(checkpoints, changes, from, until);
+  }
+
+  /**
+   * Pot spendings minus buffer withdrawals up to a checkpoint: what its balance misses because pot purchases
+   * haven't come back from the buffer account yet. Same day: with a time after the checkpoint's, it's after it.
+   */
+  function toWithdrawAt(checkpoint: { date: string; time: string | null }) {
+    const upTo = <T extends { date: string; time: string | null }>(row: T) =>
+      row.date < checkpoint.date ||
+      (row.date === checkpoint.date && (checkpoint.time === null || row.time === null || row.time <= checkpoint.time));
+    const spendings = db
+      .select({ potId: spending.potId, date: spending.date, time: spending.time, amount: spending.amount })
+      .from(spending)
+      .where(and(isNotNull(spending.potId), lte(spending.date, checkpoint.date)))
+      .all()
+      .filter(upTo);
+    const withdrawals = db
+      .select({ date: bufferWithdrawal.date, time: bufferWithdrawal.time, amount: bufferWithdrawal.amount })
+      .from(bufferWithdrawal)
+      .where(lte(bufferWithdrawal.date, checkpoint.date))
+      .all()
+      .filter(upTo);
+    return toWithdraw(spendings, withdrawals);
   }
 
   /** Lazily, once: the real scenario's plan, for validating plan links. */
@@ -1165,6 +1413,7 @@ export function createRepository(db: Db) {
             filter.categoryId ? eq(spending.categoryId, filter.categoryId) : undefined,
             filter.outingId ? eq(spending.outingId, filter.outingId) : undefined,
             filter.counterpartyId ? eq(spending.counterpartyId, filter.counterpartyId) : undefined,
+            filter.potId ? eq(spending.potId, filter.potId) : undefined,
           ),
         )
         .orderBy(desc(spending.date), sql`${spending.time} is null`, desc(spending.time), desc(spending.id))
@@ -1252,10 +1501,7 @@ export function createRepository(db: Db) {
      * All or nothing: an already booked line is a 409 and nothing is saved. Returns the created spending,
      * one-off income or savings transfer per booking (null for a plan item).
      */
-    book(
-      items: Booking[],
-      today: Day,
-    ): (SpendingDto | OneOffIncomeDto | SavingsTransferDto | null)[] {
+    book(items: Booking[], today: Day): Booked[] {
       const keys = items.flatMap((item) => item.lines.map((line) => line.key));
       const booked = db
         .select({ key: bookedLine.key })
@@ -1278,10 +1524,7 @@ export function createRepository(db: Db) {
      * is deleted; 400 when another line not in `keys` belongs to it too) and `booking` is made from the lines'
      * saved key, date and amount, in the order of `keys`.
      */
-    rebook(
-      input: Rebook,
-      today: Day,
-    ): SpendingDto | OneOffIncomeDto | SavingsTransferDto | null {
+    rebook(input: Rebook, today: Day): Booked {
       return db.transaction((tx) => {
         const rows = tx
           .select()
@@ -1304,6 +1547,7 @@ export function createRepository(db: Db) {
             table: savingsTransfer,
             label: "savings transfer",
           },
+          { field: "bufferWithdrawalId", table: bufferWithdrawal, label: "buffer withdrawal" },
         ] as const;
         for (const { field, table, label } of owners) {
           const column = bookedLine[field];
@@ -1361,6 +1605,12 @@ export function createRepository(db: Db) {
       }
       if (row.savingsTransferId !== null) {
         throw new HttpError(409, `Line belongs to savings transfer ${row.savingsTransferId}; delete that transfer instead`);
+      }
+      if (row.bufferWithdrawalId !== null) {
+        throw new HttpError(
+          409,
+          `Line belongs to buffer withdrawal ${row.bufferWithdrawalId}; delete that withdrawal instead`,
+        );
       }
       db.delete(bookedLine).where(eq(bookedLine.key, key)).run();
     },
@@ -1489,7 +1739,7 @@ export function createRepository(db: Db) {
       if (current.real) throw new HttpError(409, "The real scenario can't be deleted; make another one real first");
       const linked = new Set(linkedIncomeIds(getSettings()));
       db.transaction((tx) => {
-        for (const table of [income, expense] as const) {
+        for (const table of [income, expense, pot] as const) {
           for (const row of tx.select({ id: table.id, name: table.name, scenarioIds: table.scenarioIds }).from(table).all()) {
             if (!row.scenarioIds?.includes(id)) continue;
             const rest = row.scenarioIds.filter((value) => value !== id);
@@ -1501,6 +1751,129 @@ export function createRepository(db: Db) {
           }
         }
         tx.delete(scenario).where(eq(scenario.id, id)).run();
+      });
+    },
+
+    listPots(): PotDto[] {
+      return db.select().from(pot).orderBy(sql`${pot.name} collate nocase`, asc(pot.id)).all().map(potDto);
+    },
+    getPot,
+    createPot(input: PotCreate, today: Day): PotDto {
+      assertScenarios(input.scenarioIds);
+      const row = db
+        .insert(pot)
+        .values({
+          ...potValues(input),
+          name: input.name,
+          amountPerTerm: toCents(input.amountPerTerm),
+          from: input.from ?? isoDay(today),
+        })
+        .returning()
+        .get();
+      return potDto(row);
+    },
+    updatePot(id: number, patch: PotPatch): PotDto {
+      assertScenarios(patch.scenarioIds);
+      if (patch.from !== undefined || patch.until !== undefined) {
+        const current = getPot(id);
+        const from = patch.from ?? current.from;
+        const until = patch.until === undefined ? current.until : patch.until;
+        if (until !== null && from > until) throw new HttpError(400, `until: ${until} is before from ${from}`);
+      }
+      const row = db.update(pot).set(potValues(patch)).where(eq(pot.id, id)).returning().get();
+      return row ? potDto(row) : notFound("Pot", id);
+    },
+    /** Its spendings stay, without pot: they count as normal spendings again. */
+    deletePot(id: number): void {
+      db.transaction((tx) => {
+        tx.update(spending).set({ potId: null }).where(eq(spending.potId, id)).run();
+        const row = tx.delete(pot).where(eq(pot.id, id)).returning().get();
+        if (!row) notFound("Pot", id);
+      });
+    },
+    /**
+     * Every pot with what it has had and spent through `today`, and the buffer account: the pots together, what is
+     * still to be withdrawn, its expected balance and the contribution per termijn of the real scenario's active pots.
+     */
+    potsSummary(today: Day): PotsSummaryDto {
+      const cycle = mainIncome(planInput().incomes)?.cycle;
+      const active = activePots();
+      const contributing = new Set(active.map((row) => row.id));
+      const spendings = db
+        .select({ potId: spending.potId, date: spending.date, amount: spending.amount })
+        .from(spending)
+        .where(isNotNull(spending.potId))
+        .all()
+        .map((row) => ({ potId: row.potId, day: parseDay(row.date), amount: row.amount }));
+      const pots = db
+        .select()
+        .from(pot)
+        .orderBy(sql`${pot.name} collate nocase`, asc(pot.id))
+        .all()
+        .map((row) => {
+          const summary = potSummary(potInput(row, contributing.has(row.id)), spendings, cycle, today);
+          return {
+            ...potDto(row),
+            contributed: toEuros(summary.contributed),
+            spent: toEuros(summary.spent),
+            balance: toEuros(summary.balance),
+            perTerm: summary.perTerm.map((term) => ({
+              start: isoDay(term.start),
+              end: isoDay(term.end),
+              contributed: toEuros(term.contributed),
+              spent: toEuros(term.spent),
+            })),
+            averageSpentPerTerm:
+              summary.averageSpentPerTerm === null ? null : Math.round(summary.averageSpentPerTerm) / 100,
+          };
+        });
+      const withdrawals = db
+        .select({ amount: bufferWithdrawal.amount })
+        .from(bufferWithdrawal)
+        .where(lte(bufferWithdrawal.date, isoDay(today)))
+        .all();
+      const latest = latestCheckpoint("buffer");
+      const expected = latest ? reconcileAccount("buffer", null, today, today, today).expected : null;
+      return {
+        pots,
+        buffer: {
+          pots: Math.round(pots.reduce((total, item) => total + toCents(item.balance), 0)) / 100,
+          toWithdraw: toEuros(toWithdraw(spendings.filter((row) => row.day <= today), withdrawals)),
+          expected: expected === null ? null : toEuros(expected),
+          balance: latest ? { amount: toEuros(latest.amount), date: latest.date, time: latest.time } : null,
+          perTerm: toEuros(potsPerTerm(active.map((row) => potInput(row)), cycle, today)),
+        },
+      };
+    },
+
+    listBufferWithdrawals(filter: BufferWithdrawalFilter = {}): BufferWithdrawalDto[] {
+      return db
+        .select()
+        .from(bufferWithdrawal)
+        .where(
+          and(
+            filter.from ? gte(bufferWithdrawal.date, filter.from) : undefined,
+            filter.to ? lte(bufferWithdrawal.date, filter.to) : undefined,
+          ),
+        )
+        .orderBy(
+          desc(bufferWithdrawal.date),
+          sql`${bufferWithdrawal.time} is null`,
+          desc(bufferWithdrawal.time),
+          desc(bufferWithdrawal.id),
+        )
+        .all()
+        .map(bufferWithdrawalDto);
+    },
+    createBufferWithdrawal(input: BufferWithdrawalCreate, today: Day): BufferWithdrawalDto {
+      return insertBufferWithdrawal(db, input, today);
+    },
+    /** Its statement lines count as not booked again. */
+    deleteBufferWithdrawal(id: number): void {
+      db.transaction((tx) => {
+        tx.delete(bookedLine).where(eq(bookedLine.bufferWithdrawalId, id)).run();
+        const row = tx.delete(bufferWithdrawal).where(eq(bufferWithdrawal.id, id)).returning().get();
+        if (!row) notFound("Buffer withdrawal", id);
       });
     },
 
@@ -1666,110 +2039,28 @@ export function createRepository(db: Db) {
       const row = db.delete(balance).where(eq(balance.id, id)).returning().get();
       if (!row) notFound("Balance", id);
     },
-    /**
-     * An account's checkpoints, each compared with what it should have been, and its expected balance per day
-     * from `from` through `until`: the real scenario's incomes, expenses and transfers, the spendings and
-     * one-off incomes (current account), the savings transfers (both sides) and the planned withdrawals after
-     * `today` (savings; earlier ones are history, the real ones are transfers).
-     */
-    reconcile(
-      account: BalanceAccount,
-      savingsAccountId: number | null,
-      from: Day,
-      until: Day,
-      today: Day,
-    ): Reconciliation {
-      const rows = db
-        .select()
-        .from(balance)
-        .where(
-          and(
-            eq(balance.account, account),
-            savingsAccountId === null ? undefined : eq(balance.savingsAccountId, savingsAccountId),
-          ),
-        )
-        .all();
-      const checkpoints = rows.map((row) => ({ id: row.id, day: parseDay(row.date), time: row.time, amount: row.amount }));
-      const first = Math.min(from, ...checkpoints.map((checkpoint) => checkpoint.day));
-      const after = first - 1;
-      let changes: Change[];
-      const transfers = db
-        .select({ transfer: savingsTransfer, account: savingsAccount.name })
-        .from(savingsTransfer)
-        .innerJoin(savingsAccount, eq(savingsAccount.id, savingsTransfer.savingsAccountId))
-        .where(
-          and(
-            gte(savingsTransfer.date, isoDay(after + 1)),
-            lte(savingsTransfer.date, isoDay(until)),
-            account === "savings" ? eq(savingsTransfer.savingsAccountId, savingsAccountId ?? -1) : undefined,
-          ),
-        )
-        .all();
-      if (account === "savings") {
-        const withdrawals = savingsAccountId === null ? [] : getSavingsAccount(savingsAccountId).withdrawals;
-        changes = withdrawals
-          .map((w): Change => ({ day: parseDay(w.date), time: null, name: w.name, amount: -toCents(w.amount), kind: "withdrawal" }))
-          .filter((change) => change.day > Math.max(after, today) && change.day <= until);
-        for (const { transfer } of transfers) {
-          changes.push({
-            day: parseDay(transfer.date),
-            time: transfer.time,
-            name: transfer.description,
-            amount: -transfer.amount,
-            kind: transfer.amount > 0 ? "toCurrent" : "fromCurrent",
-          });
-        }
-      } else {
-        changes = planChanges(
-          planInput(),
-          account,
-          after,
-          until,
-          planLines(account),
-        );
-        if (account === "current") {
-          const rows = db
-            .select()
-            .from(spending)
-            .where(and(gte(spending.date, isoDay(after + 1)), lte(spending.date, isoDay(until))))
-            .all();
-          for (const row of rows) {
-            changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: -row.amount, kind: "spending" });
-          }
-          const incomes = db
-            .select()
-            .from(oneOffIncome)
-            .where(and(gte(oneOffIncome.date, isoDay(after + 1)), lte(oneOffIncome.date, isoDay(until))))
-            .all();
-          for (const row of incomes) {
-            changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: row.amount, kind: "oneOffIncome" });
-          }
-          for (const { transfer, account: name } of transfers) {
-            changes.push({
-              day: parseDay(transfer.date),
-              time: transfer.time,
-              name: `${name}: ${transfer.description}`,
-              amount: transfer.amount,
-              kind: transfer.amount > 0 ? "fromSavings" : "toSavings",
-            });
-          }
-        }
-      }
-      return reconcile(checkpoints, changes, from, until);
-    },
+    reconcile: reconcileAccount,
 
     getConfig(): Config {
       return {
         settings: getSettings(),
         incomes: db.select().from(income).orderBy(asc(income.id)).all().map(incomeDto),
         expenses: db.select().from(expense).orderBy(asc(expense.id)).all().map(expenseDto),
+        pots: db.select().from(pot).orderBy(asc(pot.id)).all().map(potDto),
       };
     },
-    /** Replace every income, expense and the settings in one transaction. */
-    replaceConfig(config: Config): void {
+    /** Replace every income, expense, pot (when given) and the settings in one transaction. */
+    replaceConfig(config: Config, today: Day): void {
       db.transaction((tx) => {
         const knownIncomes = new Set(tx.select({ id: income.id }).from(income).all().map((r) => r.id));
         const knownExpenses = new Set(tx.select({ id: expense.id }).from(expense).all().map((r) => r.id));
+        const knownPots = new Set(tx.select({ id: pot.id }).from(pot).all().map((r) => r.id));
+        config.pots?.forEach((item, index) => {
+          assertScenarios(item.scenarioIds, `pots[${index}].scenarioIds`);
+          if (item.id !== undefined && !knownPots.has(item.id)) {
+            throw new HttpError(400, `pots[${index}].id: pot ${item.id} does not exist`);
+          }
+        });
         config.incomes.forEach((item, index) => {
           assertScenarios(item.scenarioIds, `incomes[${index}].scenarioIds`);
           if (item.id !== undefined && !knownIncomes.has(item.id)) {
@@ -1841,6 +2132,28 @@ export function createRepository(db: Db) {
           else tx.update(expense).set(values).where(eq(expense.id, id)).run();
         }
 
+        if (config.pots) {
+          const keepPots = config.pots.flatMap((item) => item.id ?? []);
+          const dropped = [...knownPots].filter((id) => !keepPots.includes(id));
+          if (dropped.length) {
+            tx.update(spending).set({ potId: null }).where(inArray(spending.potId, dropped)).run();
+            tx.delete(pot).where(inArray(pot.id, dropped)).run();
+          }
+          for (const { id, ...item } of config.pots) {
+            const values = {
+              name: item.name,
+              amountPerTerm: toCents(item.amountPerTerm),
+              from: item.from ?? isoDay(today),
+              until: item.until ?? null,
+              active: item.active ?? true,
+              scenarioIds: item.scenarioIds ?? null,
+              note: item.note ?? null,
+            };
+            if (id === undefined) tx.insert(pot).values(values).run();
+            else tx.update(pot).set(values).where(eq(pot.id, id)).run();
+          }
+        }
+
         writeSettings(tx, config.settings);
       });
     },
@@ -1851,7 +2164,11 @@ export function createRepository(db: Db) {
       return buildOverview(planInput(), today, {
         window,
         fixed: fixedBalance && { amount: fixedBalance.amount, date: parseDay(fixedBalance.date) },
-        current: currentBalance && { amount: currentBalance.amount, date: parseDay(currentBalance.date) },
+        current: currentBalance && {
+          amount: currentBalance.amount,
+          date: parseDay(currentBalance.date),
+          toWithdraw: toWithdrawAt(currentBalance),
+        },
       });
     },
     /** Cycle of the real scenario's main income, which sets the termijn (pay period); undefined = calendar months. */

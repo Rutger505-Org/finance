@@ -51,7 +51,7 @@ export function PeriodChart({ comparison, isCurrent }: { comparison: PeriodCompa
 /**
  * Spent in the chosen termijn (up to today for the current one) vs the same point of the one before, cumulative per
  * day, with the termijn's losse inkomsten and netto like Uitgaven → Overzicht; `label` names the termijn, `href` links
- * to it on Uitgaven.
+ * to it on Uitgaven, `note` is an extra line under the comparison (e.g. what doesn't count).
  */
 export function PeriodCard({
   comparison,
@@ -59,6 +59,7 @@ export function PeriodCard({
   isCurrent,
   received,
   href,
+  note,
 }: {
   comparison: PeriodComparison;
   label: string;
@@ -66,6 +67,8 @@ export function PeriodCard({
   /** Losse inkomsten in the same days, cents. */
   received: number;
   href: string;
+  /** Extra line under the comparison, e.g. what doesn't count. */
+  note?: string;
 }) {
   const { total, previousTotal, previous } = comparison;
   const { chosen, previous: before } = termNames(isCurrent);
@@ -87,7 +90,8 @@ export function PeriodCard({
         <CardDescription>{chosen} uitgegeven ({label})</CardDescription>
         <CardTitle className="text-2xl tabular-nums">{money(total)}</CardTitle>
         <CardDescription>
-          <PeriodDifference comparison={comparison} isCurrent={isCurrent} />{" "}
+          <PeriodDifference comparison={comparison} isCurrent={isCurrent} />
+          {note && ` ${note}`}{" "}
           <Link href={href} className="underline">
             Uitgaven
           </Link>

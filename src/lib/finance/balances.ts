@@ -10,7 +10,8 @@ import type { BalanceAccount } from "./schemas";
  *   account), spending, oneOffIncome (money in that isn't a regular income): the current account
  * - transfer, charge (direct debit), refund: the fixed-costs account
  * - fromSavings, toSavings: the current account's side of a savings transfer
- * - fromCurrent, toCurrent: the savings account's side; withdrawal (planned, after today): a savings account
+ * - toBuffer (a buffer transfer from the settings), fromBuffer (a buffer withdrawal): the current account's side
+ * - fromCurrent, toCurrent: the savings or buffer account's side; withdrawal (planned, after today): a savings account
  * - unplannedTransfer: a bank line moving money between the current and fixed-costs account outside the plan
  *   (both accounts)
  */
@@ -24,6 +25,8 @@ export type ChangeKind =
   | "oneOffIncome"
   | "fromSavings"
   | "toSavings"
+  | "toBuffer"
+  | "fromBuffer"
   | "fromCurrent"
   | "toCurrent"
   | "withdrawal"
@@ -123,20 +126,27 @@ export const changePosition = (change: Pick<Change, "day" | "time">) =>
 export const checkpointPosition = (checkpoint: Pick<Checkpoint, "day" | "time">) =>
   checkpoint.day * 1441 + (checkpoint.time ? minutes(checkpoint.time) : 1440);
 
+/** Accounts the plan moves money on. */
+export type PlanAccount = "current" | "fixed" | "buffer";
+
 /**
- * Changes of the current or fixed-costs account in (after, until] from the plan and the bank lines linked to it:
- * a planned occurrence with at least one linked line is replaced by its lines (real day, real amount; the
- * fixed-costs side the other way round), the rest counts as planned. `lines` are all linked lines, whatever
+ * Changes of the current, fixed-costs or buffer account in (after, until] from the plan and the bank lines linked
+ * to it: a planned occurrence with at least one linked line is replaced by its lines (real day, real amount; the
+ * fixed-costs and buffer side the other way round), the rest counts as planned. The buffer account only gets the
+ * transfers with account "buffer"; buffer withdrawals aren't in the plan. `lines` are all linked lines, whatever
  * their day, so an occurrence paid outside the range is still replaced. Charges of the fixed-costs account are
  * never linked: they aren't on the current account's statement.
  */
 export function planChanges(
   input: PlanInput,
-  account: "current" | "fixed",
+  account: PlanAccount,
   after: Day,
   until: Day,
   lines: PlanLine[] = [],
 ): Change[] {
+  const bufferTransfers = new Set(
+    input.transfers.filter((transfer) => transfer.account === "buffer").map((transfer) => transfer.name),
+  );
   const planned: (Change & { key: string | null })[] = [];
   const add = (
     key: string | null,
@@ -154,7 +164,12 @@ export function planChanges(
       if (kind === "income") add(key("income"), day, name, amount, "income");
       if (kind === "transfer")
         add(`transfer:${name}:${day}`, day, name, -amount, "transfer");
+      if (kind === "buffer")
+        add(`transfer:${name}:${day}`, day, name, -amount, "toBuffer");
       if (kind === "refund") add(key("refund"), day, name, amount, "refund");
+    } else if (account === "buffer") {
+      if (kind === "buffer")
+        add(`transfer:${name}:${day}`, day, name, amount, "fromCurrent");
     } else {
       if (kind === "transfer")
         add(`transfer:${name}:${day}`, day, name, amount, "transfer");
@@ -178,6 +193,15 @@ export function planChanges(
   }
 
   const sign = account === "current" ? 1 : -1;
+  const toBuffer = (link: PlanLink) => link.kind === "transfer" && bufferTransfers.has(link.transfer);
+  // Only the lines that touch this account: the buffer account has its transfers, the fixed-costs account the
+  // rest of the transfers, refunds and `fixed`.
+  const relevant = (link: PlanLink) =>
+    account === "current" ||
+    (account === "buffer"
+      ? toBuffer(link)
+      : link.kind !== "income" && link.kind !== "expense" && !toBuffer(link));
+  lines = lines.filter((line) => relevant(line.link));
   const real = new Map<string, number>();
   for (const line of lines) {
     const key = occurrenceKey(line.link);
@@ -189,17 +213,19 @@ export function planChanges(
   for (const line of lines) {
     if (line.day <= after || line.day > until) continue;
     const { link } = line;
-    if (
-      account === "fixed" &&
-      (link.kind === "income" || link.kind === "expense")
-    )
-      continue;
     const change: Change = {
       day: line.day,
       time: null,
       name: line.name,
       amount: sign * line.amount,
-      kind: link.kind === "fixed" ? "unplannedTransfer" : link.kind,
+      kind:
+        link.kind === "fixed"
+          ? "unplannedTransfer"
+          : toBuffer(link)
+            ? account === "current"
+              ? "toBuffer"
+              : "fromCurrent"
+            : link.kind,
     };
     if (link.kind !== "fixed") {
       change.plan = {
@@ -216,7 +242,7 @@ export function planChanges(
 /** The planned amount of a linked occurrence on this account's side; null when the item isn't in the plan. */
 function plannedAmount(
   input: PlanInput,
-  account: "current" | "fixed",
+  account: PlanAccount,
   link: Exclude<PlanLink, { kind: "fixed" }>,
 ) {
   const sign = account === "current" ? 1 : -1;
@@ -251,6 +277,7 @@ export const matches = (difference: number) => Math.abs(difference) < 100;
 export const accountLabel: Record<BalanceAccount, string> = {
   current: "Lopende rekening",
   fixed: "Vaste lastenrekening",
+  buffer: "Bufferrekening",
   savings: "Spaarrekening",
 };
 

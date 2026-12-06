@@ -2,6 +2,7 @@
 
 import {
   balanceCreate,
+  bufferWithdrawalCreate,
   categoryCreate,
   categoryPatch,
   counterpartyCreate,
@@ -15,6 +16,8 @@ import {
   oneOffIncomePatch,
   outingCreate,
   outingPatch,
+  potCreate,
+  potPatch,
   savingsAccountCreate,
   savingsAccountPatch,
   savingsTransferCreate,
@@ -216,4 +219,27 @@ export async function addSavingsTransfer(input: unknown) {
 
 export async function deleteSavingsTransfer(id: number) {
   return run(() => repository.deleteSavingsTransfer(id));
+}
+
+export async function savePot(id: number | null, input: unknown) {
+  return run(
+    () => (id === null ? repository.createPot(potCreate.parse(input), today()) : repository.updatePot(id, potPatch.parse(input))),
+    "Opgeslagen",
+  );
+}
+
+/** Its spendings stay, without pot. */
+export async function deletePot(id: number) {
+  return run(() => repository.deletePot(id));
+}
+
+export async function addBufferWithdrawal(input: unknown) {
+  return run(
+    () => repository.createBufferWithdrawal(bufferWithdrawalCreate.parse(input), today()),
+    "Overboeking opgeslagen",
+  );
+}
+
+export async function deleteBufferWithdrawal(id: number) {
+  return run(() => repository.deleteBufferWithdrawal(id));
 }
