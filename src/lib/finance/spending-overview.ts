@@ -1,0 +1,76 @@
+import { outingKey } from "./outing-trend";
+import { sum, totalsBy, type SpendingLine, type Total } from "./spending";
+
+/** One recurring outing name in a termijn; cents. */
+export interface RecurringBucket {
+  name: string;
+  amount: number;
+  /** Spendings in this bucket. */
+  count: number;
+  /** Distinct outings with a spending in this bucket. */
+  outings: number;
+}
+
+/**
+ * Spendings of one termijn split into buckets that don't overlap, so they add up to `total`: loose spendings (no
+ * outing) per category, each recurring outing name, and all other outings together. Cents.
+ */
+export interface SpendingOverview {
+  total: number;
+  /** Spendings without an outing per category (id null = no category), largest first. */
+  categories: Total[];
+  /** Largest first, then name. */
+  recurring: RecurringBucket[];
+  /** Outings whose name isn't recurring, undated ones and unknown ids. */
+  otherOutings: { amount: number; count: number; outings: number };
+}
+
+/**
+ * Buckets for `lines` (already filtered to the termijn and to counted categories). An outing counts as recurring
+ * when it is dated and its trimmed name is in `recurringNames` (from `recurringOutings`, like `outingsSummary`).
+ */
+export function spendingOverview(
+  lines: SpendingLine[],
+  outings: { id: number; name: string; date: string | null }[],
+  recurringNames: Set<string>,
+): SpendingOverview {
+  const byId = new Map(outings.map((outing) => [outing.id, outing]));
+  const loose: SpendingLine[] = [];
+  const recurring = new Map<string, { amount: number; count: number; ids: Set<number> }>();
+  const other = { amount: 0, count: 0, ids: new Set<number>() };
+
+  for (const line of lines) {
+    if (line.outingId === null) {
+      loose.push(line);
+      continue;
+    }
+    const outing = byId.get(line.outingId);
+    const key = outing?.date != null ? outingKey(outing.name) : null;
+    let bucket = other;
+    if (key !== null && recurringNames.has(key)) {
+      bucket = recurring.get(key) ?? { amount: 0, count: 0, ids: new Set<number>() };
+      recurring.set(key, bucket);
+    }
+    bucket.amount += line.amount;
+    bucket.count += 1;
+    bucket.ids.add(line.outingId);
+  }
+
+  return {
+    total: sum(lines),
+    categories: totalsBy(loose, "categoryId"),
+    recurring: [...recurring]
+      .map(([name, { amount, count, ids }]) => ({
+        name,
+        amount,
+        count,
+        outings: ids.size,
+      }))
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, "nl")),
+    otherOutings: {
+      amount: other.amount,
+      count: other.count,
+      outings: other.ids.size,
+    },
+  };
+}
