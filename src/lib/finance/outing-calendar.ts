@@ -150,3 +150,23 @@ export function outingCalendar({ start: first, end: last }: Period, outings: Cal
 /** Detail page of an outing; `fromList` makes its back link go to the list view. */
 export const outingHref = (id: number, fromList = false): string =>
   `/uitgaven/uitjes/${id}${fromList ? "?terug=lijst" : ""}`;
+
+/**
+ * Outings of a termijn, for the list: a dated one when its days overlap the termijn (like the agenda), an undated one
+ * when one of its spendings is paid in it (the counting rule). Input order.
+ */
+export function outingsInPeriod<T extends { id: number; date: string | null; endDate: string | null }>(
+  outings: T[],
+  spendings: { date: string; outingId: number | null }[],
+  { start, end }: Period,
+): T[] {
+  const paid = new Set(
+    spendings
+      .filter((s) => s.outingId !== null && parseDay(s.date) >= start && parseDay(s.date) <= end)
+      .map((s) => s.outingId),
+  );
+  return outings.filter((outing) => {
+    const range = outingRange(outing);
+    return range === null ? paid.has(outing.id) : range.start <= end && range.end >= start;
+  });
+}

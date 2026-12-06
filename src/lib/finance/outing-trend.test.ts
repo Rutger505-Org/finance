@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   chartPeriods,
-  outingsSummary,
+  outingSpendingGroups,
+  recurringNames,
   periodTotals,
   outingTotals,
   recurringOutings,
@@ -60,7 +61,7 @@ describe("outing trend", () => {
   });
 });
 
-describe("outings overview", () => {
+describe("outings per termijn", () => {
   const monthly15: Cycle = { type: "monthly", day: 15 };
   const outings = [
     { id: 1, name: "Quiz Night", date: "2026-01-01" },
@@ -80,28 +81,6 @@ describe("outings overview", () => {
     [6, 4000],
   ]);
   const recurring = recurringOutings(outings, totals);
-
-  test("summary of all outings: recurring by total, undated and unique names one-off", () => {
-    const summary = outingsSummary(outings, totals, recurring);
-    expect(summary.recurring).toEqual([
-      { name: "Quiz Night", count: 2, total: 3001, average: 1501 },
-      { name: "Bowling", count: 2, total: 3000, average: 1500 },
-    ]);
-    expect(summary.recurringTotal).toBe(6001);
-    expect(summary.oneOff).toEqual({ count: 3, total: 4500 });
-    expect(summary).toMatchObject({ count: 7, total: 10501 });
-  });
-
-
-  test("empty summary", () => {
-    expect(outingsSummary([], new Map(), [])).toEqual({
-      count: 0,
-      total: 0,
-      recurring: [],
-      recurringTotal: 0,
-      oneOff: { count: 0, total: 0 },
-    });
-  });
 
   test("chart periods end at the current termijn and skip empty leading ones", () => {
     const current = {
@@ -138,5 +117,53 @@ describe("outings overview", () => {
       { name: "Bowling", values: [0, 1500, 1500] },
       { name: "Quiz Night", values: [1000, 2001, 0] },
     ]);
+  });
+});
+
+describe("outing spending groups", () => {
+  const outings = [
+    { id: 1, name: "Quiz Night", date: "2026-03-10" },
+    { id: 2, name: "Quiz Night", date: "2026-04-10" },
+    { id: 3, name: "Birthday", date: "2026-03-20" },
+    { id: 4, name: "Quiz Night", date: null },
+  ];
+
+  test("recurring names need two dated outings", () => {
+    expect([...recurringNames(outings)]).toEqual(["Quiz Night"]);
+  });
+
+  test("each recurring name, the rest together, on the counting date in cents", () => {
+    const groups = outingSpendingGroups(
+      [
+        { date: "2026-01-02", amount: 25, outingId: 1 },
+        { date: "2026-04-12", amount: -2.5, outingId: 2 },
+        { date: "2026-03-01", amount: 10, outingId: 3 },
+        { date: "2026-03-05", amount: 4, outingId: 4 },
+        { date: "2026-03-05", amount: 99, outingId: null },
+      ],
+      outings,
+      recurringNames(outings),
+      "Overige uitjes",
+    );
+    expect(groups).toEqual([
+      {
+        name: "Quiz Night",
+        points: [
+          { day: parseDay("2026-03-10"), total: 2500 },
+          { day: parseDay("2026-04-10"), total: -250 },
+        ],
+      },
+      {
+        name: "Overige uitjes",
+        points: [
+          { day: parseDay("2026-03-20"), total: 1000 },
+          { day: parseDay("2026-03-05"), total: 400 },
+        ],
+      },
+    ]);
+  });
+
+  test("no outing spendings, no groups", () => {
+    expect(outingSpendingGroups([], outings, recurringNames(outings), "Overige uitjes")).toEqual([]);
   });
 });

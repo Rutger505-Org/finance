@@ -24,3 +24,12 @@ export function withParams(
   const query = params.toString();
   return query ? `${pathname}?${query}` : pathname;
 }
+
+/** Page search params back as a query string (repeated values kept), e.g. as `current` for `withParams`. */
+export function searchString(params: SearchParams): string {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) search.append(name, item);
+  }
+  return search.toString();
+}

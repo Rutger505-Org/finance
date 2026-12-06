@@ -1,20 +1,14 @@
-import { MultiLineChart } from "@/components/charts";
-import { PieChart } from "@/components/charts";
-import { TermijnPicker } from "@/components/pickers";
+import { MultiLineChart, PieChart } from "@/components/charts";
+import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
-import {
-  chartPeriods,
-  outingTotals,
-  periodTotals,
-  recurringOutings,
-  trendHref,
-} from "@/lib/finance/outing-trend";
-import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
-import { counted, inCountingRange, sum } from "@/lib/finance/spending";
-import { spendingOverview } from "@/lib/finance/spending-overview";
+import { chartPeriods, outingSpendingGroups, periodTotals, recurringNames, trendHref } from "@/lib/finance/outing-trend";
+import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
+import { counted, sum } from "@/lib/finance/spending";
+import { termijnSpendings } from "@/lib/finance/spending-overview";
 import { dateCompact, money, periodLabel } from "@/lib/format";
+import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -42,16 +36,12 @@ interface Row {
   muted?: boolean;
 }
 
-export default async function SpendingPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const { termijn } = await searchParams;
+export default async function SpendingPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
   const todayDay = getToday();
   const today = isoDay(todayDay);
   const cycle = repository.periodCycle();
-  const { period, current } = selectedPeriod(cycle, termijn, todayDay);
+  const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), todayDay);
   const range = periodRange(period);
   const lookups = {
     categories: repository.listCategories(),
@@ -59,28 +49,22 @@ export default async function SpendingPage({
     counterparties: repository.listCounterparties(),
   };
   const allSpendings = repository.listSpendings();
-  // The counting rule: outing spendings count in the termijn of the outing's date (a tikkie after pay day stays with
-  // its outing). The list shows the same spendings as the totals, by payment date.
-  const spendings = inCountingRange(allSpendings, lookups.outings, range);
-  const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
-  // Excluded categories count nowhere here, also not in an outing's bucket, so the buckets add up to the total.
-  const lines = counted(all, lookups.categories);
-  const excludedCount = all.length - lines.length;
-  const excludedTotal = sum(all) - sum(lines);
+  // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
+  const names = recurringNames(lookups.outings);
+  // The counting rule (outing spendings in the termijn of the outing's date) and excluded categories out of the
+  // buckets, so they add up to the total; the list shows the same spendings as the totals, by payment date.
+  const { spendings, lines, excluded, overview } = termijnSpendings(allSpendings, lookups, range, names);
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
-
-  // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
-  const totals = outingTotals(allSpendings.filter((s) => s.outingId !== null));
-  const recurring = recurringOutings(lookups.outings, totals);
-  const overview = spendingOverview(lines, lookups.outings, new Set(recurring.map((g) => g.name)));
   const { total } = overview;
 
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
   // One palette for everything: the pie's buckets in order, then the chart's recurring outings not in the pie.
-  const periods = chartPeriods(cycle, recurring, current);
-  const trend = periodTotals(recurring, periods);
+  const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS)
+    .filter((group) => names.has(group.name));
+  const periods = chartPeriods(cycle, groups, current);
+  const trend = periodTotals(groups, periods);
   const bucketKeys = [
     ...overview.categories.map((t) => `categorie-${t.id}`),
     ...overview.recurring.map((r) => `uitje-${r.name}`),
@@ -126,10 +110,7 @@ export default async function SpendingPage({
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 className="text-xl font-semibold first-letter:uppercase">{periodLabel(period, todayDay)}</h2>
-        <TermijnPicker cycle={cycle} period={period} current={current} />
-      </div>
+      <TermijnHeader cycle={cycle} period={period} current={current} today={todayDay} />
 
       <Card>
         <CardHeader>
@@ -137,8 +118,8 @@ export default async function SpendingPage({
           <CardDescription>
             {lines.length} {lines.length === 1 ? "uitgave" : "uitgaven"}: losse uitgaven per categorie, terugkerende
             uitjes en overige uitjes
-            {excludedCount > 0 &&
-              `; ${excludedCount} in uitgesloten categorieën (${money(excludedTotal)}) ${excludedCount === 1 ? "telt" : "tellen"} niet mee`}
+            {excluded.count > 0 &&
+              `; ${excluded.count} in uitgesloten categorieën (${money(excluded.amount)}) ${excluded.count === 1 ? "telt" : "tellen"} niet mee`}
             .
           </CardDescription>
         </CardHeader>
