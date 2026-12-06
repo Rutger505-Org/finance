@@ -1,12 +1,11 @@
 import { PeriodNav } from "@/app/_components/period-nav";
-import { MultiLineChart } from "@/components/line-chart";
-import { PieChart } from "@/components/pie-chart";
+import { MultiLineChart } from "@/components/charts";
+import { PieChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { greenScale, NON_GREENS } from "@/lib/colors";
+import { assignColors } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import {
   chartPeriods,
-  outingsSummary,
   outingTotals,
   periodTotals,
   recurringOutings,
@@ -77,26 +76,31 @@ export default async function SpendingPage({
   const overview = spendingOverview(lines, lookups.outings, new Set(recurring.map((g) => g.name)));
   const { total } = overview;
 
-  // Outing greens follow the all-time ranking, so a name keeps its color in every termijn: vivid for the biggest.
-  const ranking = outingsSummary(lookups.outings, totals, recurring).recurring;
-  const greens = greenScale(ranking.length + 1).reverse();
-  const colorOf = new Map(ranking.map((row, i) => [row.name, greens[i]]));
-  const otherColor = greens.at(-1)!;
-
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
-  const categoryRows: Row[] = overview.categories.map((t, i) => ({
+  // One palette for everything: the pie's buckets in order, then the chart's recurring outings not in the pie.
+  const periods = chartPeriods(cycle, recurring, current);
+  const trend = periodTotals(recurring, periods);
+  const bucketKeys = [
+    ...overview.categories.map((t) => `categorie-${t.id}`),
+    ...overview.recurring.map((r) => `uitje-${r.name}`),
+    ...(overview.otherOutings.count === 0 ? [] : ["overige-uitjes"]),
+  ];
+  const colors = assignColors([...bucketKeys, ...trend.map((s) => `uitje-${s.name}`)]);
+  const colorOf = (key: string) => colors.get(key)!;
+
+  const categoryRows: Row[] = overview.categories.map((t) => ({
     key: `categorie-${t.id}`,
     label: categoryName(t.id),
     amount: t.amount,
-    color: NON_GREENS[i % NON_GREENS.length],
+    color: colorOf(`categorie-${t.id}`),
     muted: t.id === null,
   }));
   const recurringRows: Row[] = overview.recurring.map((r) => ({
     key: `uitje-${r.name}`,
     label: r.outings > 1 ? `${r.name} (${r.outings}×)` : r.name,
     amount: r.amount,
-    color: colorOf.get(r.name) ?? otherColor,
+    color: colorOf(`uitje-${r.name}`),
     href: trendHref(r.name),
   }));
   const otherRows: Row[] =
@@ -107,17 +111,16 @@ export default async function SpendingPage({
             key: "overige-uitjes",
             label: `${OTHER_OUTINGS} (${overview.otherOutings.outings})`,
             amount: overview.otherOutings.amount,
-            color: otherColor,
+            color: colorOf("overige-uitjes"),
             href: periodHref("/uitgaven/uitjes", period, current),
           },
         ];
   const rows = [...categoryRows, ...recurringRows, ...otherRows];
 
-  const periods = chartPeriods(cycle, recurring, current);
-  const series = periodTotals(recurring, periods).map((s) => ({
+  const series = trend.map((s) => ({
     key: s.name,
     label: s.name,
-    color: colorOf.get(s.name),
+    color: colorOf(`uitje-${s.name}`),
     points: s.values.map((value, i) => ({ key: String(i), x: i, value })),
   }));
 
@@ -181,7 +184,6 @@ export default async function SpendingPage({
             <MultiLineChart
               title="Terugkerende uitjes per termijn"
               series={series}
-              colors={greens}
               xDomain={periods.length > 1 ? [0, periods.length - 1] : undefined}
               xLabel={(i) => dateCompact(periods[i].start)}
               pointLabel={(i) => periodLabel(periods[i], todayDay)}

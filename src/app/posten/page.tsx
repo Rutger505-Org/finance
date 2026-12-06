@@ -6,7 +6,7 @@ import {
 import { itemRow, monthlySlices, perMonth } from "@/app/_components/items/rows";
 import { ScenarioBar } from "@/app/_components/items/scenario-bar";
 import { TransfersCard } from "@/app/_components/items/transfers-card";
-import { PieChart } from "@/components/pie-chart";
+import { PieChart } from "@/components/charts";
 import {
   Card,
   CardContent,

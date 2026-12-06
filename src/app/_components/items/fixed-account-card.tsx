@@ -1,5 +1,5 @@
 import { DateNav } from "@/app/_components/date-nav";
-import { PieChart } from "@/components/pie-chart";
+import { PieChart } from "@/components/charts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Day } from "@/lib/finance/dates";
 import { dateLong, money, relativeDate } from "@/lib/format";

@@ -6,20 +6,9 @@ import { outingCalendar, outingHref, type CalendarChip, type CalendarOuting } fr
 import type { Period } from "@/lib/finance/period";
 import type { Cycle } from "@/lib/finance/schemas";
 import { dateLong, dateRange, money, moneyRounded, periodLabel } from "@/lib/format";
+import { HEAT_CLASSES } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-
-/**
- * Background per heat level (0 = none): light to vivid green. Translucent so the text stays readable; capped lower in
- * dark mode, where a bright fill would drown the light text.
- */
-const heatClass = [
-  "",
-  "bg-green-400/20",
-  "bg-green-400/40",
-  "bg-green-500/60 dark:bg-green-500/45",
-  "bg-green-500/85 dark:bg-green-500/60",
-];
 
 /** A termijn of outings as a Mon–Sun grid with day totals, tinted by amount. */
 export function OutingCalendar({
@@ -67,7 +56,7 @@ export function OutingCalendar({
                   className={cn(
                     "min-h-16 min-w-0 space-y-1 rounded-md border p-1 sm:min-h-24",
                     !cell.inPeriod && "bg-muted/40",
-                    heatClass[cell.heat],
+                    HEAT_CLASSES[cell.heat],
                   )}
                   title={cell.total !== 0 ? `${dateLong(cell.day)}: ${money(cell.total)}` : undefined}
                 >

@@ -1,4 +1,4 @@
-import { MultiLineChart } from "@/components/line-chart";
+import { MultiLineChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isoDay } from "@/lib/finance/dates";
 import { date, dateCompact, money } from "@/lib/format";

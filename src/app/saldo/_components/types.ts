@@ -1,6 +1,6 @@
 import type { ChangeKind } from "@/lib/finance/balances";
 import type { BalanceAccount } from "@/lib/finance/schemas";
-import type { ChartCheckpoint, ChartPoint } from "./balance-chart";
+import type { BalanceCheckpoint, BalancePoint } from "@/components/charts";
 
 /** One change of an account's balance; amounts in cents. */
 export interface ChangeItem {
@@ -26,9 +26,9 @@ export interface AccountView {
   /** Expected balance at the end of today. */
   expected: number | null;
   /** Expected balance at the end of each day in the chart window, by date. */
-  points: ChartPoint[];
+  points: BalancePoint[];
   /** All checkpoints, newest first, with what changed since the one before. */
-  checkpoints: (ChartCheckpoint & {
+  checkpoints: (BalanceCheckpoint & {
     id: number;
     expected: number | null;
     changes: ChangeItem[];

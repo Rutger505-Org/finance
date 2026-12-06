@@ -1,4 +1,4 @@
-/** Default chart palette: distinct hues. */
+/** The one categorical palette for every chart series, slice and legend swatch: distinct hues, in order. */
 export const PALETTE = [
   "#2563eb",
   "#16a34a",
@@ -14,25 +14,40 @@ export const PALETTE = [
   "#a16207",
 ];
 
-/** PALETTE without the greens, for slices next to the green outings. */
-export const NON_GREENS = PALETTE.filter(
-  (color) => !["#16a34a", "#65a30d", "#0d9488"].includes(color),
-);
+/** Neutral for a muted comparison series (e.g. the previous termijn). */
+export const MUTED_COLOR = "#94a3b8";
+
+/** Checkpoint dots: first one, matching the expected balance, off. */
+export const CHECKPOINT_COLORS = { first: "#64748b", match: "#059669", off: "#f59e0b" } as const;
+
+/** The `index`th palette color, cycling. */
+export const paletteColor = (index: number): string => PALETTE[((index % PALETTE.length) + PALETTE.length) % PALETTE.length];
 
 /**
- * `count` greens from light to vivid: hue from yellowish to pure green, lightness down and saturation up in even
- * steps, so neighbors differ. The light end stays visible on white, the vivid end on a dark background.
+ * A palette color per key, in order, so things shown together never share a color: `fixed` keys keep theirs, the
+ * others get the next palette colors not taken by a fixed one (cycling once the palette runs out).
  */
-export function greenScale(count: number): string[] {
-  if (count <= 0) return [];
-  return Array.from({ length: count }, (_, i) => {
-    const t = count === 1 ? 1 : i / (count - 1);
-    const hue = Math.round(95 + t * 47);
-    const saturation = Math.round(55 + t * 25);
-    const lightness = Math.round(72 - t * 34);
-    return `hsl(${hue} ${saturation}% ${lightness}%)`;
-  });
+export function assignColors(keys: string[], fixed: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+  const taken = new Set(fixed.values());
+  const free = PALETTE.filter((color) => !taken.has(color));
+  const pool = free.length > 0 ? free : PALETTE;
+  const result = new Map<string, string>();
+  let next = 0;
+  for (const key of keys) {
+    if (result.has(key)) continue;
+    result.set(key, fixed.get(key) ?? pool[next++ % pool.length]);
+  }
+  return result;
 }
 
-/** Default green palette, light to vivid. */
-export const GREENS = greenScale(6);
+/**
+ * Heat tint per level (0 = none), only for the Uitjes agenda: light to vivid green. Translucent so the text stays
+ * readable; capped lower in dark mode, where a bright fill would drown the light text.
+ */
+export const HEAT_CLASSES = [
+  "",
+  "bg-green-400/20",
+  "bg-green-400/40",
+  "bg-green-500/60 dark:bg-green-500/45",
+  "bg-green-500/85 dark:bg-green-500/60",
+];

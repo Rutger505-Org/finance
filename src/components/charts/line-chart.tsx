@@ -1,0 +1,116 @@
+import { niceTicks } from "@/lib/chart";
+import { MUTED_COLOR, paletteColor } from "@/lib/colors";
+import type { Day } from "@/lib/finance/dates";
+import { dateCompact, dateLong, money } from "@/lib/format";
+import { ChartEmpty } from "./parts";
+import { XYChart, type XYHover } from "./xy-chart";
+
+export interface LinePoint {
+  key: string;
+  day: Day;
+  /** Cents. */
+  value: number;
+}
+
+export interface SeriesPoint {
+  key: string;
+  /** Any number on the x axis: a Day, a day of the termijn, an index, ... */
+  x: number;
+  /** Cents. */
+  value: number;
+}
+
+export interface LineSeries {
+  key: string;
+  label: string;
+  points: SeriesPoint[];
+  /** Defaults to the next palette color (muted: neutral grey). */
+  color?: string;
+  /** Dashed and without dots, e.g. a comparison. */
+  muted?: boolean;
+}
+
+/** Line chart of values (cents) over days, x scaled by date, y from 0. */
+export function LineChart({ points, title }: { points: LinePoint[]; title: string }) {
+  return (
+    <MultiLineChart
+      title={title}
+      series={[{ key: "line", label: title, points: points.map((p) => ({ key: p.key, x: p.day, value: p.value })) }]}
+      xLabel={dateCompact}
+      pointLabel={dateLong}
+    />
+  );
+}
+
+/**
+ * One or more lines (cents) over a shared numeric x axis, y from 0; a legend when there is more than one series.
+ * Hover shows every series' value at the nearest x. Works in server and client components.
+ */
+export function MultiLineChart({
+  series,
+  title,
+  xLabel,
+  pointLabel = xLabel,
+  xDomain,
+}: {
+  series: LineSeries[];
+  title: string;
+  /** Axis label for an x value. */
+  xLabel: (x: number) => string;
+  /** Tooltip title for an x value; defaults to `xLabel`. */
+  pointLabel?: (x: number) => string;
+  /** Fixed x range, e.g. a whole termijn; defaults to the data. */
+  xDomain?: [number, number];
+}) {
+  const all = series.flatMap((s) => s.points);
+  if (all.length === 0) return <ChartEmpty />;
+
+  let next = 0;
+  const lines = series.map((s) => ({
+    ...s,
+    color: s.color ?? (s.muted ? MUTED_COLOR : paletteColor(next++)),
+    sorted: [...s.points].sort((a, b) => a.x - b.x),
+  }));
+  const xs = [...new Set(all.map((p) => p.x))].sort((a, b) => a - b);
+  const many = series.length > 1;
+  const hovers: XYHover[] = xs.map((x) => {
+    const at = lines.flatMap((line) => {
+      const point = line.sorted.find((p) => p.x === x);
+      return point ? [{ line, point }] : [];
+    });
+    return {
+      x,
+      title: pointLabel(x),
+      rows: at.map(({ line, point }) => ({
+        key: line.key,
+        label: many ? line.label : "Totaal",
+        value: money(point.value),
+        color: many ? line.color : undefined,
+        shape: line.muted ? ("dashed" as const) : ("line" as const),
+      })),
+      dots: at.map(({ line, point }) => ({ key: line.key, y: point.value, color: line.color })),
+    };
+  });
+
+  return (
+    <XYChart
+      title={title}
+      lines={lines.map((line) => ({
+        key: line.key,
+        color: line.color,
+        dashed: line.muted,
+        dots: !line.muted,
+        points: line.sorted.map((p) => ({ x: p.x, y: p.value })),
+      }))}
+      hovers={hovers}
+      xTicks={xs.map((x) => ({ x, label: xLabel(x) }))}
+      xDomain={xDomain ?? [xs[0], xs.at(-1)!]}
+      yTicks={niceTicks(all.map((p) => p.value))}
+      legend={
+        many
+          ? lines.map((line) => ({ key: line.key, label: line.label, color: line.color, shape: line.muted ? "dashed" : "line" }))
+          : undefined
+      }
+    />
+  );
+}

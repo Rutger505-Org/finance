@@ -12,7 +12,7 @@ import { parseDay } from "@/lib/finance/dates";
 import { date, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
-import { BalanceChart } from "./balance-chart";
+import { BalanceChart } from "@/components/charts";
 import { ChangeNote } from "./change-note";
 import type { AccountView } from "./types";
 

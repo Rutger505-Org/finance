@@ -1,4 +1,4 @@
-import { MultiLineChart } from "@/components/line-chart";
+import { MultiLineChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PeriodComparison } from "@/lib/finance/insights";
 import { periodLength } from "@/lib/finance/period";

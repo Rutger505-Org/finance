@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   chartPeriods,
-  labelIndices,
   outingsSummary,
   periodTotals,
-  niceTicks,
   outingTotals,
   recurringOutings,
-  scaleLinear,
   trendHref,
   trendStats,
 } from "./outing-trend";
@@ -56,29 +53,6 @@ describe("outing trend", () => {
       min: 1000,
       max: 2001,
     });
-  });
-
-  test("ticks start at 0 and cover the max with round steps", () => {
-    expect(niceTicks([4321, 1200])).toEqual([0, 1000, 2000, 3000, 4000, 5000]);
-    expect(niceTicks([9000])).toEqual([0, 2000, 4000, 6000, 8000, 10000]);
-    expect(niceTicks([10000])).toEqual([0, 2000, 4000, 6000, 8000, 10000]);
-    expect(niceTicks([0, 0])).toEqual([0, 20, 40, 60, 80, 100]);
-    expect(niceTicks([-500, 1500])).toEqual([-500, 0, 500, 1000, 1500]);
-  });
-
-  test("linear scale", () => {
-    const y = scaleLinear([0, 100], [200, 0]);
-    expect(y(0)).toBe(200);
-    expect(y(25)).toBe(150);
-    expect(scaleLinear([5, 5], [0, 100])(5)).toBe(50);
-  });
-
-  test("labels thinned to keep a minimum gap", () => {
-    expect(labelIndices([], 10)).toEqual([]);
-    expect(labelIndices([0], 10)).toEqual([0]);
-    expect(labelIndices([0, 100], 10)).toEqual([0, 1]);
-    expect(labelIndices([0, 5], 10)).toEqual([0]);
-    expect(labelIndices([0, 5, 12, 20, 25, 33], 10)).toEqual([0, 2, 5]);
   });
 
   test("href encodes the trimmed name", () => {
