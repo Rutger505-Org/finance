@@ -18,6 +18,8 @@ interface TransferState {
   mode: "auto" | "fixed" | "income";
   amount: string;
   income: string;
+  /** Kept as saved until the form gets an account select. */
+  account: Transfer["account"];
 }
 
 let nextKey = 0;
@@ -31,6 +33,7 @@ function transferState(transfer?: Transfer): TransferState {
     mode: amount === "auto" ? "auto" : typeof amount === "number" ? "fixed" : "income",
     amount: typeof amount === "number" ? amountText(amount) : "",
     income: typeof amount === "object" ? String(amount.income) : "",
+    account: transfer?.account,
   };
 }
 
@@ -55,7 +58,7 @@ export function SettingsForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const value: { name: string; cycle: unknown; amount: unknown }[] = [];
+    const value: { name: string; cycle: unknown; amount: unknown; account?: Transfer["account"] }[] = [];
     for (const [index, t] of transfers.entries()) {
       let amount: unknown = "auto";
       if (t.mode === "fixed") {
@@ -71,7 +74,7 @@ export function SettingsForm({
         }
         amount = { income: Number(t.income) };
       }
-      value.push({ name: t.name, cycle: cycleValue(t.cycle), amount });
+      value.push({ name: t.name, cycle: cycleValue(t.cycle), amount, ...(t.account && { account: t.account }) });
     }
     startTransition(async () => {
       setResult(await saveSettings({ transfers: value }));

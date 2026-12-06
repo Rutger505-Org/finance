@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Saldo" };
 
 const kindLabels: Record<
-  "current" | "fixed" | "savings",
+  BalanceAccount,
   Partial<Record<ChangeKind, string>>
 > = {
   current: {
@@ -38,6 +38,8 @@ const kindLabels: Record<
     oneOffIncome: "Losse inkomsten",
     fromSavings: "Van spaarrekening",
     toSavings: "Naar spaarrekening",
+    toBuffer: "Naar bufferrekening",
+    fromBuffer: "Van bufferrekening",
     unplannedTransfer: "Vaste lastenrekening, buiten het plan",
   },
   fixed: {
@@ -45,6 +47,10 @@ const kindLabels: Record<
     charge: "Incasso's",
     refund: "Terug naar lopende rekening",
     unplannedTransfer: "Lopende rekening, buiten het plan",
+  },
+  buffer: {
+    fromCurrent: "Van lopende rekening",
+    toCurrent: "Naar lopende rekening",
   },
   savings: {
     toCurrent: "Naar lopende rekening",

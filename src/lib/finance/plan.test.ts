@@ -233,3 +233,73 @@ describe("expense bounds", () => {
     expect(o.expenses[0]?.reserved).toBe(0);
   });
 });
+
+describe("buffer transfers", () => {
+  const today = parseDay("2026-10-25");
+  const pots = [
+    { id: 1, amountPerTerm: 2000, from: parseDay("2026-01-01") },
+    { id: 2, amountPerTerm: 1500, from: parseDay("2026-06-01") },
+  ];
+  const withBuffer: PlanInput = {
+    incomes: [{ id: 1, name: "Salaris", amount: 50000, cycle: { type: "monthly", day: 25 }, main: true }],
+    expenses: [{ name: "Telefoon", amount: 2000, cycle: { type: "monthly", day: 16 }, account: "fixed" }],
+    transfers: [
+      { name: "Vaste lasten", cycle: { type: "monthly", day: 25 }, amount: "auto" },
+      { name: "Buffer", cycle: { type: "monthly", day: 26 }, amount: "auto", account: "buffer" },
+    ],
+    pots,
+  };
+
+  test("auto: the fixed-costs transfer covers the expenses, the buffer transfer the pots", () => {
+    const lines = resolveTransfers(withBuffer, today);
+    expect(lines.map((line) => [line.name, line.account, line.amount])).toEqual([
+      ["Vaste lasten", "fixed", 2000],
+      ["Buffer", "buffer", 3500],
+    ]);
+  });
+
+  test("a buffer transfer on another cycle is scaled by occurrences per year", () => {
+    const biweekly: PlanInput = {
+      ...withBuffer,
+      transfers: [{ name: "Buffer", cycle: { type: "interval", days: 14, anchor: "2026-10-26" }, amount: "auto", account: "buffer" }],
+    };
+    expect(resolveTransfers(biweekly, today)[0].amount).toBe(Math.ceil((3500 * 12) / (365.2425 / 14)));
+  });
+
+  test("a fixed buffer amount counts first; without pots auto is 0", () => {
+    const fixedFirst: PlanInput = {
+      ...withBuffer,
+      transfers: [
+        ...withBuffer.transfers,
+        { name: "Extra buffer", cycle: { type: "monthly", day: 1 }, amount: 1000, account: "buffer" },
+      ],
+    };
+    expect(resolveTransfers(fixedFirst, today).map((line) => line.amount)).toEqual([2000, 2500, 1000]);
+    expect(resolveTransfers({ ...withBuffer, pots: [] }, today)[1].amount).toBe(0);
+  });
+
+  test("buffer transfers don't carry expenses; they are their own movement and monthly line", () => {
+    const o = buildOverview(withBuffer, today, { window: 31 });
+    const without = buildOverview({ ...withBuffer, transfers: [withBuffer.transfers[0]], pots: [] }, today, { window: 31 });
+    expect(o.target).toBe(without.target);
+    expect(o.monthly.transfer).toBe(2000);
+    expect(o.monthly.buffer).toBe(3500);
+    expect(o.upcoming.find((m) => m.name === "Buffer")?.kind).toBe("buffer");
+    expect(o.warnings).toEqual([]);
+  });
+
+  test("free to spend: buffer transfers are deductions, a pot purchase still to withdraw is added back", () => {
+    const o = buildOverview(withBuffer, today, {
+      window: 31,
+      current: { amount: 100000, date: today, toWithdraw: 4000 },
+    });
+    expect(o.current?.deductions.map((m) => [m.name, m.kind, m.amount])).toEqual([["Buffer", "buffer", 3500]]);
+    expect(o.current?.toWithdraw).toBe(4000);
+    expect(o.current?.free).toBe(100000 - 3500 + 4000);
+  });
+
+  test("pots without a buffer transfer warn", () => {
+    const o = buildOverview({ ...withBuffer, transfers: [withBuffer.transfers[0]] }, today, { window: 31 });
+    expect(o.warnings.some((warning) => warning.includes("buffer"))).toBe(true);
+  });
+});

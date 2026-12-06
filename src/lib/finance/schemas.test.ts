@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  balanceCreate,
   bookings,
   categoryPatch,
   configSchema,
@@ -9,8 +10,11 @@ import {
   expensePatch,
   formatIssues,
   oneOffIncomeCreate,
+  potCreate,
+  potPatch,
   rebook,
   settingsSchema,
+  spendingCreate,
 } from "./schemas";
 
 describe("schemas", () => {
@@ -140,5 +144,42 @@ describe("expense bounds", () => {
     expect(expenseCreate.safeParse({ ...base, from: "2026-02-01", until: "2026-01-01" }).success).toBe(false);
     expect(expensePatch.safeParse({ from: "2026-02-31" }).success).toBe(false);
     expect(expensePatch.safeParse({ until: null }).success).toBe(true);
+  });
+});
+
+describe("pots and the buffer account", () => {
+  const transfer = { name: "Buffer", cycle: { type: "monthly", day: 26 }, amount: "auto" };
+
+  test("settings without account or bufferIban stay valid; the IBAN is normalized", () => {
+    const plain = settingsSchema.parse({ transfers: [transfer] });
+    expect(plain.transfers[0].account).toBeUndefined();
+    expect(plain.bufferIban).toBeUndefined();
+    const parsed = settingsSchema.parse({
+      transfers: [{ ...transfer, account: "buffer" }],
+      bufferIban: "nl91 abna 0417 1643 00",
+    });
+    expect(parsed.bufferIban).toBe("NL91ABNA0417164300");
+    expect(parsed.transfers[0].account).toBe("buffer");
+    expect(settingsSchema.safeParse({ transfers: [{ ...transfer, account: "savings" }] }).success).toBe(false);
+    expect(settingsSchema.safeParse({ transfers: [transfer], bufferIban: "NL00ABNA0000000000" }).success).toBe(false);
+  });
+
+  test("pot: name and amount per termijn required, the rest optional", () => {
+    expect(potCreate.parse({ name: "Kleding", amountPerTerm: 20 })).toEqual({ name: "Kleding", amountPerTerm: 20 });
+    expect(potCreate.safeParse({ name: "Kleding" }).success).toBe(false);
+    expect(potCreate.safeParse({ name: "Kleding", amountPerTerm: -1 }).success).toBe(false);
+    expect(potPatch.parse({ active: false })).toEqual({ active: false });
+  });
+
+  test("buffer booking: money in, amount optional", () => {
+    const lines = [{ key: "a", date: "2026-10-01", amount: 20 }];
+    expect(bookings.safeParse([{ lines, buffer: { description: "Van buffer" } }]).success).toBe(true);
+    expect(bookings.safeParse([{ lines, buffer: { description: "Van buffer", amount: -20 } }]).success).toBe(false);
+    expect(bookings.safeParse([{ lines, buffer: {} }]).success).toBe(false);
+  });
+
+  test("spending potId and balances on the buffer account", () => {
+    expect(spendingCreate.parse({ amount: 20, description: "Jas", potId: 1 }).potId).toBe(1);
+    expect(balanceCreate.safeParse({ account: "buffer", amount: 100 }).success).toBe(true);
   });
 });

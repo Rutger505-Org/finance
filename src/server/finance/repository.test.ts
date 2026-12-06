@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { parseDay } from "@/lib/finance/dates";
 import {
+  configSchema,
   counterpartyCreate,
   savingsAccountCreate,
   type PlanBooking,
@@ -444,7 +445,7 @@ describe("repository", () => {
     );
     repository.updateExpense(phone.id, { active: false });
     expect(() =>
-      repository.replaceConfig({ ...repository.getConfig(), expenses: [] }),
+      repository.replaceConfig({ ...repository.getConfig(), expenses: [] }, today),
     ).toThrow("has booked lines linked");
     repository.book(
       [
@@ -507,7 +508,7 @@ describe("repository", () => {
       repository.replaceConfig({
         ...config,
         expenses: config.expenses.map((item) => ({ ...item, until: "2026-10-31" })),
-      }),
+      }, today),
     ).toThrow("expenses[0]: Expense");
     expect(repository.getExpense(phone.id).until).toBe("2026-12-10");
 
@@ -707,7 +708,7 @@ describe("repository", () => {
         { id: keep.id, name: "Sport plus", amount: 35, cycle: monthly(1), account: "fixed" },
         { name: "Streaming", amount: 10, cycle: monthly(1), account: "fixed" },
       ],
-    });
+    }, today);
     const config = repository.getConfig();
     expect(config.settings.transfers[0]?.amount).toBe(300);
     expect(config.expenses.map((e) => [e.id === keep.id, e.name])).toEqual([
@@ -724,7 +725,7 @@ describe("repository", () => {
         settings: { transfers: [{ name: "T", cycle: monthly(25), amount: "auto" }] },
         incomes: [],
         expenses: [{ id: 999, name: "X", amount: 1, cycle: monthly(1), account: "fixed" }],
-      }),
+      }, today),
     ).toThrow("expenses[0].id");
     expect(repository.listExpenses().map((e) => e.name)).toEqual(["Sport"]);
   });
@@ -879,6 +880,7 @@ describe("repository", () => {
         spendingId: beer!.id,
         oneOffIncomeId: null,
         savingsTransferId: null,
+        bufferWithdrawalId: null,
         plan: null,
         skip: null,
       },
@@ -889,6 +891,7 @@ describe("repository", () => {
         spendingId: beer!.id,
         oneOffIncomeId: null,
         savingsTransferId: null,
+        bufferWithdrawalId: null,
         plan: null,
         skip: null,
       },
@@ -899,6 +902,7 @@ describe("repository", () => {
         spendingId: null,
         oneOffIncomeId: null,
         savingsTransferId: null,
+        bufferWithdrawalId: null,
         plan: { kind: "fixed" },
         skip: null,
       },
@@ -957,6 +961,7 @@ describe("repository", () => {
       spendingId: null,
       oneOffIncomeId: bike!.id,
       savingsTransferId: null,
+      bufferWithdrawalId: null,
       plan: null,
       skip: null,
     });
@@ -1039,5 +1044,186 @@ describe("repository", () => {
     const created = repository.createSpending({ description: "x", amount: 1, date: "2026-11-02", time: "08:15" }, today);
     expect(repository.updateSpending(created.id, { time: null }).time).toBeNull();
     expect(repository.listSpendings({ to: "2026-11-01" }).map((s) => s.time)).toEqual(["23:02", "19:47", null, null]);
+  });
+});
+
+describe("pots and the buffer account", () => {
+  const line = (key: string, date: string, amount: number) => ({ key, date, amount });
+
+  test("pots: crud, scenarios, spendings linked by potId; deleting a pot keeps its spendings", () => {
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20 }, today);
+    expect(kleding).toEqual({
+      id: kleding.id,
+      name: "Kleding",
+      amountPerTerm: 20,
+      from: "2026-10-25",
+      until: null,
+      active: true,
+      scenarioIds: null,
+      note: null,
+    });
+    expect(() => repository.createPot({ name: "Fiets", amountPerTerm: 15, scenarioIds: [99] }, today)).toThrow("scenario 99");
+    expect(repository.updatePot(kleding.id, { amountPerTerm: 12.5, from: "2026-09-01" })).toMatchObject({
+      amountPerTerm: 12.5,
+      from: "2026-09-01",
+    });
+    expect(() => repository.updatePot(999, { active: false })).toThrow("Pot 999 not found");
+    expect(() => repository.updatePot(kleding.id, { until: "2026-08-31" })).toThrow("until: 2026-08-31 is before from");
+
+    const jas = repository.createSpending({ description: "Jas", amount: 50, potId: kleding.id }, today);
+    const snack = repository.createSpending({ description: "Snack", amount: 2 }, today);
+    expect(jas.potId).toBe(kleding.id);
+    expect(snack.potId).toBeNull();
+    expect(repository.listSpendings({ potId: kleding.id }).map((s) => s.description)).toEqual(["Jas"]);
+    expect(counted(repository.listSpendings(), repository.listCategories()).map((s) => s.description)).toEqual(["Snack"]);
+    expect(() => repository.createSpending({ description: "x", amount: 1, potId: 999 }, today)).toThrow("potId: pot 999");
+    expect(() => repository.updateSpending(snack.id, { potId: 999 })).toThrow("potId: pot 999");
+
+    const scenario = repository.createScenario({ name: "Verhuizing" });
+    const fiets = repository.createPot({ name: "Fiets", amountPerTerm: 15, scenarioIds: [scenario.id] }, today);
+    repository.deleteScenario(scenario.id);
+    expect(() => repository.getPot(fiets.id)).toThrow("not found");
+
+    repository.deletePot(kleding.id);
+    expect(repository.getSpending(jas.id).potId).toBeNull();
+    expect(repository.listPots()).toEqual([]);
+  });
+
+  test("buffer: transfers, withdrawals booked and rebooked, reconciled on both accounts; summary and free to spend", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    repository.putSettings({
+      transfers: [
+        { name: "Vaste lasten", cycle: monthly(25), amount: "auto" },
+        { name: "Naar buffer", cycle: monthly(26), amount: "auto", account: "buffer" },
+      ],
+      bufferIban: "NL91 ABNA 0417 1643 00",
+    });
+    expect(repository.getSettings().bufferIban).toBe("NL91ABNA0417164300");
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20, from: "2026-09-01" }, today);
+    repository.createPot({ name: "Fiets", amountPerTerm: 15, from: "2026-10-01" }, today);
+    repository.createPot({ name: "Oud", amountPerTerm: 99, from: "2026-01-01", active: false }, today);
+    expect(repository.transfers(today).map((t) => [t.name, t.account, t.amount])).toEqual([
+      ["Vaste lasten", "fixed", 0],
+      ["Naar buffer", "buffer", 3500],
+    ]);
+
+    repository.createBalance({ account: "buffer", amount: 100, date: "2026-09-20" }, today);
+    const [, jas, withdrawal] = repository.book(
+      [
+        { lines: [line("t", "2026-09-27", -36)], plan: { kind: "transfer", transfer: "Naar buffer", date: "2026-09-26" } },
+        { lines: [line("jas", "2026-10-05", -50)], spending: { description: "Jas", amount: 50, date: "2026-10-05", potId: kleding.id } },
+        { lines: [line("w", "2026-10-10", 30)], buffer: { description: "Van buffer" } },
+      ],
+      today,
+    );
+    expect(jas).toMatchObject({ potId: kleding.id });
+    expect(withdrawal).toEqual({
+      id: withdrawal!.id,
+      date: "2026-10-10",
+      time: null,
+      amount: 30,
+      description: "Van buffer",
+      note: null,
+    });
+    repository.createSpending({ description: "Sokken", amount: 10, date: "2026-10-12", potId: kleding.id }, today);
+    expect(repository.listBookedLines().find((l) => l.key === "w")?.bufferWithdrawalId).toBe(withdrawal!.id);
+    expect(() => repository.book([{ lines: [line("x", "2026-10-11", -5)], buffer: { description: "x" } }], today)).toThrow(
+      "[0].buffer.amount",
+    );
+    expect(() => repository.deleteBookedLine("w")).toThrow("buffer withdrawal");
+
+    const buffer = repository.reconcile("buffer", null, parseDay("2026-09-20"), today, today);
+    expect(buffer.since.map((c) => [c.kind, c.amount, c.planned ?? false])).toEqual([
+      ["fromCurrent", 3600, false],
+      ["toCurrent", -3000, false],
+    ]);
+    expect(buffer.expected).toBe(10000 + 3600 - 3000);
+    repository.createBalance({ account: "current", amount: 0, date: "2026-09-20" }, today);
+    const current = repository.reconcile("current", null, parseDay("2026-09-20"), today, today);
+    expect(current.since.filter((c) => c.kind === "toBuffer" || c.kind === "fromBuffer").map((c) => [c.kind, c.amount])).toEqual([
+      ["toBuffer", -3600],
+      ["fromBuffer", 3000],
+    ]);
+    // The fixed-costs account doesn't see the buffer transfer.
+    expect(repository.reconcile("fixed", null, parseDay("2026-09-20"), today, today).since).toEqual([]);
+
+    const summary = repository.potsSummary(today);
+    expect(summary.pots.map((p) => [p.name, p.contributed, p.spent, p.balance, p.averageSpentPerTerm])).toEqual([
+      ["Fiets", 30, 0, 30, 0],
+      ["Kleding", 60, 60, 0, 20],
+      // Inactive: paused, no contributions.
+      ["Oud", 0, 0, 0, 0],
+    ]);
+    expect(summary.pots[1].perTerm).toEqual([
+      { start: "2026-08-25", end: "2026-09-24", contributed: 20, spent: 0 },
+      { start: "2026-09-25", end: "2026-10-24", contributed: 20, spent: 60 },
+      { start: "2026-10-25", end: "2026-11-24", contributed: 20, spent: 0 },
+    ]);
+    expect(summary.buffer).toEqual({
+      pots: 30,
+      toWithdraw: 30,
+      expected: 106,
+      balance: { amount: 100, date: "2026-09-20", time: null },
+      perTerm: 35,
+    });
+
+    // Free to spend: the buffer transfer on the 26th is a deduction, the purchases still to withdraw come back.
+    repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
+    const overview = repository.overview(today);
+    expect(overview.current?.toWithdraw).toBe(3000);
+    expect(overview.current?.deductions.map((m) => [m.name, m.kind, m.amount])).toEqual([["Naar buffer", "buffer", 3500]]);
+    expect(overview.current?.free).toBe(100000 - 3500 + 3000);
+
+    // Rebook the withdrawal: the old one goes, a new one with the line's amount comes.
+    const rebooked = repository.rebook({ keys: ["w"], booking: { buffer: { description: "Terug van buffer" } } }, today);
+    expect(rebooked).toMatchObject({ amount: 30, description: "Terug van buffer", date: "2026-10-10" });
+    expect(repository.listBufferWithdrawals().map((w) => w.id)).toEqual([rebooked!.id]);
+    expect(repository.createBufferWithdrawal({ description: "Hand", amount: 5, date: "2026-10-20" }, today).amount).toBe(5);
+    expect(() => repository.createBufferWithdrawal({ description: "x", amount: 5, date: "2026-11-01" }, today)).toThrow("future");
+    expect(repository.listBufferWithdrawals({ from: "2026-10-15" }).map((w) => w.description)).toEqual(["Hand"]);
+    repository.deleteBufferWithdrawal(rebooked!.id);
+    expect(repository.listBookedLines().map((l) => l.key)).toEqual(["t", "jas"]);
+    expect(() => repository.deleteBufferWithdrawal(rebooked!.id)).toThrow("not found");
+  });
+
+  test("config round trip keeps pots and the buffer IBAN; without pots they stay, settings PUT keeps the IBAN", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    repository.putSettings({
+      transfers: [{ name: "Naar buffer", cycle: monthly(26), amount: "auto", account: "buffer" }],
+      bufferIban: "NL91ABNA0417164300",
+    });
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20, from: "2026-09-01" }, today);
+    const fiets = repository.createPot({ name: "Fiets", amountPerTerm: 15, from: "2026-10-01" }, today);
+    const jas = repository.createSpending({ description: "Fietsbel", amount: 5, potId: fiets.id }, today);
+
+    const config = repository.getConfig();
+    expect(config.settings.bufferIban).toBe("NL91ABNA0417164300");
+    expect(config.pots?.map((p) => p.name)).toEqual(["Kleding", "Fiets"]);
+    repository.replaceConfig(configSchema.parse(JSON.parse(JSON.stringify(config))), today);
+    expect(repository.getConfig()).toEqual(config);
+
+    repository.replaceConfig({ settings: { transfers: config.settings.transfers }, incomes: config.incomes, expenses: [] }, today);
+    expect(repository.getConfig()).toEqual(config);
+
+    repository.replaceConfig(
+      {
+        ...config,
+        pots: [{ id: kleding.id, name: "Kleding", amountPerTerm: 25, from: "2026-09-01" }, { name: "Vakantie", amountPerTerm: 10 }],
+      },
+      today,
+    );
+    expect(repository.listPots().map((p) => [p.name, p.amountPerTerm, p.from])).toEqual([
+      ["Kleding", 25, "2026-09-01"],
+      ["Vakantie", 10, "2026-10-25"],
+    ]);
+    expect(repository.getSpending(jas.id).potId).toBeNull();
+    expect(() => repository.replaceConfig({ ...config, pots: [{ id: 999, name: "x", amountPerTerm: 1 }] }, today)).toThrow(
+      "pots[0].id",
+    );
+
+    repository.putSettings({ transfers: config.settings.transfers });
+    expect(repository.getSettings().bufferIban).toBe("NL91ABNA0417164300");
+    repository.putSettings({ transfers: config.settings.transfers, bufferIban: null });
+    expect(repository.getSettings().bufferIban).toBeNull();
   });
 });
