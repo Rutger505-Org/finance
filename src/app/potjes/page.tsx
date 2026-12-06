@@ -1,5 +1,4 @@
-import { MultiLineChart } from "@/components/line-chart";
-import { PieChart } from "@/components/pie-chart";
+import { MultiLineChart, PieChart } from "@/components/charts";
 import {
   Card,
   CardContent,
@@ -7,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { greenScale } from "@/lib/colors";
+import { assignColors } from "@/lib/colors";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { periodAt, periodHref } from "@/lib/finance/period";
 import type { PotSummaryDto, ScenarioDto } from "@/lib/finance/schemas";
@@ -53,12 +52,84 @@ export default function PotsPage() {
   const cycle = repository.periodCycle();
   const current = periodAt(cycle, todayDay);
   const spendingHref = (day: Day) => periodHref("/uitgaven", periodAt(cycle, day), current);
-  const palette = greenScale(3);
   const positive = pots.filter((pot) => pot.balance > 0);
+  // One color per pot, the same in the pie on every visit (by pot order, not by balance).
+  const potColors = assignColors(pots.map((pot) => String(pot.id)));
+  const charted = pots
+    .map((pot) => {
+      const terms = pot.perTerm.map((term) => ({
+        start: parseDay(term.start),
+        end: parseDay(term.end),
+        contributed: cents(term.contributed),
+        spent: cents(term.spent),
+      }));
+      let contributed = 0;
+      let spent = 0;
+      const cumulative = terms.map((term) => ({
+        contributed: (contributed += term.contributed),
+        spent: (spent += term.spent),
+      }));
+      return { pot, terms, cumulative };
+    })
+    .filter(({ terms }) => terms.length > 0);
 
   return (
     <>
       <h1 className="text-2xl font-semibold">Potjes</h1>
+
+      {positive.length >= 2 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Verdeling</CardTitle>
+            <CardDescription>Saldo per potje, alleen potjes met een positief saldo.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PieChart
+              title="Saldo per potje"
+              slices={positive.map((pot) => ({
+                key: String(pot.id),
+                label: pot.name,
+                value: cents(pot.balance),
+                color: potColors.get(String(pot.id)),
+              }))}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {charted.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Opgeteld per termijn</CardTitle>
+            <CardDescription>Per potje: ingelegd en uitgegeven, opgeteld over de termijnen.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {charted.map(({ pot, terms, cumulative }) => (
+              <div key={pot.id}>
+                <p className="mb-2 text-sm font-medium">{pot.name}</p>
+                <MultiLineChart
+                  title={`${pot.name}: ingelegd en uitgegeven opgeteld per termijn`}
+                  series={[
+                    {
+                      key: "contributed",
+                      label: "Ingelegd",
+                      points: cumulative.map((c, i) => ({ key: String(i), x: i, value: c.contributed })),
+                    },
+                    {
+                      key: "spent",
+                      label: "Uitgegeven",
+                      points: cumulative.map((c, i) => ({ key: String(i), x: i, value: c.spent })),
+                    },
+                  ]}
+                  xDomain={terms.length > 1 ? [0, terms.length - 1] : undefined}
+                  xLabel={(i) => dateCompact(terms[i].start)}
+                  pointLabel={(i) => periodLabel(terms[i], todayDay)}
+                />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -105,37 +176,9 @@ export default function PotsPage() {
         </CardContent>
       </Card>
 
-      {positive.length >= 2 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Verdeling</CardTitle>
-            <CardDescription>Saldo per potje, alleen potjes met een positief saldo.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PieChart
-              title="Saldo per potje"
-              colors={greenScale(positive.length).reverse()}
-              slices={positive.map((pot) => ({ key: String(pot.id), label: pot.name, value: cents(pot.balance) }))}
-            />
-          </CardContent>
-        </Card>
-      )}
-
       {pots.map((pot) => {
         const paused = pausedReason(pot, real, today);
         const recent = repository.listSpendings({ potId: pot.id }).slice(0, RECENT);
-        const terms = pot.perTerm.map((term) => ({
-          start: parseDay(term.start),
-          end: parseDay(term.end),
-          contributed: cents(term.contributed),
-          spent: cents(term.spent),
-        }));
-        let contributed = 0;
-        let spent = 0;
-        const cumulative = terms.map((term) => ({
-          contributed: (contributed += term.contributed),
-          spent: (spent += term.spent),
-        }));
         return (
           <PotCard
             key={pot.id}
@@ -214,30 +257,6 @@ export default function PotsPage() {
               )}
             </div>
 
-            {terms.length > 0 && (
-              <div className="border-t pt-3">
-                <p className="mb-2 text-sm font-medium">Opgeteld per termijn</p>
-                <MultiLineChart
-                  title={`${pot.name}: ingelegd en uitgegeven opgeteld per termijn`}
-                  colors={[palette[2], palette[0]]}
-                  series={[
-                    {
-                      key: "contributed",
-                      label: "Ingelegd",
-                      points: cumulative.map((c, i) => ({ key: String(i), x: i, value: c.contributed })),
-                    },
-                    {
-                      key: "spent",
-                      label: "Uitgegeven",
-                      points: cumulative.map((c, i) => ({ key: String(i), x: i, value: c.spent })),
-                    },
-                  ]}
-                  xDomain={terms.length > 1 ? [0, terms.length - 1] : undefined}
-                  xLabel={(i) => dateCompact(terms[i].start)}
-                  pointLabel={(i) => periodLabel(terms[i], todayDay)}
-                />
-              </div>
-            )}
           </PotCard>
         );
       })}
