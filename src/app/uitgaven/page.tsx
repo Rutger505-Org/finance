@@ -1,15 +1,10 @@
-import { MonthNav } from "@/app/_components/month-nav";
+import { PeriodNav } from "@/app/_components/period-nav";
 import { PieChart } from "@/components/pie-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isoDay } from "@/lib/finance/dates";
-import {
-  counted,
-  isValidMonth,
-  monthRange,
-  sum,
-  totalsBy,
-} from "@/lib/finance/spending";
-import { money, monthLabel } from "@/lib/format";
+import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
+import { counted, sum, totalsBy } from "@/lib/finance/spending";
+import { money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -27,23 +22,25 @@ export default async function SpendingPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { maand } = await searchParams;
-  const today = isoDay(getToday());
-  const current = today.slice(0, 7);
-  const month = typeof maand === "string" && isValidMonth(maand) ? maand : current;
+  const { termijn } = await searchParams;
+  const todayDay = getToday();
+  const today = isoDay(todayDay);
+  const cycle = repository.periodCycle();
+  const { period, current } = selectedPeriod(cycle, termijn, todayDay);
+  const range = periodRange(period);
   const lookups = {
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
   };
-  const spendings = repository.listSpendings(monthRange(month));
+  const spendings = repository.listSpendings(range);
   const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   // Excluded categories don't count in the totals and the chart; per outing keeps every spending, like Uitjes.
   const lines = counted(all, lookups.categories);
   const total = sum(lines);
   const excludedCount = all.length - lines.length;
   const excludedTotal = sum(all) - total;
-  const incomes = repository.listOneOffIncomes(monthRange(month));
+  const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const name = (list: { id: number; name: string }[], id: number | null, none: string) =>
     id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
@@ -53,8 +50,8 @@ export default async function SpendingPage({
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 className="text-xl font-semibold first-letter:uppercase">{monthLabel(month)}</h2>
-        <MonthNav path="/uitgaven" month={month} current={current} />
+        <h2 className="text-xl font-semibold first-letter:uppercase">{periodLabel(period, todayDay)}</h2>
+        <PeriodNav path="/uitgaven" cycle={cycle} period={period} current={current} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -83,7 +80,7 @@ export default async function SpendingPage({
           <CardHeader>
             <CardTitle>Per uitje</CardTitle>
             <CardDescription>
-              Alleen wat in deze maand viel. Totalen over alle maanden staan bij{" "}
+              Alleen wat in deze termijn viel. Totalen over alle termijnen staan bij{" "}
               <Link href="/uitgaven/uitjes" className="underline">
                 Uitjes
               </Link>
@@ -115,7 +112,7 @@ export default async function SpendingPage({
           <CardDescription>
             Uitgegeven {money(total)} − losse inkomsten {money(received)}. Losse inkomsten tellen niet mee in de
             totalen hierboven; toevoegen bij{" "}
-            <Link href={month === current ? "/uitgaven/losse-inkomsten" : `/uitgaven/losse-inkomsten?maand=${month}`} className="underline">
+            <Link href={periodHref("/uitgaven/losse-inkomsten", period, current)} className="underline">
               Losse inkomsten
             </Link>
             .

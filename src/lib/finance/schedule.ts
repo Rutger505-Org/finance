@@ -2,7 +2,7 @@ import { type Day, dayFromYMD, daysInMonth, parseDay, toYMD } from "./dates";
 import type { Cycle } from "./schemas";
 
 /** Longest gap between two occurrences of any supported cycle. */
-const MAX_GAP = 366;
+export const MAX_GAP = 366;
 
 /** All occurrences in the half-open range (after, until]. */
 export function occurrencesBetween(cycle: Cycle, after: Day, until: Day): Day[] {

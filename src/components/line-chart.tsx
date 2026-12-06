@@ -51,6 +51,7 @@ export function MultiLineChart({
   xLabel,
   pointLabel = xLabel,
   xDomain,
+  colors = COLORS,
 }: {
   series: LineSeries[];
   title: string;
@@ -60,6 +61,8 @@ export function MultiLineChart({
   pointLabel?: (x: number) => string;
   /** Fixed x range, e.g. a whole month; defaults to the data. */
   xDomain?: [number, number];
+  /** Palette for series without their own color. */
+  colors?: string[];
 }) {
   const all = series.flatMap((s) => s.points);
   if (all.length === 0) return <p className="text-muted-foreground text-sm">Nog niets.</p>;
@@ -70,7 +73,7 @@ export function MultiLineChart({
   const x = scaleLinear([x0, x1], [PAD.left, WIDTH - PAD.right]);
   const y = scaleLinear([ticks[0], ticks.at(-1)!], [HEIGHT - PAD.bottom, PAD.top]);
   const lines = series.map((s, i) => {
-    const color = s.color ?? COLORS[i % COLORS.length];
+    const color = s.color ?? colors[i % colors.length];
     const coords = [...s.points].sort((a, b) => a.x - b.x).map((p) => ({ ...p, cx: x(p.x), cy: y(p.value) }));
     const path = coords.map((c, j) => `${j === 0 ? "M" : "L"} ${c.cx} ${c.cy}`).join(" ");
     return { ...s, color, coords, path };

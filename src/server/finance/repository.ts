@@ -53,12 +53,14 @@ import {
   type ScenarioDto,
   type ScenarioPatch,
   type Settings,
+  type Cycle,
   type SpendingCreate,
   type SpendingDto,
   type SpendingFilter,
   type SpendingPatch,
 } from "@/lib/finance/schemas";
 import { parseDay } from "@/lib/finance/dates";
+import { mainIncome } from "@/lib/finance/period";
 import { inScenario } from "@/lib/finance/savings";
 import { HttpError } from "@/server/http-error";
 import * as schema from "@/server/db/schema";
@@ -1838,6 +1840,10 @@ export function createRepository(db: Db) {
         fixed: fixedBalance && { amount: fixedBalance.amount, date: parseDay(fixedBalance.date) },
         current: currentBalance && { amount: currentBalance.amount, date: parseDay(currentBalance.date) },
       });
+    },
+    /** Cycle of the real scenario's main income, which sets the termijn (pay period); undefined = calendar months. */
+    periodCycle(): Cycle | undefined {
+      return mainIncome(planInput().incomes)?.cycle;
     },
     /** Resolved transfers in their saved order. */
     transfers(today: Day): TransferLine[] {

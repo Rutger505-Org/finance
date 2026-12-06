@@ -1,6 +1,7 @@
 import { SpendingList } from "@/app/uitgaven/_components/spending-list";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { isoDay } from "@/lib/finance/dates";
+import { isoDay, parseDay } from "@/lib/finance/dates";
+import { periodAt, periodHref } from "@/lib/finance/period";
 import { outingTotals, recurringOutings, trendHref, trendStats } from "@/lib/finance/outing-trend";
 import { sum } from "@/lib/finance/spending";
 import { money } from "@/lib/format";
@@ -35,7 +36,8 @@ export default async function OutingPage({ params, searchParams }: Props) {
   const outing = await findOuting(params);
   if (!outing) notFound();
   const { terug } = await searchParams;
-  const today = isoDay(getToday());
+  const todayDay = getToday();
+  const today = isoDay(todayDay);
 
   const lookups = {
     categories: repository.listCategories(),
@@ -53,12 +55,16 @@ export default async function OutingPage({ params, searchParams }: Props) {
   const average = group && trendStats(group.points)!.average;
   const difference = average === undefined ? 0 : total - average;
 
-  const month = outing.date?.slice(0, 7);
+  // Back to the termijn the outing starts in.
+  const cycle = repository.periodCycle();
+  const agenda = outing.date
+    ? periodHref("/uitgaven/uitjes", periodAt(cycle, parseDay(outing.date)), periodAt(cycle, todayDay))
+    : "/uitgaven/uitjes";
   const back =
     terug === "lijst"
       ? { href: "/uitgaven/uitjes?weergave=lijst", label: "← Lijst" }
       : {
-          href: month && month !== today.slice(0, 7) ? `/uitgaven/uitjes?maand=${month}` : "/uitgaven/uitjes",
+          href: agenda,
           label: "← Agenda",
         };
 

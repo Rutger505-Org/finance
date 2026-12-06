@@ -1,15 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { periodAt, shiftPeriod } from "./period";
+import type { Cycle } from "./schemas";
 import { isoDay, parseDay } from "./dates";
 import {
   busiestWeekday,
   categoryComparisons,
   daysSinceLastSpending,
   lastOutings,
-  monthComparison,
+  periodComparison,
   mostExpensiveDay,
   mostExpensiveOuting,
   mostVisitedCounterparty,
-  startOfMonth,
   startOfWeek,
   toInsightSpending,
   topTotals,
@@ -27,6 +28,13 @@ const line = (date: string, amount: number, extra: Partial<InsightSpending> = {}
   ...extra,
 });
 
+/** Calendar-month periods (no income): the one containing `day`, the one before and `day`. */
+const months = (day: string) => {
+  const today = parseDay(day);
+  const period = periodAt(undefined, today);
+  return [period, shiftPeriod(undefined, period, -1), today] as const;
+};
+
 describe("insights", () => {
   test("converts repository spendings to cents", () => {
     expect(
@@ -35,7 +43,7 @@ describe("insights", () => {
     expect(toInsightSpending({ date: "2026-03-10", amount: 0.29, categoryId: null, counterpartyId: null, outingId: null }).amount).toBe(29);
   });
 
-  test("month comparison per category, biggest this month first", () => {
+  test("period comparison per category, biggest this period first", () => {
     const spendings = [
       line("2026-02-10", 500, { categoryId: 1 }),
       line("2026-03-02", 300, { categoryId: 1 }),
@@ -45,15 +53,14 @@ describe("insights", () => {
       line("2026-03-05", 400, { categoryId: 4 }),
       line("2026-03-06", -400, { categoryId: 4 }),
     ];
-    const result = categoryComparisons(spendings, parseDay("2026-03-10"));
+    const result = categoryComparisons(spendings, ...months("2026-03-10"));
     expect(result.map((c) => c.id)).toEqual([2, 1, null]);
     expect(result[1].comparison.total).toBe(300);
-    expect(result[1].comparison.lastMonthSoFar).toBe(500);
-    expect(result[0].comparison.lastMonthTotal).toBe(0);
+    expect(result[1].comparison.previousSoFar).toBe(500);
+    expect(result[0].comparison.previousTotal).toBe(0);
   });
 
-  test("month and week starts", () => {
-    expect(isoDay(startOfMonth(parseDay("2026-03-17")))).toBe("2026-03-01");
+  test("week starts", () => {
     // 2026-03-16 is a Monday.
     expect(isoDay(startOfWeek(parseDay("2026-03-16")))).toBe("2026-03-16");
     expect(isoDay(startOfWeek(parseDay("2026-03-22")))).toBe("2026-03-16");
@@ -61,7 +68,7 @@ describe("insights", () => {
     expect(isoDay(startOfWeek(parseDay("1970-01-01")))).toBe("1969-12-29");
   });
 
-  test("this month vs the same point last month, refunds net", () => {
+  test("this period vs the same point of the previous one, refunds net", () => {
     const spendings = [
       line("2026-02-02", 1000),
       line("2026-02-10", 500),
@@ -70,10 +77,10 @@ describe("insights", () => {
       line("2026-03-05", -250),
       line("2026-03-11", 9999), // after today
     ];
-    const c = monthComparison(spendings, parseDay("2026-03-10"));
+    const c = periodComparison(spendings, ...months("2026-03-10"));
     expect(c.total).toBe(1000);
-    expect(c.lastMonthSoFar).toBe(1500);
-    expect(c.lastMonthTotal).toBe(3500);
+    expect(c.previousSoFar).toBe(1500);
+    expect(c.previousTotal).toBe(3500);
     expect(c.dailyAverage).toBe(100);
     expect(c.current).toHaveLength(10);
     expect(c.current[0]).toEqual({ x: 1, value: 1250 });
@@ -82,10 +89,23 @@ describe("insights", () => {
     expect(c.previous.at(-1)).toEqual({ x: 28, value: 3500 });
   });
 
-  test("last month shorter than today's day of month counts in full", () => {
-    const c = monthComparison([line("2026-02-28", 700), line("2026-03-31", 100)], parseDay("2026-03-31"));
-    expect(c.lastMonthSoFar).toBe(700);
+  test("previous period shorter than today's day of the period counts in full", () => {
+    const c = periodComparison([line("2026-02-28", 700), line("2026-03-31", 100)], ...months("2026-03-31"));
+    expect(c.previousSoFar).toBe(700);
     expect(c.total).toBe(100);
+  });
+
+  test("termijn from a pay day: day of the period, not of the month", () => {
+    const cycle: Cycle = { type: "monthly", day: 15 };
+    const today = parseDay("2026-12-06");
+    const period = periodAt(cycle, today);
+    const spendings = [line("2026-10-30", 100), line("2026-11-14", 200), line("2026-11-15", 300), line("2026-12-06", 50)];
+    const c = periodComparison(spendings, period, shiftPeriod(cycle, period, -1), today);
+    expect(c.total).toBe(350);
+    expect(c.current).toHaveLength(22);
+    expect(c.previousSoFar).toBe(100); // 15 Oct – 5 Nov
+    expect(c.previousTotal).toBe(300);
+    expect(c.previous).toHaveLength(31);
   });
 
   test("weekly totals, Monday to Sunday, oldest first", () => {

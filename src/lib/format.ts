@@ -1,4 +1,5 @@
-import { parseDay, type Day } from "@/lib/finance/dates";
+import { parseDay, toYMD, type Day } from "@/lib/finance/dates";
+import type { Period } from "@/lib/finance/period";
 import type { Cycle } from "@/lib/finance/schemas";
 
 const euro = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" });
@@ -45,6 +46,22 @@ const rangeLong = new Intl.DateTimeFormat("nl-NL", {
 export const dateRange = (start: Day, end: Day): string => rangeShort.formatRange(toDate(start), toDate(end));
 /** "za 17 – wo 21 okt 2026"; one day: "za 17 okt 2026". */
 export const dateRangeLong = (start: Day, end: Day): string => rangeLong.formatRange(toDate(start), toDate(end));
+
+const rangeYear = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/**
+ * A termijn: "15 nov – 14 dec", with the year when it isn't `today`'s ("15 dec 2026 – 14 jan 2027"); a whole calendar
+ * month (no income) as "november 2026".
+ */
+export function periodLabel({ start, end }: Period, today: Day): string {
+  const first = toYMD(start);
+  const last = toYMD(end + 1);
+  if (first.day === 1 && last.day === 1 && (last.month - first.month + 12) % 12 === 1) {
+    return `${monthNames[first.month - 1]} ${first.year}`;
+  }
+  const year = toYMD(today).year;
+  const format = toYMD(start).year === year && toYMD(end).year === year ? rangeShort : rangeYear;
+  return format.formatRange(toDate(start), toDate(end));
+}
 
 export function relativeDate(day: Day, today: Day): string {
   if (day === today) return "vandaag";

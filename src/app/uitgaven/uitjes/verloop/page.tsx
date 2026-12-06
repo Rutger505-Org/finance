@@ -25,8 +25,8 @@ export default async function OutingTrendPage({ searchParams }: Props) {
   const totals = outingTotals(repository.listSpendings().filter((s) => s.outingId !== null));
   const group = recurringOutings(repository.listOutings(), totals).find((g) => g.name === name);
   const back = (
-    <Link href="/uitgaven/uitjes" className="text-sm underline">
-      ← Terug naar uitjes
+    <Link href="/uitgaven/uitjes/overzicht" className="text-sm underline">
+      ← Terug naar overzicht
     </Link>
   );
 

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chartPeriods,
   labelIndices,
+  lastPeriods,
+  outingsSummary,
+  periodTotals,
   niceTicks,
   outingTotals,
   recurringOutings,
@@ -9,6 +13,7 @@ import {
   trendStats,
 } from "./outing-trend";
 import { parseDay } from "./dates";
+import type { Cycle } from "./schemas";
 
 describe("outing trend", () => {
   test("totals per outing in cents, ignoring unlinked spendings", () => {
@@ -79,5 +84,110 @@ describe("outing trend", () => {
 
   test("href encodes the trimmed name", () => {
     expect(trendHref(" Quiz & Night ")).toBe("/uitgaven/uitjes/verloop?naam=Quiz%20%26%20Night");
+  });
+});
+
+describe("outings overview", () => {
+  const monthly15: Cycle = { type: "monthly", day: 15 };
+  const outings = [
+    { id: 1, name: "Quiz Night", date: "2026-01-01" },
+    { id: 2, name: "Quiz Night ", date: "2026-02-01" },
+    { id: 3, name: "Quiz Night", date: null },
+    { id: 4, name: "Bowling", date: "2026-01-21" },
+    { id: 5, name: "Bowling", date: "2026-02-20" },
+    { id: 6, name: "Birthday", date: "2026-02-06" },
+    { id: 7, name: "Board Games", date: "2026-02-11" },
+  ];
+  const totals = new Map([
+    [1, 1000],
+    [2, 2001],
+    [3, 500],
+    [4, 1500],
+    [5, 1500],
+    [6, 4000],
+  ]);
+  const recurring = recurringOutings(outings, totals);
+
+  test("summary of all outings: recurring by total, undated and unique names one-off", () => {
+    const summary = outingsSummary(outings, totals, recurring);
+    expect(summary.recurring).toEqual([
+      { name: "Quiz Night", count: 2, total: 3001, average: 1501 },
+      { name: "Bowling", count: 2, total: 3000, average: 1500 },
+    ]);
+    expect(summary.recurringTotal).toBe(6001);
+    expect(summary.oneOff).toEqual({ count: 3, total: 4500 });
+    expect(summary).toMatchObject({ count: 7, total: 10501 });
+  });
+
+  test("summary within a range keeps recurring names, drops undated", () => {
+    const summary = outingsSummary(outings, totals, recurring, {
+      start: parseDay("2026-01-15"),
+      end: parseDay("2026-02-14"),
+    });
+    expect(summary.recurring).toEqual([
+      { name: "Quiz Night", count: 1, total: 2001, average: 2001 },
+      { name: "Bowling", count: 1, total: 1500, average: 1500 },
+    ]);
+    expect(summary.oneOff).toEqual({ count: 2, total: 4000 });
+    expect(summary.total).toBe(7501);
+  });
+
+  test("empty summary", () => {
+    expect(outingsSummary([], new Map(), [])).toEqual({
+      count: 0,
+      total: 0,
+      recurring: [],
+      recurringTotal: 0,
+      oneOff: { count: 0, total: 0 },
+    });
+  });
+
+  test("chart periods end at the current termijn and skip empty leading ones", () => {
+    const current = {
+      start: parseDay("2026-04-15"),
+      end: parseDay("2026-05-14"),
+    };
+    const periods = chartPeriods(monthly15, recurring, current);
+    expect(periods.map((p) => p.start)).toEqual(
+      ["2025-12-15", "2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay),
+    );
+    expect(periods.at(-1)).toEqual(current);
+    expect(chartPeriods(monthly15, recurring, current, 3).map((p) => p.start)).toEqual(
+      ["2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay),
+    );
+    expect(chartPeriods(monthly15, recurring, current, 2)).toEqual([]);
+    expect(chartPeriods(monthly15, [], current)).toEqual([]);
+  });
+
+  test("chart periods reach a future outing", () => {
+    const current = {
+      start: parseDay("2025-12-15"),
+      end: parseDay("2026-01-14"),
+    };
+    const periods = chartPeriods(monthly15, recurring, current, 3);
+    expect(periods.map((p) => p.start)).toEqual(["2025-12-15", "2026-01-15", "2026-02-15"].map(parseDay));
+  });
+
+  test("totals per termijn, 0 without an outing", () => {
+    const periods = chartPeriods(monthly15, recurring, {
+      start: parseDay("2026-02-15"),
+      end: parseDay("2026-03-14"),
+    });
+    expect(periodTotals(recurring, periods)).toEqual([
+      { name: "Bowling", values: [0, 1500, 1500] },
+      { name: "Quiz Night", values: [1000, 2001, 0] },
+    ]);
+  });
+
+  test("last n termijnen", () => {
+    const current = {
+      start: parseDay("2026-04-15"),
+      end: parseDay("2026-05-14"),
+    };
+    expect(lastPeriods(monthly15, current, 1)).toEqual(current);
+    expect(lastPeriods(monthly15, current, 3)).toEqual({
+      start: parseDay("2026-02-15"),
+      end: current.end,
+    });
   });
 });

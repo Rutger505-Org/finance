@@ -2,7 +2,7 @@ import { NavLink } from "@/app/_components/nav-link";
 import type { ReactNode } from "react";
 
 const tabs = [
-  { href: "/uitgaven", label: "Per maand" },
+  { href: "/uitgaven", label: "Per termijn" },
   { href: "/uitgaven/losse-inkomsten", label: "Losse inkomsten" },
   { href: "/uitgaven/uitjes", label: "Uitjes", prefix: true },
   { href: "/uitgaven/tegenrekeningen", label: "Tegenrekeningen" },

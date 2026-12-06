@@ -1,4 +1,5 @@
 import type { Day } from "./dates";
+import { mainIncome } from "./period";
 import {
   cyclesPerYear,
   endedBefore,
@@ -333,7 +334,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
 
   if (options.current) {
     const { amount, date } = options.current;
-    const main = input.incomes.find((income) => income.main) ?? input.incomes[0];
+    const main = mainIncome(input.incomes);
     const periodEnd = main ? nextOccurrence(main.cycle, today) : undefined;
     // Refunds are not counted: that money is already spent on its expense.
     const movements = movementsBetween(input, date, periodEnd === undefined ? today : periodEnd - 1);

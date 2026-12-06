@@ -1,4 +1,5 @@
-import { dayFromYMD, daysInMonth, parseDay, type Day } from "./dates";
+import { parseDay, type Day } from "./dates";
+import type { Period } from "./period";
 import { startOfWeek } from "./insights";
 
 /** A spending of an outing: its own date and the amount in cents (refunds negative). */
@@ -61,8 +62,8 @@ export interface CalendarChip {
 
 export interface CalendarDay {
   day: Day;
-  /** False for the leading/trailing days of the adjacent months. */
-  inMonth: boolean;
+  /** False for the leading/trailing days outside the termijn. */
+  inPeriod: boolean;
   /** Outings covering that day: earliest start first, then the longest, then by id. */
   outings: CalendarChip[];
   total: number;
@@ -73,15 +74,13 @@ export interface CalendarWeek {
   /** Monday. */
   start: Day;
   days: CalendarDay[];
-  total: number;
-  heat: number;
 }
 
 export interface OutingCalendar {
   weeks: CalendarWeek[];
-  /** Amounts on the month's own days (not the adjacent ones). */
+  /** Amounts on the termijn's own days (not the adjacent ones). */
   total: number;
-  /** Outings whose range overlaps the month. */
+  /** Outings whose range overlaps the termijn. */
   count: number;
   /** Outings without a date, in input order, with their total. */
   undated: { id: number; name: string; total: number }[];
@@ -103,20 +102,16 @@ export function heatScale(totals: number[]): number {
 }
 
 /**
- * Whole Mon–Sun weeks covering `month` ("YYYY-MM"), with the outings per day and per week. A multi-day outing is on
- * every day of its range with that day's amount (see amountsPerDay); weeks add up all seven days.
- * Heat is relative to all dated outings so months compare: days to other days, weeks to other weeks (see heatScale).
+ * Whole Mon–Sun weeks covering the termijn `period`, with the outings per day. A multi-day outing is on
+ * every day of its range with that day's amount (see amountsPerDay).
+ * Heat is relative to the days of all dated outings so termijnen compare (see heatScale).
  */
-export function outingCalendar(month: string, outings: CalendarOuting[]): OutingCalendar {
-  const [year, m] = month.split("-").map(Number) as [number, number];
-  const first = dayFromYMD(year, m, 1);
-  const last = dayFromYMD(year, m, daysInMonth(year, m));
+export function outingCalendar({ start: first, end: last }: Period, outings: CalendarOuting[]): OutingCalendar {
   const gridStart = startOfWeek(first);
   const gridEnd = startOfWeek(last) + 6;
 
   const byDay = new Map<Day, CalendarChip[]>();
   const dayTotals = new Map<Day, number>();
-  const weekTotals = new Map<Day, number>();
   const undated: OutingCalendar["undated"] = [];
   let total = 0;
   let count = 0;
@@ -130,7 +125,6 @@ export function outingCalendar(month: string, outings: CalendarOuting[]): Outing
     if (range.start <= last && range.end >= first) count++;
     for (const [day, amount] of amountsPerDay(range, outing.spendings)) {
       dayTotals.set(day, (dayTotals.get(day) ?? 0) + amount);
-      weekTotals.set(startOfWeek(day), (weekTotals.get(startOfWeek(day)) ?? 0) + amount);
       if (day >= first && day <= last) total += amount;
       if (day < gridStart || day > gridEnd) continue;
       const chip = { id: outing.id, name: outing.name, ...range, amount, total: outingTotal };
@@ -138,32 +132,16 @@ export function outingCalendar(month: string, outings: CalendarOuting[]): Outing
     }
   }
 
+  const maxDay = heatScale([...dayTotals.values()]);
   const weeks: CalendarWeek[] = [];
   for (let start = gridStart; start <= gridEnd; start += 7) {
     const days = Array.from({ length: 7 }, (_, i): CalendarDay => {
       const day = start + i;
       const list = (byDay.get(day) ?? []).sort((a, b) => a.start - b.start || b.end - a.end || a.id - b.id);
-      return {
-        day,
-        inMonth: day >= first && day <= last,
-        outings: list,
-        total: list.reduce((acc, o) => acc + o.amount, 0),
-        heat: 0,
-      };
+      const total = list.reduce((acc, o) => acc + o.amount, 0);
+      return { day, inPeriod: day >= first && day <= last, outings: list, total, heat: heatLevel(total, maxDay) };
     });
-    weeks.push({
-      start,
-      days,
-      total: days.reduce((acc, d) => acc + d.total, 0),
-      heat: 0,
-    });
-  }
-
-  const maxDay = heatScale([...dayTotals.values()]);
-  const maxWeek = heatScale([...weekTotals.values()]);
-  for (const week of weeks) {
-    week.heat = heatLevel(week.total, maxWeek);
-    for (const day of week.days) day.heat = heatLevel(day.total, maxDay);
+    weeks.push({ start, days });
   }
 
   return { weeks, total, count, undated };
