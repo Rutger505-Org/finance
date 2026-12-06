@@ -79,6 +79,14 @@ export function SpendingList({
                             <span className="text-muted-foreground mr-2 font-normal tabular-nums">{spending.time}</span>
                           )}
                           {spending.description}
+                          {spending.potId !== null && (
+                            <span
+                              className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-normal text-emerald-800"
+                              title="Uit een potje: telt niet mee in de totalen"
+                            >
+                              {name(lookups.pots, spending.potId) ?? "potje"}
+                            </span>
+                          )}
                         </p>
                         <p className="text-muted-foreground text-sm">
                           {[

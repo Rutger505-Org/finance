@@ -30,6 +30,7 @@ const links = [
   { href: "/saldo", label: "Saldo" },
   { href: "/uitgaven", label: "Uitgaven", prefix: true },
   { href: "/spaargeld", label: "Spaargeld" },
+  { href: "/potjes", label: "Potjes" },
 ];
 
 export default function RootLayout({

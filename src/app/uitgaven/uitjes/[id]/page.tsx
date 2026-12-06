@@ -43,6 +43,7 @@ export default async function OutingPage({ params, searchParams }: Props) {
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
+    pots: repository.listPots(),
   };
   const spendings = repository.listSpendings({ outingId: outing.id });
   const lines = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));

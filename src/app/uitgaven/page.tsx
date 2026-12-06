@@ -3,7 +3,7 @@ import { PieChart } from "@/components/pie-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isoDay } from "@/lib/finance/dates";
 import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
-import { counted, outingLinesInRange, sum, totalsBy } from "@/lib/finance/spending";
+import { counted, outingLinesInRange, potTotals, sum, totalsBy } from "@/lib/finance/spending";
 import { money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -32,14 +32,16 @@ export default async function SpendingPage({
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
+    pots: repository.listPots(),
   };
   const spendings = repository.listSpendings(range);
   const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   // Excluded categories don't count in the totals and the chart; per outing keeps every spending, like Uitjes.
   const lines = counted(all, lookups.categories);
   const total = sum(lines);
-  const excludedCount = all.length - lines.length;
-  const excludedTotal = sum(all) - total;
+  const fromPots = potTotals(all);
+  const excludedCount = all.length - lines.length - fromPots.count;
+  const excludedTotal = sum(all) - total - fromPots.amount;
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const name = (list: { id: number; name: string }[], id: number | null, none: string) =>
@@ -69,6 +71,8 @@ export default async function SpendingPage({
               categorie
               {excludedCount > 0 &&
                 `; ${excludedCount} in uitgesloten categorieën (${money(excludedTotal)}) ${excludedCount === 1 ? "telt" : "tellen"} niet mee`}
+              {fromPots.count > 0 &&
+                `; ${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee`}
             </CardDescription>
           </CardHeader>
           <CardContent>

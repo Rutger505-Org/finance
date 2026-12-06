@@ -1,0 +1,100 @@
+"use client";
+
+import { deletePot, type ActionResult } from "@/app/actions";
+import { ResultMessage } from "@/components/issues";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { PotDto, ScenarioDto } from "@/lib/finance/schemas";
+import { useState, useTransition, type ReactNode } from "react";
+import { PotForm } from "./pot-form";
+
+/** A pot's card: the server-rendered body, swapped for the form while editing. */
+export function PotCard({
+  pot,
+  title,
+  scenarios,
+  today,
+  children,
+}: {
+  pot: PotDto;
+  /** Name plus badges. */
+  title: ReactNode;
+  scenarios: ScenarioDto[];
+  today: string;
+  children: ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function remove() {
+    if (
+      !confirm(
+        `Potje "${pot.name}" verwijderen? De uitgaven blijven, zonder potje.`,
+      )
+    )
+      return;
+    startTransition(async () => setResult(await deletePot(pot.id)));
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+        <CardTitle>{title}</CardTitle>
+        {!editing && (
+          <div className="flex shrink-0 gap-1">
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              Bewerken
+            </Button>
+            <Button size="sm" variant="ghost" onClick={remove} disabled={pending}>
+              Verwijderen
+            </Button>
+          </div>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <ResultMessage result={result} />
+        {editing ? (
+          <PotForm
+            pot={pot}
+            scenarios={scenarios}
+            today={today}
+            onDone={() => setEditing(false)}
+          />
+        ) : (
+          children
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function NewPot({
+  scenarios,
+  today,
+}: {
+  scenarios: ScenarioDto[];
+  today: string;
+}) {
+  const [adding, setAdding] = useState(false);
+  if (!adding)
+    return (
+      <div>
+        <Button onClick={() => setAdding(true)}>Potje toevoegen</Button>
+      </div>
+    );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Nieuw potje</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <PotForm
+          scenarios={scenarios}
+          today={today}
+          onDone={() => setAdding(false)}
+        />
+      </CardContent>
+    </Card>
+  );
+}

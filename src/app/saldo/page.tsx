@@ -14,7 +14,7 @@ import {
 import { isoDay } from "@/lib/finance/dates";
 import { periodAt, shiftPeriod } from "@/lib/finance/period";
 import type { BalanceAccount } from "@/lib/finance/schemas";
-import { today as getToday, repository } from "@/server/finance";
+import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import { CheckpointForm } from "./_components/checkpoint-form";
 import { CheckpointList } from "./_components/checkpoint-list";
@@ -120,6 +120,17 @@ export default function SaldoPage() {
       account: "fixed",
       savingsAccountId: null,
     },
+    // Only once there is a buffer account to speak of: pots, its IBAN or a checkpoint.
+    ...(hasBufferAccount()
+      ? [
+          {
+            key: "buffer",
+            label: accountLabel.buffer,
+            account: "buffer" as const,
+            savingsAccountId: null,
+          },
+        ]
+      : []),
     ...repository.listSavingsAccounts().map((savings) => ({
       key: `savings:${savings.id}`,
       label: savings.name,
