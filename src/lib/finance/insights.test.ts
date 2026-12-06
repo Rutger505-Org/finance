@@ -21,6 +21,7 @@ import {
 
 const line = (date: string, amount: number, extra: Partial<InsightSpending> = {}): InsightSpending => ({
   day: parseDay(date),
+  paid: parseDay(date),
   amount,
   categoryId: null,
   counterpartyId: null,
@@ -39,8 +40,18 @@ describe("insights", () => {
   test("converts repository spendings to cents", () => {
     expect(
       toInsightSpending({ date: "2026-03-10", amount: 12.5, categoryId: 1, counterpartyId: null, outingId: 2 }),
-    ).toEqual({ day: parseDay("2026-03-10"), amount: 1250, categoryId: 1, counterpartyId: null, outingId: 2 });
+    ).toEqual({ day: parseDay("2026-03-10"), paid: parseDay("2026-03-10"), amount: 1250, categoryId: 1, counterpartyId: null, outingId: 2 });
     expect(toInsightSpending({ date: "2026-03-10", amount: 0.29, categoryId: null, counterpartyId: null, outingId: null }).amount).toBe(29);
+  });
+
+  test("an outing's spending counts on the outing's date, paid stays the payment date", () => {
+    const tikkie = toInsightSpending(
+      { date: "2026-03-17", amount: -5, categoryId: null, counterpartyId: null, outingId: 2 },
+      new Map([[2, "2026-03-10"]]),
+    );
+    expect(tikkie.day).toBe(parseDay("2026-03-10"));
+    expect(tikkie.paid).toBe(parseDay("2026-03-17"));
+    expect(daysSinceLastSpending([line("2026-03-01", 100, { paid: parseDay("2026-03-05") })], parseDay("2026-03-06"))).toBe(1);
   });
 
   test("period comparison per category, biggest this period first", () => {

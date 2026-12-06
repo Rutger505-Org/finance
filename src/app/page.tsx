@@ -26,7 +26,7 @@ import {
 import { periodAt, shiftPeriod } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
 import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { counted } from "@/lib/finance/spending";
+import { counted, outingDates } from "@/lib/finance/spending";
 import { dateLong, money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -45,9 +45,11 @@ export default function OverviewPage() {
   const today = getToday();
   const raw = repository.listSpendings();
   const categories = repository.listCategories();
-  // Excluded categories don't count in the insights; outings keep every spending.
+  const outings = repository.listOutings();
+  // Excluded categories don't count in the insights; outings keep every spending. An outing's spendings count on its date.
+  const dates = outingDates(outings);
   const spendings = counted(raw, categories)
-    .map(toInsightSpending)
+    .map((s) => toInsightSpending(s, dates))
     .filter((s) => s.day <= today);
   const cycle = repository.periodCycle();
   const period = periodAt(cycle, today);
@@ -79,7 +81,7 @@ export default function OverviewPage() {
           counterpartyName={counterpartyName}
         />
         <WeeklyCard weeks={weeklyTotals(spendings, today)} />
-        <OutingsCard {...outingsSummary(raw, today)} />
+        <OutingsCard {...outingsSummary(outings, raw, today)} />
         <BalancesCard accounts={balances()} />
         <FactsCard facts={facts(spendings, today, counterpartyName)} />
       </div>
@@ -87,8 +89,11 @@ export default function OverviewPage() {
   );
 }
 
-function outingsSummary(raw: { outingId: number | null; amount: number }[], today: Day) {
-  const outings = repository.listOutings();
+function outingsSummary(
+  outings: ReturnType<typeof repository.listOutings>,
+  raw: { outingId: number | null; amount: number }[],
+  today: Day,
+) {
   const totals = outingTotals(raw);
   const top = mostExpensiveOuting(outings, totals);
   return {

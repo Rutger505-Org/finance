@@ -26,19 +26,30 @@ export function totalsBy(lines: SpendingLine[], key: "categoryId" | "outingId"):
   return [...totals.values()].sort((a, b) => b.amount - a.amount || (a.id ?? Infinity) - (b.id ?? Infinity));
 }
 
+/** Outing id → its date (YYYY-MM-DD, null = undated), for `countingDate`. */
+export type OutingDates = ReadonlyMap<number, string | null>;
+
+export const outingDates = (outings: { id: number; date: string | null }[]): OutingDates =>
+  new Map(outings.map((outing) => [outing.id, outing.date]));
+
 /**
- * Lines for "per outing" in a range: an outing's spendings count in the range holding the outing's
- * date, whatever day they were paid (a late tikkie stays with its outing). Lines without an outing,
- * or with an undated outing, go by their own date.
+ * THE counting rule for every spending total, aggregate and chart: a spending of a dated outing counts on the
+ * outing's (first) day, whatever day it was paid (the ticket months before, a tikkie after pay day); any other
+ * spending (no outing, undated or unknown outing) on its own payment date. Plain lists may still sort by payment date.
  */
-export function outingLinesInRange<T extends { date: string; outingId: number | null }>(
+export function countingDate(line: { date: string; outingId: number | null }, outings: OutingDates): string {
+  return (line.outingId === null ? null : outings.get(line.outingId)) ?? line.date;
+}
+
+/** Lines whose `countingDate` lies in `range` (inclusive, YYYY-MM-DD), in input order. */
+export function inCountingRange<T extends { date: string; outingId: number | null }>(
   lines: T[],
-  outings: { id: number; date: string | null }[],
+  outings: { id: number; date: string | null }[] | OutingDates,
   range: { from: string; to: string },
 ): T[] {
-  const outingDate = new Map(outings.map((outing) => [outing.id, outing.date]));
+  const dates = Array.isArray(outings) ? outingDates(outings) : outings;
   return lines.filter((line) => {
-    const day = (line.outingId === null ? null : outingDate.get(line.outingId)) ?? line.date;
+    const day = countingDate(line, dates);
     return day >= range.from && day <= range.to;
   });
 }

@@ -13,7 +13,7 @@ import {
   trendHref,
 } from "@/lib/finance/outing-trend";
 import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
-import { counted, outingLinesInRange, sum } from "@/lib/finance/spending";
+import { counted, inCountingRange, sum } from "@/lib/finance/spending";
 import { spendingOverview } from "@/lib/finance/spending-overview";
 import { dateCompact, money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
@@ -59,13 +59,11 @@ export default async function SpendingPage({
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
   };
-  const spendings = repository.listSpendings(range);
-  // Outing spendings count in the termijn of the outing's date, so a tikkie paid after pay day stays with its outing.
-  const all = outingLinesInRange(
-    repository.listSpendings().map((s) => ({ ...s, amount: cents(s.amount) })),
-    lookups.outings,
-    range,
-  );
+  const allSpendings = repository.listSpendings();
+  // The counting rule: outing spendings count in the termijn of the outing's date (a tikkie after pay day stays with
+  // its outing). The list shows the same spendings as the totals, by payment date.
+  const spendings = inCountingRange(allSpendings, lookups.outings, range);
+  const all = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   // Excluded categories count nowhere here, also not in an outing's bucket, so the buckets add up to the total.
   const lines = counted(all, lookups.categories);
   const excludedCount = all.length - lines.length;
@@ -74,7 +72,7 @@ export default async function SpendingPage({
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
 
   // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
-  const totals = outingTotals(repository.listSpendings().filter((s) => s.outingId !== null));
+  const totals = outingTotals(allSpendings.filter((s) => s.outingId !== null));
   const recurring = recurringOutings(lookups.outings, totals);
   const overview = spendingOverview(lines, lookups.outings, new Set(recurring.map((g) => g.name)));
   const { total } = overview;
