@@ -11,10 +11,13 @@ import { matches } from "@/lib/finance/balances";
 import { parseDay } from "@/lib/finance/dates";
 import { date, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
 import { BalanceChart } from "@/components/charts";
+import { ParamPicker } from "@/components/pickers";
+import { withParams } from "@/lib/url";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ChangeNote } from "./change-note";
-import type { AccountView } from "./types";
+import { ACCOUNT_PARAM, type AccountView } from "./types";
 
 const when = (iso: string, time: string | null) =>
   `${date(parseDay(iso))}${time ? ` ${time}` : ""}`;
@@ -30,10 +33,16 @@ function Difference({ value }: { value: number | null }) {
   );
 }
 
-/** Per account: expected balance now, a chart of the last two months and what changed since the last checkpoint. */
-export function SaldoView({ views }: { views: AccountView[] }) {
-  const [selected, setSelected] = useState(views[0].key);
+/**
+ * Per account: expected balance now, a chart of the last two termijnen and what changed since the last checkpoint.
+ * The shown account is `selected` (`?rekening=`, the first view's key is the default).
+ */
+export function SaldoView({ views, selected }: { views: AccountView[]; selected: string }) {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
   const view = views.find((v) => v.key === selected) ?? views[0];
+  const valueOf = (key: string) => (key === views[0].key ? null : key);
+  const href = (key: string) => withParams(pathname, search, { [ACCOUNT_PARAM]: valueOf(key) });
   const last = view.checkpoints[0];
 
   return (
@@ -42,15 +51,14 @@ export function SaldoView({ views }: { views: AccountView[] }) {
         {views.map((v) => {
           const latest = v.checkpoints[0];
           return (
-            <button
+            <Link
               key={v.key}
-              type="button"
-              onClick={() => setSelected(v.key)}
+              href={href(v.key)}
+              scroll={false}
+              aria-current={v.key === view.key ? "page" : undefined}
               className={cn(
-                "bg-card rounded-xl border p-4 text-left shadow-sm transition-colors",
-                v.key === selected
-                  ? "ring-2 ring-blue-600"
-                  : "hover:bg-muted/50",
+                "bg-card hover:bg-muted/50 rounded-xl border p-4 text-left shadow-sm transition-colors",
+                v.key === view.key && "border-foreground/30",
               )}
             >
               <p className="text-muted-foreground text-sm">{v.label}</p>
@@ -68,12 +76,18 @@ export function SaldoView({ views }: { views: AccountView[] }) {
                   "Nog geen checkpoint"
                 )}
               </p>
-            </button>
+            </Link>
           );
         })}
       </div>
       <Card>
-        <CardHeader>
+        <CardHeader className="space-y-3">
+          <ParamPicker
+            param={ACCOUNT_PARAM}
+            label="Rekening"
+            value={valueOf(view.key)}
+            options={views.map((v) => ({ value: valueOf(v.key), label: v.label }))}
+          />
           <CardTitle>{view.label}: afgelopen 2 termijnen</CardTitle>
           <CardDescription>
             Verwacht saldo aan het eind van elke dag; bij elk checkpoint begint

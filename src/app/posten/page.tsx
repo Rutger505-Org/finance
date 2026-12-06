@@ -20,6 +20,8 @@ import { moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import { selectedScenario } from "@/server/scenario";
+import { SCENARIO_PARAM } from "@/lib/scenario";
+import { param } from "@/lib/url";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -33,13 +35,15 @@ export default async function PostenPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { datum } = await searchParams;
+  const params = await searchParams;
+  const datum = param(params, "datum");
+  const scenarioParam = param(params, SCENARIO_PARAM);
   const today = getToday();
   const day =
-    typeof datum === "string" && isValidIsoDate(datum)
+    datum !== undefined && isValidIsoDate(datum)
       ? parseDay(datum)
       : today;
-  const { scenarios, selected } = await selectedScenario();
+  const { scenarios, selected } = await selectedScenario(scenarioParam);
   const incomes = inScenario(repository.listIncomes(), selected.id);
   const expenses = inScenario(repository.listExpenses(), selected.id);
   return (

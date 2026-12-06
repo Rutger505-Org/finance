@@ -55,9 +55,12 @@ export function selectedPeriod(
   return { period, current };
 }
 
+/** Search param of the termijn: any day in it, normally its first; left out for the current one. */
+export const TERMIJN_PARAM = "termijn";
+
 /** Link to `path` for `period`: the bare path for the current one, else `?termijn=<start>`. */
 export function periodHref(path: string, period: Period, current: Period): string {
-  return period.start === current.start ? path : `${path}?termijn=${isoDay(period.start)}`;
+  return period.start === current.start ? path : `${path}?${TERMIJN_PARAM}=${isoDay(period.start)}`;
 }
 
 /** First and last day as YYYY-MM-DD, for the repository's `from`/`to` filters. */

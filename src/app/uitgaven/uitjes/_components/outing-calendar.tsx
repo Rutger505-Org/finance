@@ -1,4 +1,4 @@
-import { PeriodNav } from "@/app/_components/period-nav";
+import { TermijnPicker } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toYMD, type Day } from "@/lib/finance/dates";
 import { weekday, weekdayNames } from "@/lib/finance/insights";
@@ -37,7 +37,7 @@ export function OutingCalendar({
               : `${calendar.count} ${calendar.count === 1 ? "uitje" : "uitjes"} · ${money(calendar.total)}`}
           </CardDescription>
         </div>
-        <PeriodNav path="/uitgaven/uitjes" cycle={cycle} period={period} current={current} />
+        <TermijnPicker cycle={cycle} period={period} current={current} />
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-1">

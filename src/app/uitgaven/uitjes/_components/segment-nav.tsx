@@ -1,50 +1,21 @@
-import { cn } from "@/lib/utils";
-import Link from "next/link";
+import { ParamPicker } from "@/components/pickers";
 
-export interface Segment {
-  href: string;
-  label: string;
-  active: boolean;
-}
+/** Search param of the Uitjes view; left out for the agenda. */
+export const VIEW_PARAM = "weergave";
 
-/** Pill-style toggle of links, e.g. Agenda/Lijst. */
-export function SegmentNav({ label, segments }: { label: string; segments: Segment[] }) {
-  return (
-    <nav aria-label={label} className="bg-muted inline-flex flex-wrap rounded-lg p-1 text-sm">
-      {segments.map((segment) => (
-        <Link
-          key={segment.label}
-          href={segment.href}
-          aria-current={segment.active ? "page" : undefined}
-          className={cn(
-            "text-muted-foreground hover:text-foreground rounded-md px-3 py-1",
-            segment.active && "bg-background text-foreground font-medium shadow-sm",
-          )}
-        >
-          {segment.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
+export type OutingView = "agenda" | "lijst";
 
-const views = [
-  { view: "agenda", href: "/uitgaven/uitjes", label: "Agenda" },
-  { view: "lijst", href: "/uitgaven/uitjes?weergave=lijst", label: "Lijst" },
-] as const;
-
-export type OutingView = (typeof views)[number]["view"];
-
-/** Agenda / Lijst of the outings. */
+/** Agenda / Lijst of the outings, via `?weergave=lijst`. */
 export function OutingViewNav({ active }: { active: OutingView }) {
   return (
-    <SegmentNav
+    <ParamPicker
+      param={VIEW_PARAM}
       label="Weergave"
-      segments={views.map(({ view, href, label }) => ({
-        href,
-        label,
-        active: view === active,
-      }))}
+      value={active === "lijst" ? "lijst" : null}
+      options={[
+        { value: null, label: "Agenda" },
+        { value: "lijst", label: "Lijst" },
+      ]}
     />
   );
 }

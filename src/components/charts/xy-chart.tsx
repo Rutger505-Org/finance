@@ -124,11 +124,15 @@ export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, y
             </text>
           </g>
         ))}
-        {shownTicks.map((tick) => (
-          <text key={tick.x} x={x(tick.x)} y={CHART_HEIGHT - 8} textAnchor="middle" className={AXIS_TEXT}>
-            {tick.label}
-          </text>
-        ))}
+        {shownTicks.map((tick) => {
+          // Labels near the right edge end at their x, so they aren't cut off.
+          const end = x(tick.x) > width - pad.right - LABEL_GAP / 2;
+          return (
+            <text key={tick.x} x={x(tick.x)} y={CHART_HEIGHT - 8} textAnchor={end ? "end" : "middle"} className={AXIS_TEXT}>
+              {tick.label}
+            </text>
+          );
+        })}
         {lines.map((line) =>
           line.points.length === 0 ? null : (
             <g key={line.key}>

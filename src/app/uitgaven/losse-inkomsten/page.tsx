@@ -1,4 +1,4 @@
-import { PeriodNav } from "@/app/_components/period-nav";
+import { TermijnPicker } from "@/components/pickers";
 import { ListCard } from "@/components/add-toggle";
 import { isoDay } from "@/lib/finance/dates";
 import { periodRange, selectedPeriod } from "@/lib/finance/period";
@@ -30,7 +30,7 @@ export default async function OneOffIncomesPage({
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h2 className="text-xl font-semibold first-letter:uppercase">{periodLabel(period, todayDay)}</h2>
-        <PeriodNav path="/uitgaven/losse-inkomsten" cycle={cycle} period={period} current={current} />
+        <TermijnPicker cycle={cycle} period={period} current={current} />
       </div>
 
       <ListCard

@@ -1,18 +1,25 @@
 "use client";
 
-import { deleteScenario, saveScenario, selectScenario, type ActionResult } from "@/app/actions";
+import { deleteScenario, saveScenario, type ActionResult } from "@/app/actions";
+import { ScenarioPicker } from "@/components/pickers";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ScenarioDto } from "@/lib/finance/schemas";
+import { SCENARIO_PARAM } from "@/lib/scenario";
+import { withParams } from "@/lib/url";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 
-/** Switch between scenarios (remembered in a cookie) and add, rename or delete them. */
+/** Switch between scenarios (ScenarioPicker, `?scenario=`) and add, rename or delete them. */
 export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[]; selected: ScenarioDto }) {
   const [mode, setMode] = useState<"new" | "rename" | null>(null);
   const [name, setName] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
 
   const act = (fn: () => Promise<ActionResult | void>) =>
     startTransition(async () => {
@@ -32,14 +39,18 @@ export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[];
     act(async () => {
       if (mode === "rename") return saveScenario(selected.id, { name });
       const response = await saveScenario(null, { name });
-      if (response.ok && response.id) await selectScenario(response.id);
+      if (response.ok && response.id) router.push(withParams(pathname, search.toString(), { [SCENARIO_PARAM]: String(response.id) }));
       return response;
     });
   }
 
   function remove() {
     if (!confirm(`Situatie "${selected.name}" verwijderen? Posten die alleen hierin zitten gaan mee.`)) return;
-    act(() => deleteScenario(selected.id));
+    act(async () => {
+      const response = await deleteScenario(selected.id);
+      if (response.ok) router.push(withParams(pathname, search.toString(), { [SCENARIO_PARAM]: null }));
+      return response;
+    });
   }
 
   function makeReal() {
@@ -52,25 +63,7 @@ export function ScenarioBar({ scenarios, selected }: { scenarios: ScenarioDto[];
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Situatie" className="bg-muted inline-flex flex-wrap rounded-lg p-1">
-          {scenarios.map((scenario) => (
-            <button
-              key={scenario.id}
-              type="button"
-              role="tab"
-              aria-selected={scenario.id === selected.id}
-              disabled={pending}
-              onClick={() => act(() => selectScenario(scenario.id))}
-              className={
-                scenario.id === selected.id
-                  ? "bg-background rounded-md px-3 py-1 text-sm font-medium shadow"
-                  : "text-muted-foreground hover:text-foreground rounded-md px-3 py-1 text-sm"
-              }
-            >
-              {scenario.name}
-            </button>
-          ))}
-        </div>
+        <ScenarioPicker scenarios={scenarios} selected={selected} />
         <Button size="sm" variant="ghost" onClick={() => open("new")} aria-label="Situatie toevoegen">
           + Situatie
         </Button>

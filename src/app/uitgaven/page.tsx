@@ -1,6 +1,6 @@
-import { PeriodNav } from "@/app/_components/period-nav";
 import { MultiLineChart } from "@/components/charts";
 import { PieChart } from "@/components/charts";
+import { TermijnPicker } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
@@ -128,7 +128,7 @@ export default async function SpendingPage({
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h2 className="text-xl font-semibold first-letter:uppercase">{periodLabel(period, todayDay)}</h2>
-        <PeriodNav path="/uitgaven" cycle={cycle} period={period} current={current} />
+        <TermijnPicker cycle={cycle} period={period} current={current} />
       </div>
 
       <Card>

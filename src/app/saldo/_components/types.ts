@@ -2,6 +2,13 @@ import type { ChangeKind } from "@/lib/finance/balances";
 import type { BalanceAccount } from "@/lib/finance/schemas";
 import type { BalanceCheckpoint, BalancePoint } from "@/components/charts";
 
+/** Search param of the account shown on Saldo; left out for the current account. */
+export const ACCOUNT_PARAM = "rekening";
+
+/** URL value of an account: "lopend", "vast" or "spaar-<id>". */
+export const accountKey = (account: BalanceAccount, savingsAccountId: number | null): string =>
+  account === "current" ? "lopend" : account === "fixed" ? "vast" : `spaar-${savingsAccountId}`;
+
 /** One change of an account's balance; amounts in cents. */
 export interface ChangeItem {
   date: string;
@@ -18,7 +25,7 @@ export interface ChangeItem {
 
 /** Everything the Saldo page shows of one account; amounts in cents. */
 export interface AccountView {
-  /** "current", "fixed" or "savings:<id>" */
+  /** `?rekening=` value: "lopend", "vast" or "spaar-<id>" (see accountKey). */
   key: string;
   label: string;
   account: BalanceAccount;
