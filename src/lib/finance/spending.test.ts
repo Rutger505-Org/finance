@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isValidIban } from "./schemas";
-import { totalsBy } from "./spending";
+import { outingLinesInRange, totalsBy } from "./spending";
 
 describe("spending", () => {
   test("totals per category, largest first, refunds subtract", () => {
@@ -22,5 +22,23 @@ describe("spending", () => {
   test("iban checksum", () => {
     expect(isValidIban("NL91ABNA0417164300")).toBe(true);
     expect(isValidIban("NL91ABNA0417164301")).toBe(false);
+  });
+
+  test("per outing goes by the outing date, not the payment date", () => {
+    const outings = [
+      { id: 1, date: "2026-01-30" },
+      { id: 2, date: null },
+    ];
+    const lines = [
+      { date: "2026-01-30", amount: 4000, outingId: 1 },
+      { date: "2026-02-03", amount: -1500, outingId: 1 },
+      { date: "2026-02-03", amount: 700, outingId: null },
+      { date: "2026-02-04", amount: 300, outingId: 2 },
+      { date: "2026-01-29", amount: 900, outingId: 2 },
+    ];
+    const first = { from: "2026-01-24", to: "2026-02-01" };
+    const second = { from: "2026-02-02", to: "2026-02-23" };
+    expect(outingLinesInRange(lines, outings, first).map((l) => l.amount)).toEqual([4000, -1500, 900]);
+    expect(outingLinesInRange(lines, outings, second).map((l) => l.amount)).toEqual([700, 300]);
   });
 });

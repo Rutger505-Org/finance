@@ -3,7 +3,7 @@ import { PieChart } from "@/components/pie-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isoDay } from "@/lib/finance/dates";
 import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
-import { counted, sum, totalsBy } from "@/lib/finance/spending";
+import { counted, outingLinesInRange, sum, totalsBy } from "@/lib/finance/spending";
 import { money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -45,7 +45,13 @@ export default async function SpendingPage({
   const name = (list: { id: number; name: string }[], id: number | null, none: string) =>
     id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
   const perCategory = totalsBy(lines, "categoryId");
-  const perOuting = totalsBy(all, "outingId");
+  // Per outing goes by the outing's date, so a tikkie paid after pay day stays with its outing.
+  const outingLines = outingLinesInRange(
+    repository.listSpendings().map((s) => ({ ...s, amount: cents(s.amount) })),
+    lookups.outings,
+    range,
+  );
+  const perOuting = totalsBy(outingLines, "outingId");
 
   return (
     <>
@@ -80,7 +86,7 @@ export default async function SpendingPage({
           <CardHeader>
             <CardTitle>Per uitje</CardTitle>
             <CardDescription>
-              Alleen wat in deze termijn viel. Totalen over alle termijnen staan bij{" "}
+              Uitjes van deze termijn, ook wat later is betaald of terugkwam. Totalen over alle termijnen staan bij{" "}
               <Link href="/uitgaven/uitjes" className="underline">
                 Uitjes
               </Link>
