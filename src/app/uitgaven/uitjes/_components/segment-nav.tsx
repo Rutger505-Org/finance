@@ -7,7 +7,7 @@ export interface Segment {
   active: boolean;
 }
 
-/** Pill-style toggle of links, e.g. Agenda/Lijst/Overzicht. */
+/** Pill-style toggle of links, e.g. Agenda/Lijst. */
 export function SegmentNav({ label, segments }: { label: string; segments: Segment[] }) {
   return (
     <nav aria-label={label} className="bg-muted inline-flex flex-wrap rounded-lg p-1 text-sm">
@@ -31,12 +31,11 @@ export function SegmentNav({ label, segments }: { label: string; segments: Segme
 const views = [
   { view: "agenda", href: "/uitgaven/uitjes", label: "Agenda" },
   { view: "lijst", href: "/uitgaven/uitjes?weergave=lijst", label: "Lijst" },
-  { view: "overzicht", href: "/uitgaven/uitjes/overzicht", label: "Overzicht" },
 ] as const;
 
 export type OutingView = (typeof views)[number]["view"];
 
-/** Agenda / Lijst / Overzicht of the outings. */
+/** Agenda / Lijst of the outings. */
 export function OutingViewNav({ active }: { active: OutingView }) {
   return (
     <SegmentNav

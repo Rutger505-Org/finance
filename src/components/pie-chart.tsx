@@ -1,3 +1,4 @@
+import { PALETTE } from "@/lib/colors";
 import { money } from "@/lib/format";
 
 export interface PieSlice {
@@ -7,21 +8,6 @@ export interface PieSlice {
   /** Overrides the palette color. */
   color?: string;
 }
-
-const COLORS = [
-  "#2563eb",
-  "#16a34a",
-  "#f59e0b",
-  "#dc2626",
-  "#7c3aed",
-  "#0891b2",
-  "#db2777",
-  "#65a30d",
-  "#ea580c",
-  "#4f46e5",
-  "#0d9488",
-  "#a16207",
-];
 
 const RADIUS = 80;
 const CENTER = 100;
@@ -35,12 +21,15 @@ function point(fraction: number): [number, number] {
 export function PieChart({
   slices,
   title,
-  colors = COLORS,
+  colors = PALETTE,
+  legend = true,
 }: {
   slices: PieSlice[];
   title: string;
   /** Palette, used in slice order (largest first). */
   colors?: string[];
+  /** List of slices next to the pie; off when the page shows its own. */
+  legend?: boolean;
 }) {
   const visible = slices
     .filter((slice) => slice.value > 0)
@@ -100,23 +89,25 @@ export function PieChart({
           ),
         )}
       </svg>
-      <ul className="grid w-full min-w-0 grid-cols-1 gap-1 text-sm tabular-nums sm:w-auto sm:flex-1">
-        {arcs.map((arc) => (
-          <li key={arc.key} className="flex items-center gap-2">
-            <span
-              className="size-3 shrink-0 rounded-sm"
-              style={{ backgroundColor: arc.color }}
-            />
-            <span className="min-w-0 flex-1 truncate">{arc.label}</span>
-            <span className="text-muted-foreground">
-              {(arc.fraction * 100).toFixed(1).replace(".", ",")}%
-            </span>
-            <span className="w-20 shrink-0 text-right font-medium">
-              {money(arc.value)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {legend && (
+        <ul className="grid w-full min-w-0 grid-cols-1 gap-1 text-sm tabular-nums sm:w-auto sm:flex-1">
+          {arcs.map((arc) => (
+            <li key={arc.key} className="flex items-center gap-2">
+              <span
+                className="size-3 shrink-0 rounded-sm"
+                style={{ backgroundColor: arc.color }}
+              />
+              <span className="min-w-0 flex-1 truncate">{arc.label}</span>
+              <span className="text-muted-foreground">
+                {(arc.fraction * 100).toFixed(1).replace(".", ",")}%
+              </span>
+              <span className="w-20 shrink-0 text-right font-medium">
+                {money(arc.value)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
