@@ -62,6 +62,7 @@ import {
 import { parseDay } from "@/lib/finance/dates";
 import { mainIncome } from "@/lib/finance/period";
 import { inScenario } from "@/lib/finance/savings";
+import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
 import * as schema from "@/server/db/schema";
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, notInArray, sql } from "drizzle-orm";
@@ -147,6 +148,10 @@ function balanceDto(row: BalanceRow): BalanceDto {
 }
 
 type SavingsAccountRow = typeof savingsAccount.$inferSelect;
+
+const log = logger("repository");
+
+const scenarioColumns = { id: scenario.id, name: scenario.name, real: scenario.real, startDate: scenario.startDate };
 
 function savingsTransferDto(row: SavingsTransferRow): SavingsTransferDto {
   return {
@@ -383,7 +388,7 @@ export function createRepository(db: Db) {
 
   function listScenarios(): ScenarioDto[] {
     return db
-      .select({ id: scenario.id, name: scenario.name, real: scenario.real })
+      .select(scenarioColumns)
       .from(scenario)
       .orderBy(desc(scenario.real), sql`${scenario.name} collate nocase`)
       .all();
@@ -1442,14 +1447,16 @@ export function createRepository(db: Db) {
     realScenarioId,
     createScenario(input: ScenarioCreate): ScenarioDto {
       try {
-        return db.transaction((tx) => {
+        const created = db.transaction((tx) => {
           if (input.real) tx.update(scenario).set({ real: false }).run();
           return tx
             .insert(scenario)
-            .values({ name: input.name, real: input.real ?? false })
-            .returning({ id: scenario.id, name: scenario.name, real: scenario.real })
+            .values({ name: input.name, real: input.real ?? false, startDate: input.startDate ?? null })
+            .returning(scenarioColumns)
             .get();
         });
+        log.info("scenario created", { id: created.id, real: created.real, hasStartDate: created.startDate !== null });
+        return created;
       } catch (error) {
         conflict(error, `Scenario "${input.name}" already exists`);
       }
@@ -1466,9 +1473,11 @@ export function createRepository(db: Db) {
             .update(scenario)
             .set(patch)
             .where(eq(scenario.id, id))
-            .returning({ id: scenario.id, name: scenario.name, real: scenario.real })
+            .returning(scenarioColumns)
             .get();
-          return row ?? notFound("Scenario", id);
+          if (!row) notFound("Scenario", id);
+          log.info("scenario updated", { id, fields: Object.keys(patch), real: row.real, hasStartDate: row.startDate !== null });
+          return row;
         });
       } catch (error) {
         conflict(error, `Scenario "${patch.name}" already exists`);
@@ -1630,6 +1639,10 @@ export function createRepository(db: Db) {
         .limit(filter.limit ?? 100)
         .all()
         .map(balanceDto);
+    },
+    /** Every checkpoint of every savings account (no limit), for their history. */
+    listSavingsCheckpoints(): BalanceDto[] {
+      return db.select().from(balance).where(eq(balance.account, "savings")).orderBy(...newestCheckpointFirst).all().map(balanceDto);
     },
     /** Not in the future: a checkpoint is a balance seen on the bank. */
     createBalance(input: BalanceCreate, today: Day): BalanceDto {

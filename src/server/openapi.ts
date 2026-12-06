@@ -129,7 +129,7 @@ function savingsPaths() {
   const item = paths["/api/v1/savings-accounts/{id}"] as unknown as Ops;
   Object.assign(list.get, {
     summary:
-      "List savings accounts with their latest checkpoint (`balance`), their transfers and summary: what's free after the planned withdrawals after today, per month from next month through `until` (null when not spread or without balance). The balance the summary uses is the checkpoint plus the transfers after it. `scenarioIds`: the scenarios whose monthly budget the spread counts in. `iban`: its own IBAN, unique.",
+      "List savings accounts with their latest checkpoint (`balance`), their transfers and summary: what's free after the planned withdrawals after today, per month from next month through `until` (null when not spread or without balance), without a scenario's startDate. The balance the summary uses is the checkpoint plus the transfers after it. `scenarioIds`: the scenarios whose monthly budget the spread counts in. `iban`: its own IBAN, unique.",
   });
   Object.assign(list.post, {
     summary: "Create a savings account; `balance` saves its first checkpoint",
@@ -216,7 +216,7 @@ export function openApiDocument() {
         get: {
           tags: ["Scenario"],
           summary:
-            "Situations to compare, real one first. Exactly one is real: the overview and transfers use it. Incomes and expenses list their scenarioIds (null = all).",
+            "Situations to compare, real one first. Exactly one is real: the overview and transfers use it. Incomes and expenses list their scenarioIds (null = all). `startDate` (YYYY-MM-DD, null = now): from when it applies; the savings accounts that count in it are spread from the first whole month on or after it (never before next month).",
           responses: { "200": list("Scenario") },
         },
         post: { tags: ["Scenario"], summary: "Create a scenario", requestBody: body("ScenarioCreate"), responses: { "201": ok("Scenario", "Created"), ...errors } },
@@ -225,7 +225,7 @@ export function openApiDocument() {
         parameters: idParam,
         patch: {
           tags: ["Scenario"],
-          summary: "Rename, or make it the real scenario (real: true)",
+          summary: "Rename, set its startDate (null = now), or make it the real scenario (real: true)",
           requestBody: body("ScenarioPatch"),
           responses: { "200": ok("Scenario"), ...errors },
         },

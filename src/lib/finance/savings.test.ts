@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseDay } from "./dates";
-import { inScenario, savingsBalance, summarizeSavings } from "./savings";
+import type { SavingsAccountDto } from "./schemas";
+import { inScenario, monthString, savingsBalance, savingsPerMonth, spreadFirstMonth, summarizeSavings } from "./savings";
 
 describe("savings", () => {
   const savings = {
@@ -37,6 +38,49 @@ describe("savings", () => {
     expect(summary.free).toBe(-600);
     expect(summary.months).toBe(6);
     expect(summary.perMonth).toBe(-100);
+  });
+
+  test("spread starts the month after today, or at the first whole month from the scenario's start date", () => {
+    const today = parseDay("2026-03-15");
+    expect(monthString(spreadFirstMonth(today))).toBe("2026-04");
+    expect(monthString(spreadFirstMonth(today, null))).toBe("2026-04");
+    // A start date up to next month changes nothing.
+    expect(monthString(spreadFirstMonth(today, "2026-02-01"))).toBe("2026-04");
+    expect(monthString(spreadFirstMonth(today, "2026-03-20"))).toBe("2026-04");
+    // On the first of a month that month counts, later in a month the next one.
+    expect(monthString(spreadFirstMonth(today, "2026-06-01"))).toBe("2026-06");
+    expect(monthString(spreadFirstMonth(today, "2026-06-02"))).toBe("2026-07");
+    expect(monthString(spreadFirstMonth(today, "2026-12-15"))).toBe("2027-01");
+  });
+
+  test("a later start date spreads the same free money over fewer months; withdrawals still count", () => {
+    const summary = summarizeSavings(savings, parseDay("2026-03-15"), "2026-07-01");
+    expect(summary.reserved).toBe(1600);
+    expect(summary.free).toBe(3400);
+    expect(summary.firstMonth).toBe("2026-07");
+    expect(summary.months).toBe(8);
+    expect(summary.perMonth).toBe(425);
+    expect(summarizeSavings(savings, parseDay("2026-03-15"), "2027-03-01").perMonth).toBeNull();
+  });
+
+  test("per month of a scenario: its accounts, from its start date", () => {
+    const account = (id: number, scenarioIds: number[] | null): SavingsAccountDto => ({
+      id,
+      name: `Spaarrekening ${id}`,
+      iban: null,
+      until: "2026-12",
+      withdrawals: [],
+      scenarioIds,
+      note: null,
+      balance: { amount: 1000, date: "2026-03-01", time: null },
+      transfers: [],
+    });
+    const accounts = [account(1, null), account(2, [2])];
+    const today = parseDay("2026-03-15");
+    expect(savingsPerMonth(accounts, { id: 1, startDate: null }, today)).toBe(111.11);
+    expect(savingsPerMonth(accounts, { id: 2, startDate: null }, today)).toBe(222.22);
+    expect(savingsPerMonth(accounts, { id: 2, startDate: "2026-11-01" }, today)).toBe(1000);
+    expect(savingsPerMonth([account(2, [2])], { id: 1, startDate: null }, today)).toBeNull();
   });
 
   test("balance: latest checkpoint plus the transfers after it", () => {

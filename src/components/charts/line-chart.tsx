@@ -3,7 +3,7 @@ import { MUTED_COLOR, paletteColor } from "@/lib/colors";
 import type { Day } from "@/lib/finance/dates";
 import { dateCompact, dateLong, money } from "@/lib/format";
 import { ChartEmpty } from "./parts";
-import { XYChart, type XYHover } from "./xy-chart";
+import { XYChart, type XYHover, type XYLine } from "./xy-chart";
 
 export interface LinePoint {
   key: string;
@@ -28,6 +28,8 @@ export interface LineSeries {
   color?: string;
   /** Dashed and without dots, e.g. a comparison. */
   muted?: boolean;
+  /** Drawn dashed (without dots) after this x, e.g. a projection after today. */
+  dashedFrom?: number;
 }
 
 /** Line chart of values (cents) over days, x scaled by date, y from 0. */
@@ -95,13 +97,20 @@ export function MultiLineChart({
   return (
     <XYChart
       title={title}
-      lines={lines.map((line) => ({
-        key: line.key,
-        color: line.color,
-        dashed: line.muted,
-        dots: !line.muted,
-        points: line.sorted.map((p) => ({ x: p.x, y: p.value })),
-      }))}
+      lines={lines.flatMap((line): XYLine[] => {
+        const points = line.sorted.map((p) => ({ x: p.x, y: p.value }));
+        const from = line.dashedFrom;
+        if (line.muted || from === undefined || !points.some((p) => p.x > from)) {
+          return [{ key: line.key, color: line.color, dashed: line.muted, dots: !line.muted, points }];
+        }
+        const solid = points.filter((p) => p.x <= from);
+        // The dashed part starts at the last solid point, so the line stays connected.
+        const dashed = [...solid.slice(-1), ...points.filter((p) => p.x > from)];
+        return [
+          ...(solid.length ? [{ key: line.key, color: line.color, dots: true, points: solid }] : []),
+          { key: `${line.key}:dashed`, color: line.color, dashed: true, points: dashed },
+        ];
+      })}
       hovers={hovers}
       xTicks={xs.map((x) => ({ x, label: xLabel(x) }))}
       xDomain={xDomain ?? [xs[0], xs.at(-1)!]}

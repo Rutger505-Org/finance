@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/card";
 import { isValidIsoDate, isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
+import type { ScenarioDto } from "@/lib/finance/schemas";
 import { moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
@@ -53,8 +54,8 @@ export default async function PostenPage({
         <ScenarioBar scenarios={scenarios} selected={selected} />
       </div>
       <MonthlyCard
-        scenarioId={selected.id}
-        realId={scenarios.find((s) => s.real)?.id}
+        scenario={selected}
+        real={scenarios.find((s) => s.real)}
         today={today}
       />
       <div className="grid gap-6 lg:grid-cols-2">
@@ -115,26 +116,27 @@ export default async function PostenPage({
 
 /** Average incomes minus fixed costs per month, plus what the savings of this scenario add; compared with the real one. */
 function MonthlyCard({
-  scenarioId,
-  realId,
+  scenario,
+  real,
   today,
 }: {
-  scenarioId: number;
-  realId?: number;
+  scenario: ScenarioDto;
+  real?: ScenarioDto;
   today: Day;
 }) {
   const incomes = repository.listIncomes();
   const expenses = repository.listExpenses();
   const accounts = repository.listSavingsAccounts();
+  const scenarioId = scenario.id;
   const left = (id: number) =>
     perMonth(inScenario(incomes, id), today) - perMonth(inScenario(expenses, id), today);
-  const spendable = (id: number) =>
-    left(id) + (savingsPerMonth(accounts, id, today) ?? 0);
+  const spendable = (s: ScenarioDto) =>
+    left(s.id) + (savingsPerMonth(accounts, s, today) ?? 0);
   const own = left(scenarioId);
-  const savings = savingsPerMonth(accounts, scenarioId, today);
+  const savings = savingsPerMonth(accounts, scenario, today);
   const difference =
-    realId !== undefined && realId !== scenarioId
-      ? spendable(scenarioId) - spendable(realId)
+    real !== undefined && real.id !== scenarioId
+      ? spendable(scenario) - spendable(real)
       : null;
   const lines: { label: string; value: number; strong?: boolean }[] = [
     { label: "Inkomsten", value: perMonth(inScenario(incomes, scenarioId), today) },
@@ -153,8 +155,9 @@ function MonthlyCard({
       <CardHeader>
         <CardTitle>Per maand</CardTitle>
         <CardDescription>
-          Gemiddeld, actieve posten en spaarrekeningen in deze situatie.{" "}
-          <Link href="/spaargeld" className="underline">
+          Gemiddeld, actieve posten en spaarrekeningen in deze situatie
+          {savings !== null && scenario.startDate ? " (spaargeld vanaf de startdatum)" : ""}.{" "}
+          <Link href={`/spaargeld?${SCENARIO_PARAM}=${scenario.id}`} className="underline">
             Spaargeld
           </Link>
         </CardDescription>

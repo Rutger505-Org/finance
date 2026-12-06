@@ -33,6 +33,9 @@ export const date = (day: Day): string => shortDate.format(toDate(day));
 /** "16 nov 26": short, with year, for chart axes. */
 export const dateCompact = (day: Day): string => compactDate.format(toDate(day));
 export const dateLong = (day: Day): string => longDate.format(toDate(day));
+const compactMonth = new Intl.DateTimeFormat("nl-NL", { month: "short", year: "2-digit", timeZone: "UTC" });
+/** "nov 26": the month of a day, for chart axes. */
+export const monthCompact = (day: Day): string => compactMonth.format(toDate(day));
 
 const rangeShort = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", timeZone: "UTC" });
 const rangeLong = new Intl.DateTimeFormat("nl-NL", {
