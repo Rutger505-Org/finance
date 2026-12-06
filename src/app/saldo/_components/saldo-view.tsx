@@ -74,7 +74,7 @@ export function SaldoView({ views }: { views: AccountView[] }) {
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>{view.label}: afgelopen 2 maanden</CardTitle>
+          <CardTitle>{view.label}: afgelopen 2 termijnen</CardTitle>
           <CardDescription>
             Verwacht saldo aan het eind van elke dag; bij elk checkpoint begint
             het opnieuw.

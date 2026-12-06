@@ -11,13 +11,8 @@ import {
   type Change,
   type ChangeKind,
 } from "@/lib/finance/balances";
-import {
-  dayFromYMD,
-  daysInMonth,
-  isoDay,
-  toYMD,
-  type Day,
-} from "@/lib/finance/dates";
+import { isoDay } from "@/lib/finance/dates";
+import { periodAt, shiftPeriod } from "@/lib/finance/period";
 import type { BalanceAccount } from "@/lib/finance/schemas";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -29,20 +24,6 @@ import type { AccountView, ChangeItem } from "./_components/types";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Saldo" };
-
-/** The same day two months back (or the last day of that month). */
-function twoMonthsBefore(day: Day): Day {
-  const { year, month, day: date } = toYMD(day);
-  const target =
-    month <= 2
-      ? { year: year - 1, month: month + 10 }
-      : { year, month: month - 2 };
-  return dayFromYMD(
-    target.year,
-    target.month,
-    Math.min(date, daysInMonth(target.year, target.month)),
-  );
-}
 
 const kindLabels: Record<
   "current" | "fixed" | "savings",
@@ -112,7 +93,9 @@ function groupSince(
 
 export default function SaldoPage() {
   const today = getToday();
-  const from = twoMonthsBefore(today);
+  // The last two termijnen: from the start of the previous one.
+  const cycle = repository.periodCycle();
+  const from = shiftPeriod(cycle, periodAt(cycle, today), -1).start;
   const accounts: {
     key: string;
     label: string;

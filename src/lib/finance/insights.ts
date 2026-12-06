@@ -1,4 +1,5 @@
-import { dayFromYMD, parseDay, toYMD, type Day } from "./dates";
+import { parseDay, type Day } from "./dates";
+import { periodLength, type Period } from "./period";
 import { sum } from "./spending";
 
 /** Calculations for the overview dashboard. Amounts are cents; negative is money back (same as /uitgaven). */
@@ -28,11 +29,6 @@ export function toInsightSpending(s: {
   };
 }
 
-export const startOfMonth = (day: Day): Day => {
-  const { year, month } = toYMD(day);
-  return dayFromYMD(year, month, 1);
-};
-
 /** Monday of the week (Mon–Sun) containing `day`. Day 0 (1970-01-01) is a Thursday. */
 export const startOfWeek = (day: Day): Day => day - ((((day + 3) % 7) + 7) % 7);
 
@@ -44,7 +40,7 @@ export const weekdayNames = ["maandag", "dinsdag", "woensdag", "donderdag", "vri
 const between = (spendings: InsightSpending[], from: Day, until: Day) =>
   spendings.filter((s) => s.day >= from && s.day <= until);
 
-/** Running total per day of month, 1..days. */
+/** Running total per day of the period, 1..days. */
 function cumulative(spendings: InsightSpending[], first: Day, days: number): { x: number; value: number }[] {
   const perDay = new Array<number>(days).fill(0);
   for (const s of between(spendings, first, first + days - 1)) perDay[s.day - first] += s.amount;
@@ -52,36 +48,40 @@ function cumulative(spendings: InsightSpending[], first: Day, days: number): { x
   return perDay.map((amount, i) => ({ x: i + 1, value: (total += amount) }));
 }
 
-export interface MonthComparison {
-  /** First day of this month and of last month. */
-  thisMonth: Day;
-  lastMonth: Day;
-  /** Spent this month up to and including today. */
+export interface PeriodComparison {
+  /** This termijn (containing today) and the one before. */
+  period: Period;
+  previousPeriod: Period;
+  /** Spent this period up to and including today. */
   total: number;
-  /** Spent last month up to the same day of the month (its last day when shorter). */
-  lastMonthSoFar: number;
-  lastMonthTotal: number;
+  /** Spent last period up to the same day of the period (its last day when shorter). */
+  previousSoFar: number;
+  previousTotal: number;
   /** total / days so far. */
   dailyAverage: number;
-  /** Cumulative per day of month: this month up to today, last month in full. */
+  /** Cumulative per day of the period: this one up to today, the previous one in full. */
   current: { x: number; value: number }[];
   previous: { x: number; value: number }[];
 }
 
-export function monthComparison(spendings: InsightSpending[], today: Day): MonthComparison {
-  const thisMonth = startOfMonth(today);
-  const lastMonth = startOfMonth(thisMonth - 1);
-  const daysSoFar = today - thisMonth + 1;
-  const lastLength = thisMonth - lastMonth;
-  const current = cumulative(spendings, thisMonth, daysSoFar);
-  const previous = cumulative(spendings, lastMonth, lastLength);
+/** This period up to today against the previous one, per day of the period. `today` lies in `period`. */
+export function periodComparison(
+  spendings: InsightSpending[],
+  period: Period,
+  previousPeriod: Period,
+  today: Day,
+): PeriodComparison {
+  const daysSoFar = today - period.start + 1;
+  const previousLength = periodLength(previousPeriod);
+  const current = cumulative(spendings, period.start, daysSoFar);
+  const previous = cumulative(spendings, previousPeriod.start, previousLength);
   const total = current.at(-1)!.value;
   return {
-    thisMonth,
-    lastMonth,
+    period,
+    previousPeriod,
     total,
-    lastMonthSoFar: previous[Math.min(daysSoFar, lastLength) - 1].value,
-    lastMonthTotal: previous.at(-1)!.value,
+    previousSoFar: previous[Math.min(daysSoFar, previousLength) - 1].value,
+    previousTotal: previous.at(-1)!.value,
     dailyAverage: total / daysSoFar,
     current,
     previous,
@@ -90,20 +90,27 @@ export function monthComparison(spendings: InsightSpending[], today: Day): Month
 
 export interface CategoryComparison {
   id: number | null;
-  comparison: MonthComparison;
+  comparison: PeriodComparison;
 }
 
-/** monthComparison per category with spending this or last month; biggest this month first. */
-export function categoryComparisons(spendings: InsightSpending[], today: Day): CategoryComparison[] {
-  const from = startOfMonth(startOfMonth(today) - 1);
-  const ids = new Set(between(spendings, from, today).map((s) => s.categoryId));
+/** periodComparison per category with spending this or the previous period; biggest this period first. */
+export function categoryComparisons(
+  spendings: InsightSpending[],
+  period: Period,
+  previousPeriod: Period,
+  today: Day,
+): CategoryComparison[] {
+  const ids = new Set(between(spendings, previousPeriod.start, today).map((s) => s.categoryId));
   return [...ids]
-    .map((id) => ({ id, comparison: monthComparison(spendings.filter((s) => s.categoryId === id), today) }))
-    .filter((c) => c.comparison.total !== 0 || c.comparison.lastMonthTotal !== 0)
+    .map((id) => ({
+      id,
+      comparison: periodComparison(spendings.filter((s) => s.categoryId === id), period, previousPeriod, today),
+    }))
+    .filter((c) => c.comparison.total !== 0 || c.comparison.previousTotal !== 0)
     .sort(
       (a, b) =>
         b.comparison.total - a.comparison.total ||
-        b.comparison.lastMonthTotal - a.comparison.lastMonthTotal ||
+        b.comparison.previousTotal - a.comparison.previousTotal ||
         (a.id ?? Infinity) - (b.id ?? Infinity),
     );
 }

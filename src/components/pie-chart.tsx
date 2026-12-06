@@ -4,6 +4,8 @@ export interface PieSlice {
   key: string;
   label: string;
   value: number;
+  /** Overrides the palette color. */
+  color?: string;
 }
 
 const COLORS = [
@@ -33,9 +35,12 @@ function point(fraction: number): [number, number] {
 export function PieChart({
   slices,
   title,
+  colors = COLORS,
 }: {
   slices: PieSlice[];
   title: string;
+  /** Palette, used in slice order (largest first). */
+  colors?: string[];
 }) {
   const visible = slices
     .filter((slice) => slice.value > 0)
@@ -52,7 +57,7 @@ export function PieChart({
   const arcs = visible.map((slice, index) => {
     const fraction = slice.value / total;
     const start = starts[index];
-    const color = COLORS[index % COLORS.length];
+    const color = slice.color ?? colors[index % colors.length];
     const [x1, y1] = point(start);
     const [x2, y2] = point(start + fraction);
     const largeArc = fraction > 0.5 ? 1 : 0;

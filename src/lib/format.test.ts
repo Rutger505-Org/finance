@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseDay } from "./finance/dates";
-import { dateRange, dateRangeLong } from "./format";
+import { dateRange, dateRangeLong, periodLabel } from "./format";
 
 const range = (from: string, to: string) => [parseDay(from), parseDay(to)] as const;
 // Intl may put thin or no-break spaces around the dash.
@@ -19,5 +19,27 @@ describe("date ranges", () => {
 
   test("a single day", () => {
     expect(dateRange(...range("2026-10-17", "2026-10-17"))).toBe("17 okt");
+  });
+});
+
+describe("period label", () => {
+  const today = parseDay("2026-12-06");
+  const label = (from: string, to: string) => {
+    const [start, end] = range(from, to);
+    return plain(periodLabel({ start, end }, today));
+  };
+
+  test("within this year", () => {
+    expect(label("2026-11-15", "2026-12-14")).toBe("15 nov – 14 dec");
+  });
+
+  test("with the year when it isn't this year", () => {
+    expect(label("2026-12-15", "2027-01-14")).toBe("15 dec 2026 – 14 jan 2027");
+    expect(label("2025-10-15", "2025-11-14")).toBe("15 okt – 14 nov 2025");
+  });
+
+  test("a calendar month", () => {
+    expect(label("2026-12-01", "2026-12-31")).toBe("december 2026");
+    expect(label("2027-02-01", "2027-02-28")).toBe("februari 2027");
   });
 });

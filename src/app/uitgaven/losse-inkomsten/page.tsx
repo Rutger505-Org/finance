@@ -1,8 +1,8 @@
-import { MonthNav } from "@/app/_components/month-nav";
+import { PeriodNav } from "@/app/_components/period-nav";
 import { ListCard } from "@/components/add-toggle";
 import { isoDay } from "@/lib/finance/dates";
-import { isValidMonth, monthRange } from "@/lib/finance/spending";
-import { moneyEuros, monthLabel } from "@/lib/format";
+import { periodRange, selectedPeriod } from "@/lib/finance/period";
+import { moneyEuros, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import { OneOffIncomeForm } from "./_components/one-off-income-form";
@@ -17,19 +17,20 @@ export default async function OneOffIncomesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { maand } = await searchParams;
-  const today = isoDay(getToday());
-  const current = today.slice(0, 7);
-  const month = typeof maand === "string" && isValidMonth(maand) ? maand : current;
+  const { termijn } = await searchParams;
+  const todayDay = getToday();
+  const today = isoDay(todayDay);
+  const cycle = repository.periodCycle();
+  const { period, current } = selectedPeriod(cycle, termijn, todayDay);
   const counterparties = repository.listCounterparties();
-  const incomes = repository.listOneOffIncomes(monthRange(month));
+  const incomes = repository.listOneOffIncomes(periodRange(period));
   const total = incomes.reduce((sum, income) => sum + income.amount, 0);
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 className="text-xl font-semibold first-letter:uppercase">{monthLabel(month)}</h2>
-        <MonthNav path="/uitgaven/losse-inkomsten" month={month} current={current} />
+        <h2 className="text-xl font-semibold first-letter:uppercase">{periodLabel(period, todayDay)}</h2>
+        <PeriodNav path="/uitgaven/losse-inkomsten" cycle={cycle} period={period} current={current} />
       </div>
 
       <ListCard

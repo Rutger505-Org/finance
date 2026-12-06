@@ -52,7 +52,7 @@ export function WhereCard({
     <Card>
       <CardHeader>
         <CardTitle>Waar gaat het heen</CardTitle>
-        <CardDescription>Deze maand, aandeel in het totaal.</CardDescription>
+        <CardDescription>Deze termijn, aandeel in het totaal.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
         <TopList title="Categorieën" href="/uitgaven" totals={categories} name={categoryName} />

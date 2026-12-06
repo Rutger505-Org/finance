@@ -1,4 +1,6 @@
 import { parseDay, type Day } from "./dates";
+import { periodAt, shiftPeriod, type Period } from "./period";
+import type { Cycle } from "./schemas";
 import { sum } from "./spending";
 
 /** One dated outing in a trend; `total` in cents. */
@@ -100,3 +102,103 @@ export function labelIndices(xs: number[], minGap: number): number[] {
   if (last > 0 && xs[last] - xs[0] >= minGap) kept.push(last);
   return kept;
 }
+
+/** All-time or in-range totals of one recurring name; cents. */
+export interface RecurringTotal {
+  name: string;
+  count: number;
+  total: number;
+  /** Per outing, rounded to the cent. */
+  average: number;
+}
+
+export interface OutingsSummary {
+  /** All outings in range, recurring and one-off. */
+  count: number;
+  total: number;
+  /** Sorted by total (highest first), then name. */
+  recurring: RecurringTotal[];
+  recurringTotal: number;
+  /** Outings whose name isn't recurring, plus undated ones (they have no place in a trend). */
+  oneOff: { count: number; total: number };
+}
+
+/**
+ * Totals per recurring name (`recurring`, from `recurringOutings` over all outings) and of the one-off rest, for
+ * outings dated within `range` (inclusive); without a range all outings count, undated ones too.
+ */
+export function outingsSummary(
+  outings: { id: number; name: string; date: string | null }[],
+  totals: Map<number, number>,
+  recurring: TrendGroup[],
+  range?: { start: Day; end: Day },
+): OutingsSummary {
+  const names = new Set(recurring.map((g) => g.name));
+  const groups = new Map<string, { count: number; total: number }>();
+  const oneOff = { count: 0, total: 0 };
+  for (const outing of outings) {
+    const day = outing.date === null ? null : parseDay(outing.date);
+    if (range && (day === null || day < range.start || day > range.end)) continue;
+    const total = totals.get(outing.id) ?? 0;
+    const key = outingKey(outing.name);
+    if (day !== null && names.has(key)) {
+      const group = groups.get(key) ?? { count: 0, total: 0 };
+      group.count += 1;
+      group.total += total;
+      groups.set(key, group);
+    } else {
+      oneOff.count += 1;
+      oneOff.total += total;
+    }
+  }
+  const rows = [...groups]
+    .map(([name, { count, total }]) => ({
+      name,
+      count,
+      total,
+      average: Math.round(total / count),
+    }))
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "nl"));
+  const recurringTotal = rows.reduce((acc, row) => acc + row.total, 0);
+  return {
+    count: oneOff.count + rows.reduce((acc, row) => acc + row.count, 0),
+    total: recurringTotal + oneOff.total,
+    recurring: rows,
+    recurringTotal,
+    oneOff,
+  };
+}
+
+/**
+ * Up to `max` consecutive termijnen for a per-termijn chart: ending at the later of `current` and the termijn of the
+ * last point, without leading termijnen that have no point. Empty when there are no points.
+ */
+export function chartPeriods(cycle: Cycle | undefined, groups: TrendGroup[], current: Period, max = 12): Period[] {
+  const days = groups.flatMap((g) => g.points.map((p) => p.day));
+  if (days.length === 0) return [];
+  const lastDay = Math.max(...days);
+  let period = lastDay > current.end ? periodAt(cycle, lastDay) : current;
+  const periods = [period];
+  while (periods.length < max) {
+    period = shiftPeriod(cycle, period, -1);
+    periods.unshift(period);
+  }
+  const first = periods.findIndex((p) => days.some((day) => day >= p.start && day <= p.end));
+  return periods.slice(first === -1 ? periods.length : first);
+}
+
+/** Total per termijn (cents, 0 without an outing) for each group, aligned with `periods`. */
+export function periodTotals(groups: TrendGroup[], periods: Period[]): { name: string; values: number[] }[] {
+  return groups.map((group) => ({
+    name: group.name,
+    values: periods.map((p) =>
+      group.points.filter((pt) => pt.day >= p.start && pt.day <= p.end).reduce((acc, pt) => acc + pt.total, 0),
+    ),
+  }));
+}
+
+/** First and last day of the `count` termijnen ending with `current`. */
+export const lastPeriods = (cycle: Cycle | undefined, current: Period, count: number): Period => ({
+  start: shiftPeriod(cycle, current, -(count - 1)).start,
+  end: current.end,
+});
