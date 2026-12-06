@@ -13,7 +13,7 @@ import {
   trendHref,
 } from "@/lib/finance/outing-trend";
 import { periodHref, periodRange, selectedPeriod } from "@/lib/finance/period";
-import { counted, outingLinesInRange, sum } from "@/lib/finance/spending";
+import { counted, outingLinesInRange, potTotals, sum } from "@/lib/finance/spending";
 import { spendingOverview } from "@/lib/finance/spending-overview";
 import { dateCompact, money, periodLabel } from "@/lib/format";
 import { today as getToday, repository } from "@/server/finance";
@@ -58,6 +58,7 @@ export default async function SpendingPage({
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
+    pots: repository.listPots(),
   };
   const spendings = repository.listSpendings(range);
   // Outing spendings count in the termijn of the outing's date, so a tikkie paid after pay day stays with its outing.
@@ -66,10 +67,12 @@ export default async function SpendingPage({
     lookups.outings,
     range,
   );
-  // Excluded categories count nowhere here, also not in an outing's bucket, so the buckets add up to the total.
+  // Excluded categories and pot spendings count nowhere here, also not in an outing's bucket, so the buckets add up
+  // to the total. A pot spending in an excluded category is only noted as a pot spending.
   const lines = counted(all, lookups.categories);
-  const excludedCount = all.length - lines.length;
-  const excludedTotal = sum(all) - sum(lines);
+  const fromPots = potTotals(all);
+  const excludedCount = all.length - lines.length - fromPots.count;
+  const excludedTotal = sum(all) - sum(lines) - fromPots.amount;
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
 
@@ -138,6 +141,8 @@ export default async function SpendingPage({
             uitjes en overige uitjes
             {excludedCount > 0 &&
               `; ${excludedCount} in uitgesloten categorieën (${money(excludedTotal)}) ${excludedCount === 1 ? "telt" : "tellen"} niet mee`}
+            {fromPots.count > 0 &&
+              `; ${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee`}
             .
           </CardDescription>
         </CardHeader>

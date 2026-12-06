@@ -7,7 +7,7 @@ import { PeriodCard } from "@/app/_components/overview/period-card";
 import { WeeklyCard } from "@/app/_components/overview/weekly-card";
 import { WhereCard } from "@/app/_components/overview/where-card";
 import { accountLabel } from "@/lib/finance/balances";
-import { dayFromYMD, parseDay, toYMD, type Day } from "@/lib/finance/dates";
+import { dayFromYMD, isoDay, parseDay, toYMD, type Day } from "@/lib/finance/dates";
 import {
   busiestWeekday,
   categoryComparisons,
@@ -26,9 +26,9 @@ import {
 import { periodAt, shiftPeriod } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
 import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { counted } from "@/lib/finance/spending";
+import { counted, potTotals } from "@/lib/finance/spending";
 import { dateLong, money, periodLabel } from "@/lib/format";
-import { today as getToday, repository } from "@/server/finance";
+import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +53,11 @@ export default function OverviewPage() {
   const period = periodAt(cycle, today);
   const previousPeriod = shiftPeriod(cycle, period, -1);
   const thisPeriod = spendings.filter((s) => s.day >= period.start);
+  const fromPots = potTotals(
+    raw
+      .filter((s) => s.date >= isoDay(period.start) && s.date <= isoDay(today))
+      .map((s) => ({ ...s, amount: cents(s.amount) })),
+  );
   const categoryName = nameOf(categories, "Geen categorie");
   const counterpartyName = nameOf(repository.listCounterparties(), "Onbekend");
 
@@ -64,6 +69,11 @@ export default function OverviewPage() {
         <PeriodCard
           comparison={periodComparison(spendings, period, previousPeriod, today)}
           label={periodLabel(period, today)}
+          note={
+            fromPots.count > 0
+              ? `${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee.`
+              : undefined
+          }
         />
         <CategoryPeriodCard
           categories={categoryComparisons(spendings, period, previousPeriod, today).map(({ id, comparison }) => ({
@@ -102,7 +112,7 @@ function outingsSummary(raw: { outingId: number | null; amount: number }[], toda
 }
 
 function balances(): AccountBalance[] {
-  const latest = (account: "current" | "fixed"): AccountBalance => {
+  const latest = (account: "current" | "fixed" | "buffer"): AccountBalance => {
     const row = repository.listBalances({ account, limit: 1 })[0];
     return {
       key: account,
@@ -114,6 +124,7 @@ function balances(): AccountBalance[] {
   return [
     latest("current"),
     latest("fixed"),
+    ...(hasBufferAccount() ? [latest("buffer")] : []),
     ...repository.listSavingsAccounts().map(
       (account): AccountBalance => {
         const amount = savingsBalance(account);

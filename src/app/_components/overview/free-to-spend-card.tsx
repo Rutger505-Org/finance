@@ -45,6 +45,15 @@ export function FreeToSpendCard({ current, today }: { current: Overview["current
             .
           </p>
         )}
+        {current.toWithdraw !== 0 && (
+          <p>
+            {current.toWithdraw > 0 ? "+" : "−"} {money(Math.abs(current.toWithdraw))} nog uit buffer: aankopen uit{" "}
+            <Link href="/potjes" className="underline">
+              potjes
+            </Link>{" "}
+            die nog niet zijn teruggeboekt naar de lopende rekening.
+          </p>
+        )}
         <p className="text-muted-foreground">
           Op basis van het saldo van {current.date === today ? "vandaag" : date(current.date)} ({money(current.balance)}
           ); uitgaven daarna tellen pas mee in het volgende{" "}

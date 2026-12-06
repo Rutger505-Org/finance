@@ -29,6 +29,7 @@ export default async function OutingsPage({
     categories: repository.listCategories(),
     outings: repository.listOutings(),
     counterparties: repository.listCounterparties(),
+    pots: repository.listPots(),
   };
   const linked = repository.listSpendings().filter((s) => s.outingId !== null);
   const totals = outingTotals(linked);

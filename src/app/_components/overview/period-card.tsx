@@ -43,7 +43,16 @@ export function PeriodChart({ comparison }: { comparison: PeriodComparison }) {
 }
 
 /** Spent this termijn vs the same point of the previous one, cumulative per day; `label` names this termijn. */
-export function PeriodCard({ comparison, label }: { comparison: PeriodComparison; label: string }) {
+export function PeriodCard({
+  comparison,
+  label,
+  note,
+}: {
+  comparison: PeriodComparison;
+  label: string;
+  /** Extra line under the comparison, e.g. what doesn't count. */
+  note?: string;
+}) {
   const { total, previousTotal, previous } = comparison;
   if (total === 0 && previousTotal === 0 && previous.every((p) => p.value === 0)) {
     return (
@@ -61,7 +70,8 @@ export function PeriodCard({ comparison, label }: { comparison: PeriodComparison
         <CardDescription>Deze termijn uitgegeven ({label})</CardDescription>
         <CardTitle className="text-2xl tabular-nums">{money(total)}</CardTitle>
         <CardDescription>
-          <PeriodDifference comparison={comparison} />{" "}
+          <PeriodDifference comparison={comparison} />
+          {note && ` ${note}`}{" "}
           <Link href="/uitgaven" className="underline">
             Uitgaven
           </Link>

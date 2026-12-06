@@ -3,6 +3,8 @@ import {
   balanceDto,
   bookedLineDto,
   bookings,
+  bufferWithdrawalCreate,
+  bufferWithdrawalDto,
   categoryCreate,
   categoryDto,
   categoryPatch,
@@ -22,6 +24,10 @@ import {
   outingCreate,
   outingDto,
   outingPatch,
+  potCreate,
+  potDto,
+  potPatch,
+  potsSummaryDto,
   rebook,
   savingsAccountCreate,
   savingsAccountDto,
@@ -99,6 +105,7 @@ function spendingPaths() {
       id("categoryId"),
       id("outingId"),
       id("counterpartyId"),
+      id("potId"),
     ],
   });
   return paths;
@@ -171,6 +178,55 @@ function savingsTransferPaths() {
   };
 }
 
+function potPaths() {
+  const paths = crud("Pot", "pots", "Pot");
+  type Ops = Record<"get" | "post" | "delete", { summary: string }>;
+  Object.assign((paths["/api/v1/pots"] as unknown as Ops).get, {
+    summary:
+      "List pots: virtual parts of the buffer account for irregular purchases. Every termijn (pay period of the main income) from `from` on a pot gets `amountPerTerm`; spendings with its `potId` come off it.",
+  });
+  Object.assign((paths["/api/v1/pots/{id}"] as unknown as Ops).delete, {
+    summary: "Delete a pot; its spendings stay, without pot (they count as normal spendings again)",
+  });
+  const tags = ["Pot"];
+  return {
+    ...paths,
+    "/api/v1/pots/summary": {
+      get: {
+        tags,
+        summary:
+          "Every pot with contributed (through the current termijn), spent (linked spendings through today), balance, per termijn and average spent per termijn; and the buffer account: the pots together, `toWithdraw` (pot spendings − buffer withdrawals, all time), its expected balance from the latest checkpoint and the contribution per termijn of the real scenario's active pots.",
+        responses: { "200": ok("PotsSummary") },
+      },
+    },
+    "/api/v1/buffer-withdrawals": {
+      get: {
+        tags: ["Buffer withdrawal"],
+        summary: "Real money moved from the buffer account back to the current account (for pot purchases), newest first",
+        parameters: [
+          { name: "from", in: "query", schema: { type: "string", format: "date" }, description: "Inclusive" },
+          { name: "to", in: "query", schema: { type: "string", format: "date" }, description: "Inclusive" },
+        ],
+        responses: { "200": list("BufferWithdrawal"), ...errors },
+      },
+      post: {
+        tags: ["Buffer withdrawal"],
+        summary: "Record a buffer withdrawal by hand (statement lines are booked with POST /bookings, `buffer`). Not in the future.",
+        requestBody: body("BufferWithdrawalCreate"),
+        responses: { "201": ok("BufferWithdrawal", "Created"), ...errors },
+      },
+    },
+    "/api/v1/buffer-withdrawals/{id}": {
+      parameters: idParam,
+      delete: {
+        tags: ["Buffer withdrawal"],
+        summary: "Delete a buffer withdrawal; its booked statement lines are freed",
+        responses: { "204": { description: "Deleted" }, ...errors },
+      },
+    },
+  };
+}
+
 export function openApiDocument() {
   return {
     openapi: "3.1.0",
@@ -193,21 +249,22 @@ export function openApiDocument() {
         },
       },
       "/api/v1/config": {
-        get: { tags: ["Config"], summary: "Settings, incomes and expenses as one document", responses: { "200": ok("Config") } },
+        get: { tags: ["Config"], summary: "Settings, incomes, expenses and pots as one document", responses: { "200": ok("Config") } },
         put: {
           tags: ["Config"],
-          summary: "Replace settings, incomes and expenses",
+          summary: "Replace settings, incomes, expenses and pots",
           description:
-            "Items with an id update that record, items without one are created, records missing from the document are deleted. Balances are not touched.",
+            "Items with an id update that record, items without one are created, records missing from the document are deleted. Without `pots` the pots stay as they are (a deleted pot's spendings lose it); without `settings.bufferIban` the saved one stays. Balances are not touched.",
           requestBody: body("Config"),
           responses: { "200": ok("Config"), ...errors },
         },
       },
       "/api/v1/settings": {
-        get: { tags: ["Settings"], summary: "Transfer settings", responses: { "200": ok("Settings") } },
+        get: { tags: ["Settings"], summary: "Transfer settings and the buffer account's IBAN", responses: { "200": ok("Settings") } },
         put: {
           tags: ["Settings"],
-          summary: "Replace the transfer settings",
+          summary:
+            "Replace the transfer settings. A transfer's `account` is `fixed` (default) or `buffer`; `auto` on a buffer transfer is the active pots' contributions per termijn, spread over the auto buffer transfers. `bufferIban` omitted keeps the saved one.",
           requestBody: body("Settings"),
           responses: { "200": ok("Settings"), ...errors },
         },
@@ -237,6 +294,7 @@ export function openApiDocument() {
       },
       ...savingsPaths(),
       ...savingsTransferPaths(),
+      ...potPaths(),
       ...crud("Income", "incomes", "Income"),
       ...crud("Expense", "expenses", "Expense"),
       ...spendingPaths(),
@@ -247,10 +305,10 @@ export function openApiDocument() {
         post: {
           tags: ["Booking"],
           summary:
-            'Book statement lines, all or nothing: each item turns its lines into one spending (`spending`), one one-off income (`income`), one savings transfer (`savings`: current-account lines to or from a savings account, `account` = id, name or IBAN; amount defaults to the lines\' sum, bank sign, date to the first line\'s) or links them to a plan occurrence (`plan`): `{ kind: "income", incomeId, date }` (its day), `{ kind: "expense", expenseId, date }` (an expense paid from the current account, its due day), `{ kind: "refund", expenseId, date }` (fixed-costs → current, the refund day: the day before the due day), `{ kind: "transfer", transfer: <name in settings>, date }` (current → fixed-costs, its day) or `{ kind: "fixed" }` (money between current and fixed-costs account outside the plan). The item must be active and in the real scenario and `date` a real occurrence (the error lists the nearest), for an expense within its `from`/`until`; income and refund lines are money in, expense and transfer lines money out. Several lines, also in separate bookings, may link to one occurrence; reconciliation then uses their real date and amount instead of the planned ones. `skip` is no longer accepted (400). An already booked line is a 409. Returns the created spending, one-off income or savings transfer per item (null for a plan item).',
+            'Book statement lines, all or nothing: each item turns its lines into one spending (`spending`), one one-off income (`income`), one savings transfer (`savings`: current-account lines to or from a savings account, `account` = id, name or IBAN; amount defaults to the lines\' sum, bank sign, date to the first line\'s), one buffer withdrawal (`buffer`: `{ description, note?, date?, time?, amount? }`, money back from the buffer account, positive; amount defaults to the lines\' sum, date to the first line\'s) or links them to a plan occurrence (`plan`): `{ kind: "income", incomeId, date }` (its day), `{ kind: "expense", expenseId, date }` (an expense paid from the current account, its due day), `{ kind: "refund", expenseId, date }` (fixed-costs → current, the refund day: the day before the due day), `{ kind: "transfer", transfer: <name in settings>, date }` (current → fixed-costs or buffer account, its day) or `{ kind: "fixed" }` (money between current and fixed-costs account outside the plan). The item must be active and in the real scenario and `date` a real occurrence (the error lists the nearest), for an expense within its `from`/`until`; income and refund lines are money in, expense and transfer lines money out. Several lines, also in separate bookings, may link to one occurrence; reconciliation then uses their real date and amount instead of the planned ones. `skip` is no longer accepted (400). An already booked line is a 409. Returns the created spending, one-off income, savings transfer or buffer withdrawal per item (null for a plan item).',
           requestBody: body("Bookings"),
           responses: {
-            "201": { description: "Booked", content: { "application/json": { schema: { type: "array", items: { anyOf: [ref("Spending"), ref("OneOffIncome"), ref("SavingsTransfer"), { type: "null" }] } } } } },
+            "201": { description: "Booked", content: { "application/json": { schema: { type: "array", items: { anyOf: [ref("Spending"), ref("OneOffIncome"), ref("SavingsTransfer"), ref("BufferWithdrawal"), { type: "null" }] } } } } },
             "409": ok("Error", "A line is already booked"),
             ...errors,
           },
@@ -269,7 +327,7 @@ export function openApiDocument() {
         delete: {
           tags: ["Booking"],
           summary:
-            "Unbook a skipped (old) or plan-linked line. Lines of a spending, one-off income or savings transfer are freed by deleting that.",
+            "Unbook a skipped (old) or plan-linked line. Lines of a spending, one-off income, savings transfer or buffer withdrawal are freed by deleting that.",
           parameters: [
             {
               name: "key",
@@ -280,7 +338,7 @@ export function openApiDocument() {
           ],
           responses: {
             "204": { description: "Deleted" },
-            "409": ok("Error", "Line belongs to a spending, one-off income or savings transfer"),
+            "409": ok("Error", "Line belongs to a spending, one-off income, savings transfer or buffer withdrawal"),
             ...errors,
           },
         },
@@ -289,7 +347,7 @@ export function openApiDocument() {
         post: {
           tags: ["Booking"],
           summary:
-            "Book already booked lines anew, atomically: their current booking is removed (its spending, one-off income or savings transfer is deleted; 400 when another line not in `keys` belongs to it too) and `booking` (a booking item without `lines`) is made from the lines' saved date and amount, in the order of `keys`. Use it for old skipped lines too. Returns the created spending, one-off income or savings transfer (null for a plan item).",
+            "Book already booked lines anew, atomically: their current booking is removed (its spending, one-off income, savings transfer or buffer withdrawal is deleted; 400 when another line not in `keys` belongs to it too) and `booking` (a booking item without `lines`) is made from the lines' saved date and amount, in the order of `keys`. Use it for old skipped lines too. Returns the created spending, one-off income, savings transfer or buffer withdrawal (null for a plan item).",
           requestBody: body("Rebook"),
           responses: {
             "201": {
@@ -301,6 +359,7 @@ export function openApiDocument() {
                       ref("Spending"),
                       ref("OneOffIncome"),
                       ref("SavingsTransfer"),
+                      ref("BufferWithdrawal"),
                       { type: "null" },
                     ],
                   },
@@ -345,7 +404,7 @@ export function openApiDocument() {
           tags: ["Balance"],
           summary: "Checkpoints (real balances), newest first",
           parameters: [
-            { name: "account", in: "query", schema: { type: "string", enum: ["current", "fixed", "savings"] } },
+            { name: "account", in: "query", schema: { type: "string", enum: ["current", "fixed", "buffer", "savings"] } },
             { name: "savingsAccountId", in: "query", schema: { type: "integer" } },
             { name: "limit", in: "query", schema: { type: "integer", default: 100 } },
           ],
@@ -366,9 +425,9 @@ export function openApiDocument() {
         get: {
           tags: ["Balance"],
           summary:
-            "Expected balance of an account: each checkpoint compared with the one before plus the planned incomes, expenses, transfers (real scenario), spendings and one-off incomes (current account), savings transfers (both accounts) and planned withdrawals after today (savings) in between. A planned occurrence with booked lines linked to it (see POST /bookings, `plan`) is replaced by those lines: real date and amount. Returns `expected` (end of `to`), `checkpoints` (with expected, difference = real − expected and `changes` since the checkpoint before), `since` (changes after the last checkpoint), `days` (expected balance per day from `from`) and `skippedLines` (old skipped lines, which count nowhere; 0 for savings). A change is `{ date, time, name, amount, kind, planned, plan }`: `planned` is true for a planned occurrence without a linked line (counted as planned); `plan` is set on a linked line: `{ date, amount, real }` = planned date and amount (null when the item is no longer in the plan) and the real amount of all lines linked to that occurrence.",
+            "Expected balance of an account: each checkpoint compared with the one before plus the planned incomes, expenses, transfers (real scenario), spendings and one-off incomes (current account), savings transfers and buffer withdrawals (both accounts) and planned withdrawals after today (savings) in between. The buffer account gets the transfers with account `buffer` and the buffer withdrawals. A planned occurrence with booked lines linked to it (see POST /bookings, `plan`) is replaced by those lines: real date and amount. Returns `expected` (end of `to`), `checkpoints` (with expected, difference = real − expected and `changes` since the checkpoint before), `since` (changes after the last checkpoint), `days` (expected balance per day from `from`) and `skippedLines` (old skipped lines, which count nowhere; 0 for savings). A change is `{ date, time, name, amount, kind, planned, plan }`: `planned` is true for a planned occurrence without a linked line (counted as planned); `plan` is set on a linked line: `{ date, amount, real }` = planned date and amount (null when the item is no longer in the plan) and the real amount of all lines linked to that occurrence.",
           parameters: [
-            { name: "account", in: "query", required: true, schema: { type: "string", enum: ["current", "fixed", "savings"] } },
+            { name: "account", in: "query", required: true, schema: { type: "string", enum: ["current", "fixed", "buffer", "savings"] } },
             { name: "savingsAccountId", in: "query", schema: { type: "integer" }, description: "Required for savings" },
             { name: "from", in: "query", schema: { type: "string", format: "date" }, description: "Default: 30 days before `to`" },
             { name: "to", in: "query", schema: { type: "string", format: "date" }, description: "Default: today" },
@@ -415,6 +474,12 @@ export function openApiDocument() {
         Balance: schema(balanceDto),
         BalanceCreate: schema(balanceCreate),
         Config: schema(configSchema),
+        Pot: schema(potDto),
+        PotCreate: schema(potCreate),
+        PotPatch: schema(potPatch),
+        PotsSummary: schema(potsSummaryDto),
+        BufferWithdrawal: schema(bufferWithdrawalDto),
+        BufferWithdrawalCreate: schema(bufferWithdrawalCreate),
         Error: {
           type: "object",
           properties: {

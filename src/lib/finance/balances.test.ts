@@ -256,6 +256,51 @@ describe("planChanges", () => {
     ]);
   });
 
+  test("buffer account: only buffer transfers, in; linked lines replace them on the current and buffer side", () => {
+    const bufferInput: PlanInput = {
+      ...input,
+      transfers: [
+        ...input.transfers,
+        { name: "Naar buffer", cycle: { type: "monthly", day: 26 }, amount: 3500, account: "buffer" },
+      ],
+    };
+    expect(planChanges(bufferInput, "buffer", after, until).map((c) => [c.kind, c.name, c.amount, c.planned])).toEqual([
+      ["fromCurrent", "Naar buffer", 3500, true],
+    ]);
+    expect(
+      planChanges(bufferInput, "current", after, until)
+        .filter((c) => c.day === d("2026-10-26"))
+        .map((c) => [c.kind, c.amount]),
+    ).toEqual([
+      ["transfer", -2000],
+      ["toBuffer", -3500],
+    ]);
+    expect(planChanges(bufferInput, "fixed", after, until).map((c) => [c.kind, c.amount])).toEqual([
+      ["refund", -2000],
+      ["transfer", 2000],
+    ]);
+
+    const lines = [
+      line("2026-10-27", -3600, { kind: "transfer", transfer: "Naar buffer", day: d("2026-10-26") }),
+      line("2026-10-20", 700, { kind: "fixed" }),
+    ];
+    const buffer = planChanges(bufferInput, "buffer", after, until, lines);
+    expect(buffer.map((c) => [c.kind, c.day, c.amount, c.planned ?? false])).toEqual([
+      ["fromCurrent", d("2026-10-27"), 3600, false],
+    ]);
+    expect(buffer[0].plan).toEqual({ day: d("2026-10-26"), amount: 3500, real: 3600 });
+    const current = planChanges(bufferInput, "current", after, until, lines).find((c) => c.kind === "toBuffer");
+    expect([current?.amount, current?.planned]).toEqual([-3600, undefined]);
+    // The fixed-costs account keeps its own planned transfer and doesn't see the buffer line.
+    expect(
+      planChanges(bufferInput, "fixed", after, until, lines).map((c) => [c.kind, c.amount, c.planned ?? false]),
+    ).toEqual([
+      ["refund", -2000, true],
+      ["transfer", 2000, true],
+      ["unplannedTransfer", -700, false],
+    ]);
+  });
+
   test("fixed-costs account: linked transfers and refunds the other way round, charges stay planned", () => {
     const fixedInput: PlanInput = {
       ...input,

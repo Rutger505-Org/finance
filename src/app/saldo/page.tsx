@@ -14,7 +14,7 @@ import {
 import { isoDay } from "@/lib/finance/dates";
 import { periodAt, shiftPeriod } from "@/lib/finance/period";
 import type { BalanceAccount } from "@/lib/finance/schemas";
-import { today as getToday, repository } from "@/server/finance";
+import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import { CheckpointForm } from "./_components/checkpoint-form";
 import { CheckpointList } from "./_components/checkpoint-list";
@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Saldo" };
 
 const kindLabels: Record<
-  "current" | "fixed" | "savings",
+  BalanceAccount,
   Partial<Record<ChangeKind, string>>
 > = {
   current: {
@@ -38,6 +38,8 @@ const kindLabels: Record<
     oneOffIncome: "Losse inkomsten",
     fromSavings: "Van spaarrekening",
     toSavings: "Naar spaarrekening",
+    toBuffer: "Naar bufferrekening",
+    fromBuffer: "Van bufferrekening",
     unplannedTransfer: "Vaste lastenrekening, buiten het plan",
   },
   fixed: {
@@ -45,6 +47,10 @@ const kindLabels: Record<
     charge: "Incasso's",
     refund: "Terug naar lopende rekening",
     unplannedTransfer: "Lopende rekening, buiten het plan",
+  },
+  buffer: {
+    fromCurrent: "Van lopende rekening",
+    toCurrent: "Naar lopende rekening",
   },
   savings: {
     toCurrent: "Naar lopende rekening",
@@ -114,6 +120,17 @@ export default function SaldoPage() {
       account: "fixed",
       savingsAccountId: null,
     },
+    // Only once there is a buffer account to speak of: pots, its IBAN or a checkpoint.
+    ...(hasBufferAccount()
+      ? [
+          {
+            key: "buffer",
+            label: accountLabel.buffer,
+            account: "buffer" as const,
+            savingsAccountId: null,
+          },
+        ]
+      : []),
     ...repository.listSavingsAccounts().map((savings) => ({
       key: `savings:${savings.id}`,
       label: savings.name,

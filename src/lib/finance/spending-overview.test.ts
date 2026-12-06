@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { counted } from "./spending";
 import { spendingOverview } from "./spending-overview";
 
 const outings = [
@@ -61,6 +62,33 @@ describe("spending overview", () => {
   test("ties between recurring outings sort by name", () => {
     const overview = spendingOverview([line(100, null, 4), line(100, null, 1)], outings, recurring);
     expect(overview.recurring.map((r) => r.name)).toEqual(["Board Games", "Quiz Night"]);
+  });
+
+  test("pot spendings and excluded categories, filtered out by counted, land in no bucket", () => {
+    const categories = [
+      { id: 1, excluded: false },
+      { id: 2, excluded: true },
+    ];
+    const fromPot = (amount: number, categoryId: number | null, outingId: number | null) => ({
+      ...line(amount, categoryId, outingId),
+      potId: 7,
+    });
+    const lines = counted(
+      [
+        { ...line(500, 1, null), potId: null },
+        fromPot(900, 1, null),
+        fromPot(300, 1, 1),
+        fromPot(200, 2, 3),
+        line(400, 2, null),
+        line(100, 1, 3),
+      ],
+      categories,
+    );
+    const overview = spendingOverview(lines, outings, recurring);
+    expect(overview.total).toBe(600);
+    expect(overview.categories).toEqual([{ id: 1, amount: 500, count: 1 }]);
+    expect(overview.recurring).toEqual([]);
+    expect(overview.otherOutings).toEqual({ amount: 100, count: 1, outings: 1 });
   });
 
   test("empty", () => {

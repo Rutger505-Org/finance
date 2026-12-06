@@ -1,5 +1,6 @@
 import type { Day } from "./dates";
 import { mainIncome } from "./period";
+import { potsPerTerm, termsPerYear, type PotInput } from "./pots";
 import {
   cyclesPerYear,
   endedBefore,
@@ -8,7 +9,7 @@ import {
   nextOccurrenceWithin,
   occurrencesBetween,
 } from "./schedule";
-import type { Account, Cycle } from "./schemas";
+import type { Account, Cycle, TransferAccount } from "./schemas";
 
 /** Look this far ahead so every yearly expense is covered at least once. */
 const HORIZON_DAYS = 2 * 366;
@@ -38,12 +39,16 @@ export interface PlanTransfer {
   cycle: Cycle;
   /** Cents, "auto", or the whole amount of the income with that id. */
   amount: number | "auto" | { income: number };
+  /** Omitted: the fixed-costs account. */
+  account?: TransferAccount;
 }
 
 export interface PlanInput {
   incomes: PlanIncome[];
   expenses: PlanExpense[];
   transfers: PlanTransfer[];
+  /** Active pots; their contributions are what the auto buffer transfers move. */
+  pots?: PotInput[];
 }
 
 export interface TransferLine {
@@ -52,6 +57,8 @@ export interface TransferLine {
   /** Per transfer, resolved. */
   amount: number;
   source: "auto" | "fixed" | "income";
+  /** Where it goes: the fixed-costs or the buffer account. */
+  account: TransferAccount;
   /** Name of the linked income. */
   income?: string;
   next: Day;
@@ -78,10 +85,11 @@ export interface ExpenseLine {
 /**
  * - income: arrives on the current account
  * - transfer: current → fixed-costs account
+ * - buffer: current → buffer account (a transfer with account "buffer")
  * - charge: direct debit from the fixed-costs account
  * - refund: fixed-costs → current account, the day before an expense paid from the current account
  */
-export type MovementKind = "income" | "transfer" | "charge" | "refund";
+export type MovementKind = "income" | "transfer" | "buffer" | "charge" | "refund";
 
 export interface Movement {
   day: Day;
@@ -103,7 +111,8 @@ export interface Overview {
   window: number;
   nextIncomes: Movement[];
   /** Average per month; `costs` is what the transfers must cover. */
-  monthly: { income: number; costs: number; transfer: number };
+  /** Average per month; `transfer` to the fixed-costs account, `buffer` to the buffer account (pots). */
+  monthly: { income: number; costs: number; transfer: number; buffer: number };
   fixed?: {
     balance: number;
     date: Day;
@@ -119,6 +128,11 @@ export interface Overview {
     daysLeft?: number;
     additions: Movement[];
     deductions: Movement[];
+    /**
+     * Pot spendings through the balance's day not yet moved back from the buffer account: added to free to spend,
+     * so a pot purchase doesn't eat into it.
+     */
+    toWithdraw: number;
     free: number;
     perDay?: number;
   };
@@ -127,7 +141,8 @@ export interface Overview {
 
 export interface OverviewOptions {
   fixed?: BalanceInput;
-  current?: BalanceInput;
+  /** `toWithdraw`: see `Overview.current.toWithdraw`; default 0. */
+  current?: BalanceInput & { toWithdraw?: number };
   /** Days of upcoming movements to list. */
   window: number;
 }
@@ -170,29 +185,44 @@ export function neededPerYear(input: Pick<PlanInput, "expenses">, today: Day): n
   );
 }
 
+/** What the buffer transfers must move per year: the pots' contributions per termijn times termijnen per year. */
+export function bufferNeededPerYear(input: PlanInput, today: Day): number {
+  const cycle = mainIncome(input.incomes)?.cycle;
+  return potsPerTerm(input.pots ?? [], cycle, today) * termsPerYear(cycle);
+}
+
 /**
  * The amount of every transfer. Fixed amounts and linked incomes count first;
  * the auto transfers split what is left of the yearly need, the same amount
  * per transfer, rounded up to the cent. A linked income that is missing or
- * inactive gives 0.
+ * inactive gives 0. Per account: the fixed-costs account's need is its
+ * expenses, the buffer account's the pots' contributions.
  */
 export function resolveTransfers(input: PlanInput, today: Day): TransferLine[] {
   const incomes = new Map(input.incomes.flatMap((income) => (income.id === undefined ? [] : [[income.id, income]])));
   const lines = input.transfers.map((transfer): TransferLine => {
     const next = nextOccurrence(transfer.cycle, today - 1);
-    const base = { name: transfer.name, cycle: transfer.cycle, next };
+    const base = { name: transfer.name, cycle: transfer.cycle, account: transfer.account ?? "fixed", next };
     if (transfer.amount === "auto") return { ...base, amount: 0, source: "auto" };
     if (typeof transfer.amount === "number") return { ...base, amount: transfer.amount, source: "fixed" };
     const income = incomes.get(transfer.amount.income);
     return { ...base, amount: income?.amount ?? 0, source: "income", income: income?.name };
   });
 
-  const covered = lines.reduce((total, line) => total + perYear(line.amount, line.cycle), 0);
-  const autos = lines.filter((line) => line.source === "auto");
-  const autoPerYear = autos.reduce((total, line) => total + cyclesPerYear(line.cycle), 0);
-  const rest = Math.max(0, neededPerYear(input, today) - covered);
-  const auto = autoPerYear > 0 ? Math.ceil(rest / autoPerYear) : 0;
-  for (const line of autos) line.amount = auto;
+  const needed: Record<TransferAccount, () => number> = {
+    fixed: () => neededPerYear(input, today),
+    buffer: () => bufferNeededPerYear(input, today),
+  };
+  for (const account of ["fixed", "buffer"] as const) {
+    const own = lines.filter((line) => line.account === account);
+    const autos = own.filter((line) => line.source === "auto");
+    if (!autos.length) continue;
+    const covered = own.reduce((total, line) => total + perYear(line.amount, line.cycle), 0);
+    const autoPerYear = autos.reduce((total, line) => total + cyclesPerYear(line.cycle), 0);
+    const rest = Math.max(0, needed[account]() - covered);
+    const auto = Math.ceil(rest / autoPerYear);
+    for (const line of autos) line.amount = auto;
+  }
   return lines;
 }
 
@@ -229,7 +259,12 @@ export function movementsBetween(input: PlanInput, after: Day, until: Day): Move
     ),
     ...transfers.flatMap((transfer) =>
       occurrencesBetween(transfer.cycle, after, until).map(
-        (day): Movement => ({ day, name: transfer.name, amount: transfer.amount, kind: "transfer" }),
+        (day): Movement => ({
+          day,
+          name: transfer.name,
+          amount: transfer.amount,
+          kind: transfer.account === "buffer" ? "buffer" : "transfer",
+        }),
       ),
     ),
     ...input.expenses.flatMap((expense) =>
@@ -242,7 +277,7 @@ export function movementsBetween(input: PlanInput, after: Day, until: Day): Move
       })),
     ),
   ];
-  const order: Record<MovementKind, number> = { income: 0, transfer: 1, charge: 2, refund: 3 };
+  const order: Record<MovementKind, number> = { income: 0, transfer: 1, buffer: 2, charge: 3, refund: 4 };
   return movements.sort(
     (a, b) => a.day - b.day || order[a.kind] - order[b.kind] || a.name.localeCompare(b.name),
   );
@@ -254,12 +289,17 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   const warnings: string[] = [];
   const horizon = today + HORIZON_DAYS;
   const transfers = resolveTransfers(input, today);
-  const transferredPerYear = transfers.reduce((total, t) => total + perYear(t.amount, t.cycle), 0);
+  // Only the transfers to the fixed-costs account carry expenses.
+  const fixedTransfers = transfers.filter((t) => t.account === "fixed");
+  const transferredPerYear = fixedTransfers.reduce((total, t) => total + perYear(t.amount, t.cycle), 0);
+  const bufferPerYear = transfers
+    .filter((t) => t.account === "buffer")
+    .reduce((total, t) => total + perYear(t.amount, t.cycle), 0);
   const needed = neededPerYear(input, today);
   // Every transfer carries the same fraction of each expense as of all
   // transferred money; anything above the need is buffer.
   const share = (amount: number) => (transferredPerYear > 0 ? amount / transferredPerYear : 0);
-  const transferDays = transfers.flatMap((t) =>
+  const transferDays = fixedTransfers.flatMap((t) =>
     occurrencesBetween(t.cycle, today, horizon).map((day) => ({ day, fraction: share(t.amount) })),
   );
 
@@ -284,6 +324,12 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   if (transferredPerYear + 1 < needed) {
     warnings.push(
       `De overboekingen zijn te laag: er is gemiddeld ${(needed / 1200).toFixed(2)} euro per maand nodig, je boekt ${(transferredPerYear / 1200).toFixed(2)} euro over.`,
+    );
+  }
+  const bufferNeeded = bufferNeededPerYear(input, today);
+  if (bufferPerYear + 1 < bufferNeeded) {
+    warnings.push(
+      `De overboekingen naar de buffer zijn te laag: de potjes krijgen gemiddeld ${(bufferNeeded / 1200).toFixed(2)} euro per maand, je boekt ${(bufferPerYear / 1200).toFixed(2)} euro over.`,
     );
   }
   for (const transfer of transfers) {
@@ -316,6 +362,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
       ),
       costs: expenses.reduce((total, line) => total + line.monthly, 0),
       transfer: transferredPerYear / 12,
+      buffer: bufferPerYear / 12,
     },
     warnings,
   };
@@ -333,15 +380,16 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   }
 
   if (options.current) {
-    const { amount, date } = options.current;
+    const { amount, date, toWithdraw = 0 } = options.current;
     const main = mainIncome(input.incomes);
     const periodEnd = main ? nextOccurrence(main.cycle, today) : undefined;
-    // Refunds are not counted: that money is already spent on its expense.
+    // Refunds are not counted: that money is already spent on its expense. Pot purchases still to come back
+    // from the buffer account are: they aren't spent from free money.
     const movements = movementsBetween(input, date, periodEnd === undefined ? today : periodEnd - 1);
     const additions = movements.filter((m) => m.kind === "income");
-    const deductions = movements.filter((m) => m.kind === "transfer");
-    const free = amount + sum(additions) - sum(deductions);
-    overview.current = { balance: amount, date, additions, deductions, free };
+    const deductions = movements.filter((m) => m.kind === "transfer" || m.kind === "buffer");
+    const free = amount + sum(additions) - sum(deductions) + toWithdraw;
+    overview.current = { balance: amount, date, additions, deductions, toWithdraw, free };
     if (periodEnd !== undefined) {
       const daysLeft = periodEnd - today;
       Object.assign(overview.current, { periodEnd, daysLeft, perDay: free / daysLeft });
