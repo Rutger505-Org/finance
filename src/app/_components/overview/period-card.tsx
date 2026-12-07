@@ -1,13 +1,16 @@
 import { MultiLineChart } from "@/components/charts";
+import { FAINT_COLOR } from "@/lib/colors";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PeriodComparison } from "@/lib/finance/insights";
 import { periodLength } from "@/lib/finance/period";
 import { money } from "@/lib/format";
 import Link from "next/link";
 
-/** How the chosen termijn and the one before it are called: "deze/vorige" for the current one. */
+/** How the chosen termijn and the two before it are called: "deze/vorige" for the current one. */
 export const termNames = (isCurrent: boolean) =>
-  isCurrent ? { chosen: "Deze termijn", previous: "Vorige termijn" } : { chosen: "Gekozen termijn", previous: "Termijn ervoor" };
+  isCurrent
+    ? { chosen: "Deze termijn", previous: "Vorige termijn", earlier: "Termijn daarvoor" }
+    : { chosen: "Gekozen termijn", previous: "Termijn ervoor", earlier: "Twee termijnen ervoor" };
 
 /** "€x meer/minder dan vorige termijn op dag n. Gemiddeld €y per dag." */
 export function PeriodDifference({ comparison, isCurrent }: { comparison: PeriodComparison; isCurrent: boolean }) {
@@ -24,14 +27,17 @@ export function PeriodDifference({ comparison, isCurrent }: { comparison: Period
   );
 }
 
-/** Cumulative per day of the termijn: the chosen one against the one before it. */
+/** Cumulative per day of the termijn: the chosen one against the one or two before it. */
 export function PeriodChart({ comparison, isCurrent }: { comparison: PeriodComparison; isCurrent: boolean }) {
-  const { current, previous } = comparison;
-  const length = Math.max(previous.length, periodLength(comparison.period));
+  const { current, previous, earlier } = comparison;
+  const length = Math.max(previous.length, earlier.length, periodLength(comparison.period));
   const names = termNames(isCurrent);
+  const against = earlier.length
+    ? `${names.previous.toLowerCase()} en ${names.earlier.toLowerCase()}`
+    : names.previous.toLowerCase();
   return (
     <MultiLineChart
-      title={`Opgeteld per dag van de termijn: ${names.chosen.toLowerCase()} tegenover ${names.previous.toLowerCase()}`}
+      title={`Opgeteld per dag van de termijn: ${names.chosen.toLowerCase()} tegenover ${against}`}
       xDomain={[1, length]}
       xLabel={(x) => String(x)}
       pointLabel={(x) => `dag ${x}`}
@@ -43,6 +49,17 @@ export function PeriodChart({ comparison, isCurrent }: { comparison: PeriodCompa
           muted: true,
           points: previous.map((p) => ({ key: String(p.x), ...p })),
         },
+        ...(earlier.length
+          ? [
+              {
+                key: "earlier",
+                label: names.earlier,
+                muted: true,
+                color: FAINT_COLOR,
+                points: earlier.map((p) => ({ key: String(p.x), ...p })),
+              },
+            ]
+          : []),
       ]}
     />
   );

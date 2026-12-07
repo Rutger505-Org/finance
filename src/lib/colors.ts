@@ -17,6 +17,9 @@ export const PALETTE = [
 /** Neutral for a muted comparison series (e.g. the previous termijn). */
 export const MUTED_COLOR = "#94a3b8";
 
+/** Lighter neutral for a second, older comparison series (e.g. two termijnen back). */
+export const FAINT_COLOR = "#cbd5e1";
+
 /** Checkpoint dots: first one, matching the expected balance, off. */
 export const CHECKPOINT_COLORS = { first: "#64748b", match: "#059669", off: "#f59e0b" } as const;
 

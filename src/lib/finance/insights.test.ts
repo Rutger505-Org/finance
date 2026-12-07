@@ -117,6 +117,17 @@ describe("insights", () => {
     expect(c.previousSoFar).toBe(100); // 15 Oct – 5 Nov
     expect(c.previousTotal).toBe(300);
     expect(c.previous).toHaveLength(31);
+    expect(c.earlier).toEqual([]);
+  });
+
+  test("optional termijn two back: in full, per day of that termijn", () => {
+    const [period, previousPeriod, today] = months("2026-03-10");
+    const earlierPeriod = shiftPeriod(undefined, period, -2);
+    const c = periodComparison([line("2026-01-05", 400), line("2026-01-31", 100)], period, previousPeriod, today, earlierPeriod);
+    expect(c.earlier).toHaveLength(31);
+    expect(c.earlier[4]).toEqual({ x: 5, value: 400 });
+    expect(c.earlier.at(-1)).toEqual({ x: 31, value: 500 });
+    expect(c.total).toBe(0);
   });
 
   test("weekly totals, Monday to Sunday, oldest first", () => {
