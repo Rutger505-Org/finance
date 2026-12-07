@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { balanceLine, checkpointX, labelIndices, moneyTicks, niceTicks, scaleLinear } from "./chart";
+import { balanceLine, checkpointX, labelIndices, logTicks, moneyTicks, positiveRuns, niceTicks, scaleLinear, scaleLog } from "./chart";
 import { parseDay } from "./finance/dates";
 import { money, moneyRounded } from "./format";
 
@@ -17,6 +17,34 @@ describe("chart scales", () => {
     const flat = niceTicks([50000], 4, false);
     expect(flat[0]).toBeLessThanOrEqual(45000);
     expect(flat.at(-1)).toBeGreaterThanOrEqual(55000);
+  });
+
+  test("log ticks: 1-2-5 steps around the positive values, ignoring 0 and less", () => {
+    expect(logTicks([1500, 4200, 0, -300])).toEqual([1000, 2000, 5000]);
+    expect(logTicks([5000])).toEqual([5000, 10000]);
+    expect(logTicks([0, -100])).toEqual([]);
+  });
+
+  test("log ticks over many decades: the ends and the powers of ten between", () => {
+    expect(logTicks([150, 250000])).toEqual([100, 1000, 10000, 100000, 500000]);
+    // 1000 sits too close to 500 for a readable label.
+    expect(logTicks([900, 250000])).toEqual([500, 10000, 100000, 500000]);
+  });
+
+  test("positive runs leave a gap at 0 and less", () => {
+    const p = (x: number, y: number) => ({ x, y });
+    expect(positiveRuns([p(0, 100), p(1, 0), p(2, 300), p(3, 400), p(4, -5)])).toEqual([
+      [p(0, 100)],
+      [p(2, 300), p(3, 400)],
+    ]);
+    expect(positiveRuns([p(0, 0)])).toEqual([]);
+  });
+
+  test("log scale", () => {
+    const y = scaleLog([100, 10000], [200, 0]);
+    expect(y(100)).toBe(200);
+    expect(y(1000)).toBe(100);
+    expect(y(10000)).toBe(0);
   });
 
   test("money tick labels: whole euros unless a tick has cents", () => {

@@ -1,15 +1,15 @@
 import { AddToggle } from "@/components/add-toggle";
-import { MultiLineChart, PieChart } from "@/components/charts";
+import { PieChart, TermijnChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings, outingsInPeriod } from "@/lib/finance/outing-calendar";
-import { chartPeriods, outingSpendingGroups, periodTotals, recurringNames } from "@/lib/finance/outing-trend";
+import { CHART_TERMS, chartPeriods, outingSpendingGroups, periodTotals, recurringNames } from "@/lib/finance/outing-trend";
 import { periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { dateCompact, money, periodLabel } from "@/lib/format";
+import { lastTerms, money } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -87,23 +87,18 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
             <CardTitle>Per termijn</CardTitle>
             <CardDescription>
               {periods.length === 0
-                ? "Nog geen uitgaven aan uitjes."
-                : `Elk terugkerend uitje en de overige samen, de laatste ${periods.length === 1 ? "termijn" : `${periods.length} termijnen`}.`}
+                ? `Geen uitgaven aan uitjes in ${lastTerms(CHART_TERMS)}.`
+                : `Elk terugkerend uitje en de overige samen, ${lastTerms(periods.length)}; logaritmische schaal, zodat kleine uitjes leesbaar blijven.`}
             </CardDescription>
           </CardHeader>
           {periods.length > 0 && (
             <CardContent>
-              <MultiLineChart
+              <TermijnChart
                 title="Uitjes per termijn"
-                series={trend.map((s) => ({
-                  key: colorKey(s.name),
-                  label: s.name,
-                  color: colorOf(s.name),
-                  points: s.values.map((value, i) => ({ key: String(i), x: i, value })),
-                }))}
-                xDomain={periods.length > 1 ? [0, periods.length - 1] : undefined}
-                xLabel={(i) => dateCompact(periods[i].start)}
-                pointLabel={(i) => periodLabel(periods[i], todayDay)}
+                periods={periods}
+                today={todayDay}
+                logScale
+                series={trend.map((s) => ({ key: colorKey(s.name), label: s.name, color: colorOf(s.name), values: s.values }))}
               />
             </CardContent>
           )}

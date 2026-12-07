@@ -1,4 +1,4 @@
-import { MultiLineChart, PieChart } from "@/components/charts";
+import { PieChart, TermijnChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors } from "@/lib/colors";
@@ -7,7 +7,7 @@ import { chartPeriods, outingSpendingGroups, periodTotals, recurringNames, trend
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted, sum } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { dateCompact, money, periodLabel } from "@/lib/format";
+import { lastTerms, money } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -57,13 +57,12 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const { spendings, lines, excluded, fromPots, overview } = termijnSpendings(allSpendings, lookups, range, names);
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
-  const { total } = overview;
+  const { total, outingTotal } = overview;
 
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
-  // One palette for everything: the pie's buckets in order, then the chart's recurring outings not in the pie.
-  const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS)
-    .filter((group) => names.has(group.name));
+  // One palette for everything: the pies' buckets in order, then the chart's recurring outings not in a pie.
+  const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS);
   const periods = chartPeriods(cycle, groups, current);
   const trend = periodTotals(groups, periods);
   const bucketKeys = [
@@ -100,14 +99,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
             href: periodHref("/uitgaven/uitjes", period, current),
           },
         ];
-  const rows = [...categoryRows, ...recurringRows, ...otherRows];
-
-  const series = trend.map((s) => ({
-    key: s.name,
-    label: s.name,
-    color: colorOf(`uitje-${s.name}`),
-    points: s.values.map((value, i) => ({ key: String(i), x: i, value })),
-  }));
+  const outingRows = [...recurringRows, ...otherRows];
 
   return (
     <>
@@ -117,8 +109,8 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         <CardHeader>
           <CardTitle>Uitgegeven: {money(total)}</CardTitle>
           <CardDescription>
-            {lines.length} {lines.length === 1 ? "uitgave" : "uitgaven"}: losse uitgaven per categorie, terugkerende
-            uitjes en overige uitjes
+            {lines.length} {lines.length === 1 ? "uitgave" : "uitgaven"}, per categorie (uitjes inbegrepen) en wat
+            daarvan naar uitjes ging; uitjes tellen in de termijn van hun datum
             {excluded.count > 0 &&
               `; ${excluded.count} in uitgesloten categorieën (${money(excluded.amount)}) ${excluded.count === 1 ? "telt" : "tellen"} niet mee`}
             {fromPots.count > 0 &&
@@ -126,51 +118,49 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
             .
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-start">
-            {rows.length > 0 && (
-              <PieChart
-                title="Uitgaven per categorie en uitje"
-                legend={false}
-                slices={rows.map((row) => ({
-                  key: row.key,
-                  label: row.label,
-                  value: row.amount,
-                  color: row.color,
-                }))}
-              />
-            )}
-            <div className="w-full min-w-0 space-y-4 sm:flex-1">
-              {rows.length === 0 && <p className="text-muted-foreground text-sm">Nog geen uitgaven.</p>}
-              <BucketGroup title="Categorieën" rows={categoryRows} total={total} />
-              <BucketGroup title="Terugkerende uitjes" rows={recurringRows} total={total} />
-              <BucketGroup title={OTHER_OUTINGS} rows={otherRows} total={total} />
-              <dl className="space-y-1 border-t pt-3 text-sm tabular-nums">
-                <AmountLine label="Uitgegeven" amount={money(total)} />
-                <AmountLine label="Losse inkomsten" amount={`− ${money(received)}`} />
-                <AmountLine label="Netto" amount={money(total - received)} strong />
-              </dl>
-            </div>
+        <CardContent className="space-y-6">
+          <div className="grid gap-8 md:grid-cols-2">
+            <PieSection
+              title={`Per categorie: ${money(total)}`}
+              empty="Nog geen uitgaven."
+              rows={categoryRows}
+              total={total}
+            />
+            <PieSection
+              title={`Per uitje: ${money(outingTotal)}`}
+              empty="Geen uitgaven aan uitjes deze termijn."
+              rows={outingRows}
+              total={outingTotal}
+            />
           </div>
+          <dl className="space-y-1 border-t pt-3 text-sm tabular-nums">
+            <AmountLine label="Uitgegeven" amount={money(total)} />
+            <AmountLine label="Losse inkomsten" amount={`− ${money(received)}`} />
+            <AmountLine label="Netto" amount={money(total - received)} strong />
+          </dl>
         </CardContent>
       </Card>
 
       {periods.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Terugkerende uitjes per termijn</CardTitle>
+            <CardTitle>Uitjes per termijn</CardTitle>
             <CardDescription>
-              Totaal per termijn van elk terugkerend uitje, de laatste{" "}
-              {periods.length === 1 ? "termijn" : `${periods.length} termijnen`}.
+              Totaal per termijn van elk terugkerend uitje en de overige samen, {lastTerms(periods.length)}; logaritmische schaal.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <MultiLineChart
-              title="Terugkerende uitjes per termijn"
-              series={series}
-              xDomain={periods.length > 1 ? [0, periods.length - 1] : undefined}
-              xLabel={(i) => dateCompact(periods[i].start)}
-              pointLabel={(i) => periodLabel(periods[i], todayDay)}
+            <TermijnChart
+              title="Uitjes per termijn"
+              periods={periods}
+              today={todayDay}
+              logScale
+              series={trend.map((s) => ({
+                key: s.name,
+                label: s.name,
+                color: colorOf(s.name === OTHER_OUTINGS ? "overige-uitjes" : `uitje-${s.name}`),
+                values: s.values,
+              }))}
             />
           </CardContent>
         </Card>
@@ -197,35 +187,52 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   );
 }
 
-function BucketGroup({ title, rows, total }: { title: string; rows: Row[]; total: number }) {
-  if (rows.length === 0) return null;
+/** One pie (`rows` as slices, their own colors) with its rows below: share of `total` and amount. */
+function PieSection({ title, empty, rows, total }: { title: string; empty: string; rows: Row[]; total: number }) {
   return (
-    <section>
-      <h3 className="text-muted-foreground mb-1 text-xs font-medium">{title}</h3>
-      <ul className="divide-y text-sm tabular-nums">
-        {rows.map((row) => {
-          const label: ReactNode = (
-            <>
-              <span className="size-3 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-              <span className={row.muted ? "text-muted-foreground truncate" : "truncate"}>{row.label}</span>
-            </>
-          );
-          return (
-            <li key={row.key} className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 py-1.5">
-              {row.href ? (
-                <Link href={row.href} className="flex min-w-0 items-center gap-2 hover:underline">
-                  {label}
-                </Link>
-              ) : (
-                <span className="flex min-w-0 items-center gap-2">{label}</span>
-              )}
-              <span className="text-muted-foreground w-14 text-right">{share(row.amount, total)}</span>
-              <span className="w-24 text-right font-medium">{money(row.amount)}</span>
-            </li>
-          );
-        })}
-      </ul>
+    <section className="flex min-w-0 flex-col items-center gap-4">
+      <h3 className="self-start text-sm font-medium">{title}</h3>
+      {total > 0 && (
+        <PieChart
+          title={title}
+          legend={false}
+          slices={rows.map((row) => ({ key: row.key, label: row.label, value: row.amount, color: row.color }))}
+        />
+      )}
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground self-start text-sm">{empty}</p>
+      ) : (
+        <BucketList rows={rows} total={total} />
+      )}
     </section>
+  );
+}
+
+function BucketList({ rows, total }: { rows: Row[]; total: number }) {
+  return (
+    <ul className="w-full divide-y text-sm tabular-nums">
+      {rows.map((row) => {
+        const label: ReactNode = (
+          <>
+            <span className="size-3 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+            <span className={row.muted ? "text-muted-foreground truncate" : "truncate"}>{row.label}</span>
+          </>
+        );
+        return (
+          <li key={row.key} className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 py-1.5">
+            {row.href ? (
+              <Link href={row.href} className="flex min-w-0 items-center gap-2 hover:underline">
+                {label}
+              </Link>
+            ) : (
+              <span className="flex min-w-0 items-center gap-2">{label}</span>
+            )}
+            <span className="text-muted-foreground w-14 text-right">{share(row.amount, total)}</span>
+            <span className="w-24 text-right font-medium">{money(row.amount)}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

@@ -1,5 +1,5 @@
 import { parseDay, type Day } from "./dates";
-import { periodAt, shiftPeriod, type Period } from "./period";
+import { shiftPeriod, type Period } from "./period";
 import type { Cycle } from "./schemas";
 import { countingDate, outingDates, sum } from "./spending";
 
@@ -102,22 +102,25 @@ export function trendStats(points: { total: number }[]): { average: number; min:
   };
 }
 
+/** How many termijnen the per-termijn charts show (`chartPeriods`). */
+export const CHART_TERMS = 3;
+
 /**
- * Up to `max` consecutive termijnen for a per-termijn chart: ending at the later of `current` and the termijn of the
- * last point, without leading termijnen that have no point. Empty when there are no points.
+ * Up to `max` consecutive termijnen for a per-termijn chart, ending at `current` (never a future one, also when a
+ * point lies after it, e.g. tickets for an outing next year), without leading termijnen that have no point. Empty when
+ * no point lies in that range.
  */
-export function chartPeriods(cycle: Cycle | undefined, groups: PeriodGroup[], current: Period, max = 12): Period[] {
+export function chartPeriods(
+  cycle: Cycle | undefined,
+  groups: PeriodGroup[],
+  current: Period,
+  max = CHART_TERMS,
+): Period[] {
+  const periods = [current];
+  while (periods.length < max) periods.unshift(shiftPeriod(cycle, periods[0], -1));
   const days = groups.flatMap((g) => g.points.map((p) => p.day));
-  if (days.length === 0) return [];
-  const lastDay = Math.max(...days);
-  let period = lastDay > current.end ? periodAt(cycle, lastDay) : current;
-  const periods = [period];
-  while (periods.length < max) {
-    period = shiftPeriod(cycle, period, -1);
-    periods.unshift(period);
-  }
   const first = periods.findIndex((p) => days.some((day) => day >= p.start && day <= p.end));
-  return periods.slice(first === -1 ? periods.length : first);
+  return first === -1 ? [] : periods.slice(first);
 }
 
 /** Total per termijn (cents, 0 without an outing) for each group, aligned with `periods`. */

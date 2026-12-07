@@ -31,6 +31,51 @@ export function niceTicks(values: number[], target = 5, includeZero = true): num
   return ticks;
 }
 
+/**
+ * Ticks (cents, ascending) for a log y axis over the positive `values` (0 and less can't be drawn on it): 1, 2 and
+ * 5 times powers of ten from just below the smallest to just above the largest. More than `max` of those: the two
+ * ends and only the powers of ten between them (none too close to an end, so labels don't overlap). Empty without a
+ * positive value.
+ */
+export function logTicks(values: number[], max = 6): number[] {
+  const positive = values.filter((value) => value > 0);
+  if (positive.length === 0) return [];
+  const low = Math.min(...positive);
+  const high = Math.max(...positive);
+  const decades: number[] = [];
+  for (let d = Math.floor(Math.log10(low)); d <= Math.ceil(Math.log10(high)); d++) decades.push(10 ** d);
+  if (decades.length === 1) decades.push(decades[0] * 10);
+  const fine = decades.flatMap((d) => [d, 2 * d, 5 * d]);
+  const from = fine.findLast((tick) => tick <= low)!;
+  const to = fine.find((tick) => tick >= high && tick > from)!;
+  const ticks = fine.filter((tick) => tick >= from && tick <= to);
+  if (ticks.length <= max) return ticks;
+  const apart = (a: number, b: number) => Math.abs(Math.log10(a / b)) >= 0.35;
+  return [from, ...decades.filter((d) => d > from && d < to && apart(d, from) && apart(d, to)), to];
+}
+
+/** Runs of consecutive points with a positive y: what a log axis can draw, 0 and less leave a gap. */
+export function positiveRuns<P extends { y: number }>(points: P[]): P[][] {
+  const runs: P[][] = [];
+  let run: P[] = [];
+  for (const point of points) {
+    if (point.y > 0) {
+      run.push(point);
+    } else if (run.length > 0) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+}
+
+/** Log10 map from `domain` (positive) to `range`. */
+export function scaleLog([d0, d1]: [number, number], range: [number, number]): (value: number) => number {
+  const linear = scaleLinear([Math.log10(d0), Math.log10(d1)], range);
+  return (value) => linear(Math.log10(value));
+}
+
 /** Axis labels for money ticks: whole euros when every tick is, else with cents. */
 export const moneyTicks = (ticks: number[]): string[] =>
   ticks.map(ticks.every((tick) => tick % 100 === 0) ? moneyRounded : money);
