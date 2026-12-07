@@ -62,8 +62,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
   // One palette for everything: the pies' buckets in order, then the chart's recurring outings not in a pie.
-  const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS)
-    .filter((group) => names.has(group.name));
+  const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS);
   const periods = chartPeriods(cycle, groups, current);
   const trend = periodTotals(groups, periods);
   const bucketKeys = [
@@ -145,21 +144,21 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
       {periods.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Terugkerende uitjes per termijn</CardTitle>
+            <CardTitle>Uitjes per termijn</CardTitle>
             <CardDescription>
-              Totaal per termijn van elk terugkerend uitje, {lastTerms(periods.length)}; logaritmische schaal.
+              Totaal per termijn van elk terugkerend uitje en de overige samen, {lastTerms(periods.length)}; logaritmische schaal.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <TermijnChart
-              title="Terugkerende uitjes per termijn"
+              title="Uitjes per termijn"
               periods={periods}
               today={todayDay}
               logScale
               series={trend.map((s) => ({
                 key: s.name,
                 label: s.name,
-                color: colorOf(`uitje-${s.name}`),
+                color: colorOf(s.name === OTHER_OUTINGS ? "overige-uitjes" : `uitje-${s.name}`),
                 values: s.values,
               }))}
             />
