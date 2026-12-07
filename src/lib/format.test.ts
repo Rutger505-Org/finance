@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseDay } from "./finance/dates";
-import { dateRange, dateRangeLong, periodLabel } from "./format";
+import { dateRange, dateRangeLong, outingLabel, periodLabel } from "./format";
 
 const range = (from: string, to: string) => [parseDay(from), parseDay(to)] as const;
 // Intl may put thin or no-break spaces around the dash.
@@ -41,5 +41,22 @@ describe("period label", () => {
   test("a calendar month", () => {
     expect(label("2026-12-01", "2026-12-31")).toBe("december 2026");
     expect(label("2027-02-01", "2027-02-28")).toBe("februari 2027");
+  });
+});
+
+describe("outing label", () => {
+  const outing = { id: 3, name: "Quiz Night", date: "2026-03-10", known: true, sharedName: false };
+
+  test("just the name when it's the only one with that name", () => {
+    expect(outingLabel(outing)).toBe("Quiz Night");
+  });
+
+  test("with the date when the name is shared", () => {
+    expect(outingLabel({ ...outing, sharedName: true })).toBe("Quiz Night · 10 mrt 26");
+    expect(outingLabel({ ...outing, sharedName: true, date: null })).toBe("Quiz Night · zonder datum");
+  });
+
+  test("unknown id", () => {
+    expect(outingLabel({ ...outing, name: "#3", known: false })).toBe("Onbekend uitje #3");
   });
 });

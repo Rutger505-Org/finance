@@ -2,14 +2,21 @@ import { AddToggle } from "@/components/add-toggle";
 import { PieChart, TermijnChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { assignColors } from "@/lib/colors";
+import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings, outingsInPeriod } from "@/lib/finance/outing-calendar";
-import { CHART_TERMS, chartPeriods, outingSpendingGroups, periodTotals, recurringNames } from "@/lib/finance/outing-trend";
+import {
+  CHART_TERMS,
+  chartPeriods,
+  OTHER_OUTINGS,
+  outingSpendingGroups,
+  periodTotals,
+  recurringNames,
+} from "@/lib/finance/outing-trend";
 import { periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { lastTerms, money } from "@/lib/format";
+import { lastTerms, money, outingLabel } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -21,10 +28,6 @@ import { OutingViewNav, VIEW_PARAM } from "./_components/segment-nav";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Uitjes" };
-
-const OTHER_OUTINGS = "Overige uitjes";
-
-const colorKey = (name: string) => (name === OTHER_OUTINGS ? "overige-uitjes" : `uitje-${name}`);
 
 /** Termijn picker, outing spending of the termijn (pie) and per termijn (lines), then the agenda or list. */
 export default async function OutingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -44,19 +47,16 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
   const linked = allSpendings.filter((s) => s.outingId !== null);
   const names = recurringNames(lookups.outings);
 
-  // Same buckets and counting rule as Uitgaven → Overzicht: each recurring outing, the other outings together.
-  const { overview } = termijnSpendings(linked, lookups, periodRange(period), names);
-  const slices = [
-    ...overview.recurring.map((r) => ({ name: r.name, amount: r.amount })),
-    ...(overview.otherOutings.count === 0 ? [] : [{ name: OTHER_OUTINGS, amount: overview.otherOutings.amount }]),
-  ];
-  const outingTotal = slices.reduce((sum, slice) => sum + slice.amount, 0);
+  // Same buckets and counting rule as Uitgaven → Overzicht: every outing on its own.
+  const { overview } = termijnSpendings(linked, lookups, periodRange(period));
+  const slices = overview.outings;
+  const { outingTotal } = overview;
   const groups = outingSpendingGroups(counted(linked, lookups.categories), lookups.outings, names, OTHER_OUTINGS);
   const periods = chartPeriods(cycle, groups, current);
   const trend = periodTotals(groups, periods);
   // One palette for both charts: the pie's buckets first, then names only in the line chart.
-  const colors = assignColors([...slices.map((s) => colorKey(s.name)), ...trend.map((s) => colorKey(s.name))]);
-  const colorOf = (name: string) => colors.get(colorKey(name))!;
+  const colors = assignColors([...slices.map(outingSliceColorKey), ...trend.map((s) => outingLineColorKey(s.name))]);
+  const colorOf = (key: string) => colors.get(key)!;
 
   return (
     <>
@@ -67,7 +67,7 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
           <CardHeader>
             <CardTitle>Uitjes: {money(outingTotal)}</CardTitle>
             <CardDescription>
-              Deze termijn per terugkerend uitje en de overige samen, op de datum van het uitje; zonder uitgesloten
+              Deze termijn per uitje, op de datum van het uitje; zonder uitgesloten
               categorieën.
             </CardDescription>
           </CardHeader>
@@ -77,7 +77,12 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
             ) : (
               <PieChart
                 title="Uitjes deze termijn"
-                slices={slices.map((s) => ({ key: colorKey(s.name), label: s.name, value: s.amount, color: colorOf(s.name) }))}
+                slices={slices.map((s) => ({
+                  key: outingSliceColorKey(s),
+                  label: outingLabel(s),
+                  value: s.amount,
+                  color: colorOf(outingSliceColorKey(s)),
+                }))}
               />
             )}
           </CardContent>
@@ -98,7 +103,12 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
                 periods={periods}
                 today={todayDay}
                 logScale
-                series={trend.map((s) => ({ key: colorKey(s.name), label: s.name, color: colorOf(s.name), values: s.values }))}
+                series={trend.map((s) => ({
+                  key: outingLineColorKey(s.name),
+                  label: s.name,
+                  color: colorOf(outingLineColorKey(s.name)),
+                  values: s.values,
+                }))}
               />
             </CardContent>
           )}

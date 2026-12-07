@@ -1,76 +1,79 @@
 import { outingKey } from "./outing-trend";
 import { counted, inCountingRange, potTotals, sum, totalsBy, type SpendingLine, type Total } from "./spending";
 
-/** One recurring outing name in a termijn; cents. */
-export interface RecurringBucket {
+/** One outing (by id, so same-named outings on different dates stay apart) in a termijn; cents. */
+export interface OutingBucket {
+  id: number;
+  /** Trimmed name; `#<id>` when the id is unknown. */
   name: string;
+  date: string | null;
+  /** False for an id that isn't in `outings` (deleted outing). */
+  known: boolean;
+  /** Another bucket of this termijn has the same name: label it with its date to tell them apart. */
+  sharedName: boolean;
   amount: number;
   /** Spendings in this bucket. */
   count: number;
-  /** Distinct outings with a spending in this bucket. */
-  outings: number;
 }
 
 /**
  * Spendings of one termijn split two ways (cents): every spending per category (adds up to `total`), and the outing
- * spendings per recurring outing name plus all other outings together (adds up to `outingTotal`).
+ * spendings per outing (adds up to `outingTotal`).
  */
 export interface SpendingOverview {
   total: number;
   /** All spendings, outing ones included, per category (id null = no category), largest first. */
   categories: Total[];
-  /** Spent on outings: `recurring` plus `otherOutings`. */
+  /** Spent on outings: the sum of `outings`. */
   outingTotal: number;
-  /** Largest first, then name. */
-  recurring: RecurringBucket[];
-  /** Outings whose name isn't recurring, undated ones and unknown ids. */
-  otherOutings: { amount: number; count: number; outings: number };
+  /** Every outing with a spending, one each, largest first, then name, date, id. */
+  outings: OutingBucket[];
 }
 
-/**
- * Buckets for `lines` (already filtered to the termijn and to counted categories). An outing counts as recurring
- * when it is dated and its trimmed name is in `recurringNames` (`recurringNames`).
- */
+/** Buckets for `lines` (already filtered to the termijn and to counted categories). */
 export function spendingOverview(
   lines: SpendingLine[],
   outings: { id: number; name: string; date: string | null }[],
-  recurringNames: Set<string>,
 ): SpendingOverview {
   const byId = new Map(outings.map((outing) => [outing.id, outing]));
-  const recurring = new Map<string, { amount: number; count: number; ids: Set<number> }>();
-  const other = { amount: 0, count: 0, ids: new Set<number>() };
+  const buckets = new Map<number, OutingBucket>();
 
   for (const line of lines) {
     if (line.outingId === null) continue;
-    const outing = byId.get(line.outingId);
-    const key = outing?.date != null ? outingKey(outing.name) : null;
-    let bucket = other;
-    if (key !== null && recurringNames.has(key)) {
-      bucket = recurring.get(key) ?? { amount: 0, count: 0, ids: new Set<number>() };
-      recurring.set(key, bucket);
+    let bucket = buckets.get(line.outingId);
+    if (bucket === undefined) {
+      const outing = byId.get(line.outingId);
+      bucket = {
+        id: line.outingId,
+        name: outing ? outingKey(outing.name) : `#${line.outingId}`,
+        date: outing?.date ?? null,
+        known: outing !== undefined,
+        sharedName: false,
+        amount: 0,
+        count: 0,
+      };
+      buckets.set(line.outingId, bucket);
     }
     bucket.amount += line.amount;
     bucket.count += 1;
-    bucket.ids.add(line.outingId);
   }
+
+  const perName = new Map<string, number>();
+  for (const bucket of buckets.values()) perName.set(bucket.name, (perName.get(bucket.name) ?? 0) + 1);
 
   return {
     total: sum(lines),
     categories: totalsBy(lines, "categoryId"),
     outingTotal: sum(lines.filter((line) => line.outingId !== null)),
-    recurring: [...recurring]
-      .map(([name, { amount, count, ids }]) => ({
-        name,
-        amount,
-        count,
-        outings: ids.size,
-      }))
-      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, "nl")),
-    otherOutings: {
-      amount: other.amount,
-      count: other.count,
-      outings: other.ids.size,
-    },
+    outings: [...buckets.values()]
+      .map((bucket) => ({ ...bucket, sharedName: perName.get(bucket.name)! > 1 }))
+      .sort(
+        (a, b) =>
+          b.amount - a.amount ||
+          a.name.localeCompare(b.name, "nl") ||
+          (a.date ?? "").localeCompare(b.date ?? "") ||
+          a.id - b.id,
+      ),
   };
 }
 
@@ -89,7 +92,7 @@ export interface TermijnSpendings<T> {
 
 /**
  * Everything Uitgaven shows for one termijn (`range`, inclusive YYYY-MM-DD) from all spendings (euros): the counting
- * rule (`inCountingRange`), excluded categories and pot spendings out (`counted`), then the buckets. `names` = the recurring names.
+ * rule (`inCountingRange`), excluded categories and pot spendings out (`counted`), then the buckets.
  */
 export function termijnSpendings<
   T extends { date: string; amount: number; outingId: number | null; categoryId: number | null; potId?: number | null },
@@ -97,7 +100,6 @@ export function termijnSpendings<
   all: T[],
   lookups: { outings: { id: number; name: string; date: string | null }[]; categories: { id: number; excluded: boolean }[] },
   range: { from: string; to: string },
-  names: Set<string>,
 ): TermijnSpendings<T> {
   const spendings = inCountingRange(all, lookups.outings, range);
   const inCents = spendings.map((s) => ({ ...s, amount: Math.round(s.amount * 100) }));
@@ -111,6 +113,6 @@ export function termijnSpendings<
       amount: sum(inCents) - sum(lines) - fromPots.amount,
     },
     fromPots,
-    overview: spendingOverview(lines, lookups.outings, names),
+    overview: spendingOverview(lines, lookups.outings),
   };
 }

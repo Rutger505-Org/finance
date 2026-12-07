@@ -1,13 +1,20 @@
 import { PieChart, TermijnChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { assignColors } from "@/lib/colors";
+import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
-import { chartPeriods, outingSpendingGroups, periodTotals, recurringNames, trendHref } from "@/lib/finance/outing-trend";
+import { outingHref } from "@/lib/finance/outing-calendar";
+import {
+  chartPeriods,
+  OTHER_OUTINGS,
+  outingSpendingGroups,
+  periodTotals,
+  recurringNames,
+} from "@/lib/finance/outing-trend";
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted, sum } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { lastTerms, money } from "@/lib/format";
+import { lastTerms, money, outingLabel } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -22,7 +29,6 @@ export const metadata: Metadata = { title: "Uitgaven" };
 
 const cents = (euros: number) => Math.round(euros * 100);
 
-const OTHER_OUTINGS = "Overige uitjes";
 
 const share = (part: number, total: number): string =>
   total > 0 ? `${((part / total) * 100).toFixed(1).replace(".", ",")}%` : "–";
@@ -50,27 +56,26 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     pots: repository.listPots(),
   };
   const allSpendings = repository.listSpendings();
-  // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
-  const names = recurringNames(lookups.outings);
   // The counting rule (outing spendings in the termijn of the outing's date); excluded categories and pot spendings
   // out of the buckets, so they add up to the total; the list shows the same spendings as the totals, by payment date.
-  const { spendings, lines, excluded, fromPots, overview } = termijnSpendings(allSpendings, lookups, range, names);
+  const { spendings, lines, excluded, fromPots, overview } = termijnSpendings(allSpendings, lookups, range);
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const { total, outingTotal } = overview;
 
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
-  // One palette for everything: the pies' buckets in order, then the chart's recurring outings not in a pie.
+  // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
+  const names = recurringNames(lookups.outings);
+  // One palette for everything: the pies' slices in order, then the chart's lines not in a pie.
   const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS);
   const periods = chartPeriods(cycle, groups, current);
   const trend = periodTotals(groups, periods);
   const bucketKeys = [
     ...overview.categories.map((t) => `categorie-${t.id}`),
-    ...overview.recurring.map((r) => `uitje-${r.name}`),
-    ...(overview.otherOutings.count === 0 ? [] : ["overige-uitjes"]),
+    ...overview.outings.map(outingSliceColorKey),
   ];
-  const colors = assignColors([...bucketKeys, ...trend.map((s) => `uitje-${s.name}`)]);
+  const colors = assignColors([...bucketKeys, ...trend.map((s) => outingLineColorKey(s.name))]);
   const colorOf = (key: string) => colors.get(key)!;
 
   const categoryRows: Row[] = overview.categories.map((t) => ({
@@ -80,26 +85,14 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     color: colorOf(`categorie-${t.id}`),
     muted: t.id === null,
   }));
-  const recurringRows: Row[] = overview.recurring.map((r) => ({
-    key: `uitje-${r.name}`,
-    label: r.outings > 1 ? `${r.name} (${r.outings}×)` : r.name,
-    amount: r.amount,
-    color: colorOf(`uitje-${r.name}`),
-    href: trendHref(r.name),
+  const outingRows: Row[] = overview.outings.map((o) => ({
+    key: outingSliceColorKey(o),
+    label: outingLabel(o),
+    amount: o.amount,
+    color: colorOf(outingSliceColorKey(o)),
+    href: o.known ? outingHref(o.id) : undefined,
+    muted: !o.known,
   }));
-  const otherRows: Row[] =
-    overview.otherOutings.count === 0
-      ? []
-      : [
-          {
-            key: "overige-uitjes",
-            label: `${OTHER_OUTINGS} (${overview.otherOutings.outings})`,
-            amount: overview.otherOutings.amount,
-            color: colorOf("overige-uitjes"),
-            href: periodHref("/uitgaven/uitjes", period, current),
-          },
-        ];
-  const outingRows = [...recurringRows, ...otherRows];
 
   return (
     <>
@@ -158,7 +151,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
               series={trend.map((s) => ({
                 key: s.name,
                 label: s.name,
-                color: colorOf(s.name === OTHER_OUTINGS ? "overige-uitjes" : `uitje-${s.name}`),
+                color: colorOf(outingLineColorKey(s.name)),
                 values: s.values,
               }))}
             />
