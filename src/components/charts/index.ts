@@ -1,6 +1,7 @@
-/** The shared charts: pie, line, multi-line and balance (step) chart, one look, palette, legend, tooltip and € axis. */
+/** The shared charts: pie, line, multi-line, per-termijn and balance (step) chart, one look, palette, legend, tooltip and € axis. */
 export { BalanceChart, type BalanceCheckpoint, type BalancePoint } from "./balance-chart";
 export { LineChart, MultiLineChart, type LinePoint, type LineSeries, type SeriesPoint } from "./line-chart";
 export { ChartEmpty, ChartLegend, ChartTooltip, type LegendItem, type TooltipRow } from "./parts";
 export { percent, PieChart, type PieSlice } from "./pie-chart";
+export { TermijnChart, type TermijnSeries } from "./termijn-chart";
 export { XYChart, type XYChartProps, type XYHover, type XYLine, type XYMarker } from "./xy-chart";

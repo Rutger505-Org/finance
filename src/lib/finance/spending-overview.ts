@@ -12,13 +12,15 @@ export interface RecurringBucket {
 }
 
 /**
- * Spendings of one termijn split into buckets that don't overlap, so they add up to `total`: loose spendings (no
- * outing) per category, each recurring outing name, and all other outings together. Cents.
+ * Spendings of one termijn split two ways (cents): every spending per category (adds up to `total`), and the outing
+ * spendings per recurring outing name plus all other outings together (adds up to `outingTotal`).
  */
 export interface SpendingOverview {
   total: number;
-  /** Spendings without an outing per category (id null = no category), largest first. */
+  /** All spendings, outing ones included, per category (id null = no category), largest first. */
   categories: Total[];
+  /** Spent on outings: `recurring` plus `otherOutings`. */
+  outingTotal: number;
   /** Largest first, then name. */
   recurring: RecurringBucket[];
   /** Outings whose name isn't recurring, undated ones and unknown ids. */
@@ -35,15 +37,11 @@ export function spendingOverview(
   recurringNames: Set<string>,
 ): SpendingOverview {
   const byId = new Map(outings.map((outing) => [outing.id, outing]));
-  const loose: SpendingLine[] = [];
   const recurring = new Map<string, { amount: number; count: number; ids: Set<number> }>();
   const other = { amount: 0, count: 0, ids: new Set<number>() };
 
   for (const line of lines) {
-    if (line.outingId === null) {
-      loose.push(line);
-      continue;
-    }
+    if (line.outingId === null) continue;
     const outing = byId.get(line.outingId);
     const key = outing?.date != null ? outingKey(outing.name) : null;
     let bucket = other;
@@ -58,7 +56,8 @@ export function spendingOverview(
 
   return {
     total: sum(lines),
-    categories: totalsBy(loose, "categoryId"),
+    categories: totalsBy(lines, "categoryId"),
+    outingTotal: sum(lines.filter((line) => line.outingId !== null)),
     recurring: [...recurring]
       .map(([name, { amount, count, ids }]) => ({
         name,

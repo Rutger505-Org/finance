@@ -1,6 +1,6 @@
 "use client";
 
-import { labelIndices, moneyTicks, scaleLinear } from "@/lib/chart";
+import { labelIndices, moneyTicks, scaleLinear, scaleLog } from "@/lib/chart";
 import { useEffect, useId, useRef, useState } from "react";
 import { AXIS_TEXT, CHART_HEIGHT, CHART_PAD, ChartLegend, ChartTooltip, type LegendItem, type TooltipRow } from "./parts";
 
@@ -41,6 +41,8 @@ export interface XYChartProps {
   xDomain: [number, number];
   /** Money ticks (cents), ascending; the first and last set the y range. */
   yTicks: number[];
+  /** Logarithmic y axis: ticks, line points, markers and hover dots must then all be positive. */
+  yLog?: boolean;
   legend?: LegendItem[];
 }
 
@@ -51,7 +53,7 @@ const LABEL_GAP = 72;
  * hover tooltip and a legend. Drawn at the real width, so text stays readable on a phone. Props are plain data, so
  * server components can render it.
  */
-export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, yTicks, legend }: XYChartProps) {
+export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, yTicks, yLog, legend }: XYChartProps) {
   const gradient = useId();
   const wrapper = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
@@ -70,7 +72,7 @@ export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, y
   const innerW = width - pad.left - pad.right;
   const bottom = CHART_HEIGHT - pad.bottom;
   const x = scaleLinear(xDomain, [pad.left, width - pad.right]);
-  const y = scaleLinear([yTicks[0], yTicks.at(-1)!], [bottom, pad.top]);
+  const y = (yLog ? scaleLog : scaleLinear)([yTicks[0], yTicks.at(-1)!], [bottom, pad.top]);
   const tickLabels = moneyTicks(yTicks);
   const sortedTicks = [...xTicks].sort((a, b) => a.x - b.x);
   const shownTicks = labelIndices(sortedTicks.map((t) => x(t.x)), LABEL_GAP).map((i) => sortedTicks[i]);

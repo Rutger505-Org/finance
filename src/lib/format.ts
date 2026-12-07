@@ -66,6 +66,9 @@ export function periodLabel({ start, end }: Period, today: Day): string {
   return format.formatRange(toDate(start), toDate(end));
 }
 
+/** For a per-termijn chart's description: "de laatste termijn", "de laatste 3 termijnen". */
+export const lastTerms = (count: number): string => (count === 1 ? "de laatste termijn" : `de laatste ${count} termijnen`);
+
 export function relativeDate(day: Day, today: Day): string {
   if (day === today) return "vandaag";
   if (day === today + 1) return "morgen";

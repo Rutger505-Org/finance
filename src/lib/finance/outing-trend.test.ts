@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CHART_TERMS,
   chartPeriods,
   outingSpendingGroups,
   recurringNames,
@@ -82,30 +83,35 @@ describe("outings per termijn", () => {
   ]);
   const recurring = recurringOutings(outings, totals);
 
-  test("chart periods end at the current termijn and skip empty leading ones", () => {
+  test("chart periods: the last CHART_TERMS ending at the current termijn, skipping empty leading ones", () => {
     const current = {
       start: parseDay("2026-04-15"),
       end: parseDay("2026-05-14"),
     };
+    expect(CHART_TERMS).toBe(3);
     const periods = chartPeriods(monthly15, recurring, current);
-    expect(periods.map((p) => p.start)).toEqual(
-      ["2025-12-15", "2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay),
-    );
+    expect(periods.map((p) => p.start)).toEqual(["2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay));
     expect(periods.at(-1)).toEqual(current);
-    expect(chartPeriods(monthly15, recurring, current, 3).map((p) => p.start)).toEqual(
-      ["2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay),
+    expect(chartPeriods(monthly15, recurring, current, 5).map((p) => p.start)).toEqual(
+      ["2025-12-15", "2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay),
     );
     expect(chartPeriods(monthly15, recurring, current, 2)).toEqual([]);
     expect(chartPeriods(monthly15, [], current)).toEqual([]);
   });
 
-  test("chart periods reach a future outing", () => {
+  test("chart periods never go past the current termijn for a future outing", () => {
     const current = {
       start: parseDay("2025-12-15"),
       end: parseDay("2026-01-14"),
     };
-    const periods = chartPeriods(monthly15, recurring, current, 3);
-    expect(periods.map((p) => p.start)).toEqual(["2025-12-15", "2026-01-15", "2026-02-15"].map(parseDay));
+    // Only Quiz Night on 2026-01-01 lies in or before the current termijn; the rest is in the future.
+    expect(chartPeriods(monthly15, recurring, current)).toEqual([current]);
+    const future = [{ name: "Festival", points: [{ day: parseDay("2026-07-01"), total: 9000 }] }];
+    expect(chartPeriods(monthly15, future, current)).toEqual([]);
+    const both = [...future, { name: "Bowling", points: [{ day: parseDay("2025-11-20"), total: 1500 }] }];
+    expect(chartPeriods(monthly15, both, current).map((p) => p.start)).toEqual(
+      ["2025-11-15", "2025-12-15"].map(parseDay),
+    );
   });
 
   test("totals per termijn, 0 without an outing", () => {

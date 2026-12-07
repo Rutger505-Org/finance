@@ -18,7 +18,7 @@ const line = (amount: number, categoryId: number | null, outingId: number | null
 });
 
 describe("spending overview", () => {
-  test("splits into loose categories, recurring outings and other outings that add up to the total", () => {
+  test("all spendings per category add up to the total, outing spendings per outing to the outing total", () => {
     const overview = spendingOverview(
       [
         line(500, 1, null),
@@ -36,10 +36,11 @@ describe("spending overview", () => {
       outings,
       recurring,
     );
+    // Outing spendings count under their category too.
     expect(overview.categories).toEqual([
-      { id: 1, amount: 600, count: 2 },
-      { id: null, amount: 300, count: 1 },
-      { id: 2, amount: 250, count: 1 },
+      { id: 1, amount: 2950, count: 6 },
+      { id: 2, amount: 850, count: 3 },
+      { id: null, amount: 450, count: 2 },
     ]);
     expect(overview.recurring).toEqual([
       { name: "Quiz Night", amount: 2000, count: 2, outings: 2 },
@@ -51,12 +52,12 @@ describe("spending overview", () => {
       count: 4,
       outings: 3,
     });
-    const buckets =
-      overview.categories.reduce((acc, t) => acc + t.amount, 0) +
-      overview.recurring.reduce((acc, r) => acc + r.amount, 0) +
-      overview.otherOutings.amount;
-    expect(buckets).toBe(overview.total);
+    expect(overview.categories.reduce((acc, t) => acc + t.amount, 0)).toBe(overview.total);
+    expect(overview.recurring.reduce((acc, r) => acc + r.amount, 0) + overview.otherOutings.amount).toBe(
+      overview.outingTotal,
+    );
     expect(overview.total).toBe(4250);
+    expect(overview.outingTotal).toBe(3100);
   });
 
   test("ties between recurring outings sort by name", () => {
@@ -86,7 +87,8 @@ describe("spending overview", () => {
     );
     const overview = spendingOverview(lines, outings, recurring);
     expect(overview.total).toBe(600);
-    expect(overview.categories).toEqual([{ id: 1, amount: 500, count: 1 }]);
+    expect(overview.categories).toEqual([{ id: 1, amount: 600, count: 2 }]);
+    expect(overview.outingTotal).toBe(100);
     expect(overview.recurring).toEqual([]);
     expect(overview.otherOutings).toEqual({ amount: 100, count: 1, outings: 1 });
   });
@@ -95,6 +97,7 @@ describe("spending overview", () => {
     expect(spendingOverview([], outings, recurring)).toEqual({
       total: 0,
       categories: [],
+      outingTotal: 0,
       recurring: [],
       otherOutings: { amount: 0, count: 0, outings: 0 },
     });
@@ -130,6 +133,8 @@ describe("termijn spendings", () => {
     expect(result.spendings.map((s) => s.amount)).toEqual([30, 5.5, 8, 2, 9]);
     expect(result.excluded).toEqual({ count: 1, amount: 800 });
     expect(result.overview.total).toBe(4650);
+    expect(result.overview.categories).toEqual([{ id: 1, amount: 4650, count: 4 }]);
+    expect(result.overview.outingTotal).toBe(4100);
     expect(result.overview.recurring).toEqual([{ name: "Quiz Night", amount: 3200, count: 2, outings: 2 }]);
     expect(result.overview.otherOutings).toEqual({ amount: 900, count: 1, outings: 1 });
     expect(result.fromPots).toEqual({ count: 0, amount: 0 });

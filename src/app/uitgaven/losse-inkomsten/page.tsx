@@ -1,11 +1,11 @@
 import { ListCard } from "@/components/add-toggle";
-import { MultiLineChart } from "@/components/charts";
+import { TermijnChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isoDay, parseDay } from "@/lib/finance/dates";
 import { chartPeriods, periodTotals } from "@/lib/finance/outing-trend";
 import { selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
-import { dateCompact, moneyEuros, periodLabel } from "@/lib/format";
+import { lastTerms, moneyEuros } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
@@ -47,22 +47,15 @@ export default async function OneOffIncomesPage({ searchParams }: { searchParams
           <CardHeader>
             <CardTitle>Per termijn</CardTitle>
             <CardDescription>
-              Losse inkomsten per termijn, de laatste {periods.length === 1 ? "termijn" : `${periods.length} termijnen`}.
+              Losse inkomsten per termijn, {lastTerms(periods.length)}.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <MultiLineChart
+            <TermijnChart
               title="Losse inkomsten per termijn"
-              series={[
-                {
-                  key: "losse-inkomsten",
-                  label: TITLE,
-                  points: trend.values.map((value, i) => ({ key: String(i), x: i, value })),
-                },
-              ]}
-              xDomain={periods.length > 1 ? [0, periods.length - 1] : undefined}
-              xLabel={(i) => dateCompact(periods[i].start)}
-              pointLabel={(i) => periodLabel(periods[i], todayDay)}
+              periods={periods}
+              today={todayDay}
+              series={[{ key: "losse-inkomsten", label: TITLE, values: trend.values }]}
             />
           </CardContent>
         </Card>
