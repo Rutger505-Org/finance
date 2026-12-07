@@ -72,38 +72,48 @@ export default function PotsPage() {
       return { pot, terms, cumulative };
     })
     .filter(({ terms }) => terms.length > 0);
+  // Charts stay in place (charts before tables) even before the first pot term has started.
+  const firstStart = pots.map((pot) => pot.from).sort()[0];
+  const noChartData = firstStart
+    ? `Nog geen gegevens: de potjes tellen mee vanaf ${fullDate(firstStart)}.`
+    : "Nog geen gegevens.";
 
   return (
     <>
       <h1 className="text-2xl font-semibold">Potjes</h1>
 
-      {positive.length >= 2 && (
+      {pots.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Verdeling</CardTitle>
             <CardDescription>Saldo per potje, alleen potjes met een positief saldo.</CardDescription>
           </CardHeader>
           <CardContent>
-            <PieChart
-              title="Saldo per potje"
-              slices={positive.map((pot) => ({
-                key: String(pot.id),
-                label: pot.name,
-                value: cents(pot.balance),
-                color: potColors.get(String(pot.id)),
-              }))}
-            />
+            {positive.length > 0 ? (
+              <PieChart
+                title="Saldo per potje"
+                slices={positive.map((pot) => ({
+                  key: String(pot.id),
+                  label: pot.name,
+                  value: cents(pot.balance),
+                  color: potColors.get(String(pot.id)),
+                }))}
+              />
+            ) : (
+              <p className="text-muted-foreground text-sm">{noChartData}</p>
+            )}
           </CardContent>
         </Card>
       )}
 
-      {charted.length > 0 && (
+      {pots.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Opgeteld per termijn</CardTitle>
             <CardDescription>Per potje: ingelegd en uitgegeven, opgeteld over de termijnen.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            {charted.length === 0 && <p className="text-muted-foreground text-sm">{noChartData}</p>}
             {charted.map(({ pot, terms, cumulative }) => (
               <div key={pot.id}>
                 <p className="mb-2 text-sm font-medium">{pot.name}</p>
