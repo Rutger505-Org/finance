@@ -33,6 +33,16 @@ export const date = (day: Day): string => shortDate.format(toDate(day));
 /** "16 nov 26": short, with year, for chart axes. */
 export const dateCompact = (day: Day): string => compactDate.format(toDate(day));
 export const dateLong = (day: Day): string => longDate.format(toDate(day));
+
+/**
+ * An outing's name for a chart slice/row; with its date ("16 nov 26") when another one shown has the same name, so
+ * same-named outings stay apart. Unknown ids (deleted outing) read "Onbekend uitje #<id>".
+ */
+export function outingLabel(outing: { id: number; name: string; date: string | null; known: boolean; sharedName: boolean }): string {
+  if (!outing.known) return `Onbekend uitje #${outing.id}`;
+  if (!outing.sharedName) return outing.name;
+  return `${outing.name} · ${outing.date === null ? "zonder datum" : dateCompact(parseDay(outing.date))}`;
+}
 const compactMonth = new Intl.DateTimeFormat("nl-NL", { month: "short", year: "2-digit", timeZone: "UTC" });
 /** "nov 26": the month of a day, for chart axes. */
 export const monthCompact = (day: Day): string => compactMonth.format(toDate(day));

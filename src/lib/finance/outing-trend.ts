@@ -25,6 +25,9 @@ const cents = (euros: number) => Math.round(euros * 100);
 
 export const outingKey = (name: string): string => name.trim();
 
+/** Name of the chart group with every non-recurring outing (`outingSpendingGroups`). */
+export const OTHER_OUTINGS = "Overige uitjes";
+
 export const trendHref = (name: string): string =>
   `/uitgaven/uitjes/verloop?naam=${encodeURIComponent(outingKey(name))}`;
 
@@ -66,8 +69,8 @@ export const recurringNames = (outings: { id: number; name: string; date: string
 
 /**
  * Outing spendings (euros) as per-termijn chart groups by the counting rule (`countingDate`): one group per recurring
- * name (dated outing, name in `names`), then every other outing together as `other` (left out when empty). Same
- * buckets as `spendingOverview`; pass counted spendings so excluded categories stay out. Amounts in cents.
+ * name (dated outing, name in `names`), then every other outing together as `other` (left out when empty); pass
+ * counted spendings so excluded categories stay out. Amounts in cents.
  */
 export function outingSpendingGroups(
   spendings: { date: string; amount: number; outingId: number | null }[],
