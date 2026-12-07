@@ -89,7 +89,7 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Per termijn</CardTitle>
+            <CardTitle>Uitjes per termijn</CardTitle>
             <CardDescription>
               {periods.length === 0
                 ? `Geen uitgaven aan uitjes in ${lastTerms(CHART_TERMS)}.`
