@@ -56,9 +56,10 @@ function cumulative(spendings: InsightSpending[], first: Day, days: number): { x
 }
 
 export interface PeriodComparison {
-  /** This termijn (containing today) and the one before. */
+  /** This termijn (containing today), the one before and the one before that (if asked for). */
   period: Period;
   previousPeriod: Period;
+  earlierPeriod?: Period;
   /** Spent this period up to and including today. */
   total: number;
   /** Spent last period up to the same day of the period (its last day when shorter). */
@@ -69,14 +70,20 @@ export interface PeriodComparison {
   /** Cumulative per day of the period: this one up to today, the previous one in full. */
   current: { x: number; value: number }[];
   previous: { x: number; value: number }[];
+  /** Cumulative per day of `earlierPeriod` in full; empty without one. */
+  earlier: { x: number; value: number }[];
 }
 
-/** This period up to today against the previous one, per day of the period. `today` lies in `period`. */
+/**
+ * This period up to today against the previous one (and optionally the one before that), per day of the period.
+ * `today` lies in `period`.
+ */
 export function periodComparison(
   spendings: InsightSpending[],
   period: Period,
   previousPeriod: Period,
   today: Day,
+  earlierPeriod?: Period,
 ): PeriodComparison {
   const daysSoFar = today - period.start + 1;
   const previousLength = periodLength(previousPeriod);
@@ -92,6 +99,8 @@ export function periodComparison(
     dailyAverage: total / daysSoFar,
     current,
     previous,
+    earlierPeriod,
+    earlier: earlierPeriod ? cumulative(spendings, earlierPeriod.start, periodLength(earlierPeriod)) : [],
   };
 }
 
@@ -106,12 +115,13 @@ export function categoryComparisons(
   period: Period,
   previousPeriod: Period,
   today: Day,
+  earlierPeriod?: Period,
 ): CategoryComparison[] {
   const ids = new Set(between(spendings, previousPeriod.start, today).map((s) => s.categoryId));
   return [...ids]
     .map((id) => ({
       id,
-      comparison: periodComparison(spendings.filter((s) => s.categoryId === id), period, previousPeriod, today),
+      comparison: periodComparison(spendings.filter((s) => s.categoryId === id), period, previousPeriod, today, earlierPeriod),
     }))
     .filter((c) => c.comparison.total !== 0 || c.comparison.previousTotal !== 0)
     .sort(

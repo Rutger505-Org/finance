@@ -61,6 +61,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), today);
   const isCurrent = period.start === current.start;
   const previousPeriod = shiftPeriod(cycle, period, -1);
+  const earlierPeriod = shiftPeriod(cycle, period, -2);
   // The chosen termijn counts up to today when it's running, in full when it's over (nothing yet when it's ahead).
   const asOf = Math.max(period.start, Math.min(today, period.end));
   const range = periodRange({ start: period.start, end: asOf });
@@ -78,7 +79,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <FreeToSpendCard current={repository.overview(today).current} today={today} />
       <div className="grid gap-6 md:grid-cols-2">
         <PeriodCard
-          comparison={periodComparison(spendings, period, previousPeriod, asOf)}
+          comparison={periodComparison(spendings, period, previousPeriod, asOf, earlierPeriod)}
           label={periodLabel(period, today)}
           isCurrent={isCurrent}
           received={received}
@@ -91,7 +92,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         />
         <CategoryPeriodCard
           isCurrent={isCurrent}
-          categories={categoryComparisons(spendings, period, previousPeriod, asOf).map(({ id, comparison }) => ({
+          categories={categoryComparisons(spendings, period, previousPeriod, asOf, earlierPeriod).map(({ id, comparison }) => ({
             key: id === null ? "none" : String(id),
             name: categoryName(id),
             comparison,
