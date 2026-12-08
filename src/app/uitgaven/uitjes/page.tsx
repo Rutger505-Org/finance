@@ -46,7 +46,7 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
   const slices = overview.outings;
   const { outingTotal } = overview;
   const nights = outingNights(counted(linked, lookups.categories), lookups.outings, names, cycle, current);
-  // One palette for both charts: the pie's buckets first, then names only in the dot chart.
+  // One palette for both charts: the pie's buckets first, then names only in the line chart.
   const colors = assignColors([...slices.map(outingSliceColorKey), ...nights.series.map((s) => outingLineColorKey(s.name))]);
   const colorOf = (key: string) => colors.get(key)!;
 

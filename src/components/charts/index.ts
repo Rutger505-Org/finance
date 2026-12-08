@@ -1,6 +1,6 @@
-/** The shared charts: pie, line, multi-line, dot, per-termijn and balance (step) chart, one look, palette, legend, tooltip and € axis. */
+/** The shared charts: pie, line, multi-line, event-line, per-termijn and balance (step) chart, one look, palette, legend, tooltip and € axis. */
 export { BalanceChart, type BalanceCheckpoint, type BalancePoint } from "./balance-chart";
-export { DotChart, type DotPoint, type DotSeries } from "./dot-chart";
+export { EventLineChart, type EventPoint, type EventSeries } from "./event-line-chart";
 export { LineChart, MultiLineChart, type LinePoint, type LineSeries, type SeriesPoint } from "./line-chart";
 export { ChartEmpty, ChartLegend, ChartTooltip, type LegendItem, type TooltipRow } from "./parts";
 export { percent, PieChart, type PieSlice } from "./pie-chart";
