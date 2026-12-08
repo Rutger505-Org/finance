@@ -1,25 +1,20 @@
-import { PieChart, TermijnChart } from "@/components/charts";
+import { PieChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import { outingHref } from "@/lib/finance/outing-calendar";
-import {
-  chartPeriods,
-  OTHER_OUTINGS,
-  outingSpendingGroups,
-  periodTotals,
-  recurringNames,
-} from "@/lib/finance/outing-trend";
+import { outingNights, recurringNames } from "@/lib/finance/outing-trend";
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted, sum } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { lastTerms, money, outingLabel } from "@/lib/format";
+import { money, outingLabel } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { OutingNightsCard } from "./_components/outing-nights-card";
 import { SpendingList } from "./_components/spending-list";
 import { OneOffIncomeList } from "./losse-inkomsten/_components/one-off-income-list";
 
@@ -68,14 +63,12 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
   const names = recurringNames(lookups.outings);
   // One palette for everything: the pies' slices in order, then the chart's lines not in a pie.
-  const groups = outingSpendingGroups(counted(allSpendings, lookups.categories), lookups.outings, names, OTHER_OUTINGS);
-  const periods = chartPeriods(cycle, groups, current);
-  const trend = periodTotals(groups, periods);
+  const nights = outingNights(counted(allSpendings, lookups.categories), lookups.outings, names, cycle, current);
   const bucketKeys = [
     ...overview.categories.map((t) => `categorie-${t.id}`),
     ...overview.outings.map(outingSliceColorKey),
   ];
-  const colors = assignColors([...bucketKeys, ...trend.map((s) => outingLineColorKey(s.name))]);
+  const colors = assignColors([...bucketKeys, ...nights.series.map((s) => outingLineColorKey(s.name))]);
   const colorOf = (key: string) => colors.get(key)!;
 
   const categoryRows: Row[] = overview.categories.map((t) => ({
@@ -134,30 +127,11 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         </CardContent>
       </Card>
 
-      {periods.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Uitjes per termijn</CardTitle>
-            <CardDescription>
-              Totaal per termijn van elk terugkerend uitje en de overige samen, {lastTerms(periods.length)}; logaritmische schaal.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <TermijnChart
-              title="Uitjes per termijn"
-              periods={periods}
-              today={todayDay}
-              logScale
-              series={trend.map((s) => ({
-                key: s.name,
-                label: s.name,
-                color: colorOf(outingLineColorKey(s.name)),
-                values: s.values,
-              }))}
-            />
-          </CardContent>
-        </Card>
-      )}
+      <OutingNightsCard
+        periods={nights.periods}
+        series={nights.series}
+        color={(name) => colorOf(outingLineColorKey(name))}
+      />
 
       <Card>
         <CardHeader>

@@ -1,25 +1,19 @@
 import { AddToggle } from "@/components/add-toggle";
-import { PieChart, TermijnChart } from "@/components/charts";
+import { PieChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings, outingsInPeriod } from "@/lib/finance/outing-calendar";
-import {
-  CHART_TERMS,
-  chartPeriods,
-  OTHER_OUTINGS,
-  outingSpendingGroups,
-  periodTotals,
-  recurringNames,
-} from "@/lib/finance/outing-trend";
+import { outingNights, recurringNames } from "@/lib/finance/outing-trend";
 import { periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { lastTerms, money, outingLabel } from "@/lib/format";
+import { money, outingLabel } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
+import { OutingNightsCard } from "../_components/outing-nights-card";
 import { OutingCalendar } from "./_components/outing-calendar";
 import { OutingForm } from "./_components/outing-form";
 import { OutingList } from "./_components/outing-list";
@@ -29,7 +23,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Uitjes" };
 
-/** Termijn picker, outing spending of the termijn (pie) and per termijn (lines), then the agenda or list. */
+/** Termijn picker, outing spending of the termijn (pie) and each outing of the last termijnen (dots), then the agenda or list. */
 export default async function OutingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const list = param(params, VIEW_PARAM) === "lijst";
@@ -51,11 +45,9 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
   const { overview } = termijnSpendings(linked, lookups, periodRange(period));
   const slices = overview.outings;
   const { outingTotal } = overview;
-  const groups = outingSpendingGroups(counted(linked, lookups.categories), lookups.outings, names, OTHER_OUTINGS);
-  const periods = chartPeriods(cycle, groups, current);
-  const trend = periodTotals(groups, periods);
-  // One palette for both charts: the pie's buckets first, then names only in the line chart.
-  const colors = assignColors([...slices.map(outingSliceColorKey), ...trend.map((s) => outingLineColorKey(s.name))]);
+  const nights = outingNights(counted(linked, lookups.categories), lookups.outings, names, cycle, current);
+  // One palette for both charts: the pie's buckets first, then names only in the dot chart.
+  const colors = assignColors([...slices.map(outingSliceColorKey), ...nights.series.map((s) => outingLineColorKey(s.name))]);
   const colorOf = (key: string) => colors.get(key)!;
 
   return (
@@ -87,32 +79,11 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
             )}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Uitjes per termijn</CardTitle>
-            <CardDescription>
-              {periods.length === 0
-                ? `Geen uitgaven aan uitjes in ${lastTerms(CHART_TERMS)}.`
-                : `Elk terugkerend uitje en de overige samen, ${lastTerms(periods.length)}; logaritmische schaal, zodat kleine uitjes leesbaar blijven.`}
-            </CardDescription>
-          </CardHeader>
-          {periods.length > 0 && (
-            <CardContent>
-              <TermijnChart
-                title="Uitjes per termijn"
-                periods={periods}
-                today={todayDay}
-                logScale
-                series={trend.map((s) => ({
-                  key: outingLineColorKey(s.name),
-                  label: s.name,
-                  color: colorOf(outingLineColorKey(s.name)),
-                  values: s.values,
-                }))}
-              />
-            </CardContent>
-          )}
-        </Card>
+        <OutingNightsCard
+          periods={nights.periods}
+          series={nights.series}
+          color={(name) => colorOf(outingLineColorKey(name))}
+        />
       </div>
 
       <AddToggle
