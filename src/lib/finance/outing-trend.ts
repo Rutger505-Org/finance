@@ -129,7 +129,7 @@ export interface OutingNightSeries {
  * (`chartPeriods`: never a future one, no leading empty ones). Day = the outing's date, an undated outing on the
  * earliest `countingDate` of its spendings. One series per recurring name (dated outing, name in `names`), sorted by
  * name, then every other outing together as `OTHER_OUTINGS`; empty series left out. Nights with a total of 0 or less
- * (refunded) are left out: a log axis can't draw them. Pass `counted` spendings (euros) so excluded categories and
+ * (refunded) are left out: nothing was spent on them. Pass `counted` spendings (euros) so excluded categories and
  * pots stay out.
  */
 export function outingNights(
