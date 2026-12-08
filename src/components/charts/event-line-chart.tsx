@@ -3,7 +3,7 @@ import { money } from "@/lib/format";
 import { ChartEmpty } from "./parts";
 import { XYChart, type XYHover } from "./xy-chart";
 
-export interface DotPoint {
+export interface EventPoint {
   key: string;
   /** Any number on the x axis, normally a Day. */
   x: number;
@@ -13,19 +13,20 @@ export interface DotPoint {
   label: string;
 }
 
-export interface DotSeries {
+export interface EventSeries {
   key: string;
   label: string;
   color: string;
-  points: DotPoint[];
+  points: EventPoint[];
 }
 
 /**
- * Loose events (cents) as dots, no lines: each point is its own thing (one outing), not a value that runs on to the
- * next one. A colour and legend entry per series; hover shows every point on the nearest x with its own label. With
- * `logScale`, 0 and less can't be drawn (left out of the dots, still in the tooltip); linear without a positive value.
+ * Events (cents) per series, a line with a dot per event, e.g. every night of one recurring outing. Unlike
+ * `MultiLineChart`, each point keeps its own tooltip label and a series may have several points on one x. Hover shows
+ * every point on the nearest x. With `logScale`, 0 and less can't be drawn (left out of the line, still in the
+ * tooltip); linear without a positive value.
  */
-export function DotChart({
+export function EventLineChart({
   title,
   series,
   xDomain,
@@ -34,7 +35,7 @@ export function DotChart({
   logScale = false,
 }: {
   title: string;
-  series: DotSeries[];
+  series: EventSeries[];
   xDomain: [number, number];
   /** Candidate x labels, e.g. termijn starts. */
   xTicks: { x: number; label: string }[];
@@ -56,7 +57,7 @@ export function DotChart({
         label: point.label,
         value: money(point.value),
         color: s.color,
-        shape: "dot" as const,
+        shape: "line" as const,
       })),
       dots: at
         .filter(({ point }) => !log || point.value > 0)
@@ -74,7 +75,6 @@ export function DotChart({
         key: s.key,
         color: s.color,
         dots: true,
-        noLine: true,
         points: s.points
           .filter((p) => !log || p.value > 0)
           .sort((a, b) => a.x - b.x)
@@ -89,7 +89,7 @@ export function DotChart({
         key: s.key,
         label: s.label,
         color: s.color,
-        shape: "dot",
+        shape: "line",
       }))}
     />
   );

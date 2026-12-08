@@ -1,4 +1,4 @@
-import { DotChart } from "@/components/charts";
+import { EventLineChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CHART_TERMS, type OutingNightSeries } from "@/lib/finance/outing-trend";
 import type { Period } from "@/lib/finance/period";
@@ -7,7 +7,7 @@ import { dateCompact, dateLong, lastTerms } from "@/lib/format";
 const TITLE = `Uitjes, laatste ${CHART_TERMS} termijnen`;
 
 /**
- * Every outing of the last termijnen as its own dot on its date (`outingNights`), a colour per recurring name; shared
+ * Every outing of the last termijnen as its own point on its date, a line per recurring name (`outingNights`), a colour per recurring name; shared
  * by Uitgaven and Uitjes. `color` gets the series name, so the page can match its pie (`outingLineColorKey`).
  */
 export function OutingNightsCard({
@@ -26,12 +26,12 @@ export function OutingNightsCard({
         <CardDescription>
           {periods.length === 0
             ? `Geen uitgaven aan uitjes in ${lastTerms(CHART_TERMS)}.`
-            : "Elk uitje als eigen punt op zijn datum, kleur per terugkerend uitje; logaritmische schaal."}
+            : "Een lijn per terugkerend uitje plus de overige, elk uitje een punt op zijn datum; logaritmische schaal."}
         </CardDescription>
       </CardHeader>
       {periods.length > 0 && (
         <CardContent>
-          <DotChart
+          <EventLineChart
             title={TITLE}
             logScale
             xDomain={[periods[0].start, periods.at(-1)!.end]}
