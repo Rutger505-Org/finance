@@ -1,3 +1,4 @@
+import { outingLabel } from "../format";
 import { parseDay, type Day } from "./dates";
 import { shiftPeriod, type Period } from "./period";
 import type { Cycle } from "./schemas";
@@ -25,7 +26,7 @@ const cents = (euros: number) => Math.round(euros * 100);
 
 export const outingKey = (name: string): string => name.trim();
 
-/** Name of the chart group with every non-recurring outing (`outingSpendingGroups`). */
+/** Name of the chart series with every non-recurring outing (`outingNights`). */
 export const OTHER_OUTINGS = "Overige uitjes";
 
 export const trendHref = (name: string): string =>
@@ -67,34 +68,6 @@ export function recurringOutings(
 export const recurringNames = (outings: { id: number; name: string; date: string | null }[]): Set<string> =>
   new Set(recurringOutings(outings, new Map()).map((group) => group.name));
 
-/**
- * Outing spendings (euros) as per-termijn chart groups by the counting rule (`countingDate`): one group per recurring
- * name (dated outing, name in `names`), then every other outing together as `other` (left out when empty); pass
- * counted spendings so excluded categories stay out. Amounts in cents.
- */
-export function outingSpendingGroups(
-  spendings: { date: string; amount: number; outingId: number | null }[],
-  outings: { id: number; name: string; date: string | null }[],
-  names: Set<string>,
-  other: string,
-): PeriodGroup[] {
-  const byId = new Map(outings.map((outing) => [outing.id, outing]));
-  const dates = outingDates(outings);
-  const groups = new Map<string, PeriodGroup["points"]>([...names].sort((a, b) => a.localeCompare(b, "nl")).map((name) => [name, []]));
-  const rest: PeriodGroup["points"] = [];
-  for (const s of spendings) {
-    if (s.outingId === null) continue;
-    const outing = byId.get(s.outingId);
-    const key = outing?.date != null ? outingKey(outing.name) : null;
-    const points = (key === null ? undefined : groups.get(key)) ?? rest;
-    points.push({ day: parseDay(countingDate(s, dates)), total: cents(s.amount) });
-  }
-  return [
-    ...[...groups].filter(([, points]) => points.length > 0).map(([name, points]) => ({ name, points })),
-    ...(rest.length > 0 ? [{ name: other, points: rest }] : []),
-  ];
-}
-
 export function trendStats(points: { total: number }[]): { average: number; min: number; max: number } | null {
   if (points.length === 0) return null;
   const totals = points.map((p) => p.total);
@@ -134,4 +107,88 @@ export function periodTotals(groups: PeriodGroup[], periods: Period[]): { name: 
       group.points.filter((pt) => pt.day >= p.start && pt.day <= p.end).reduce((acc, pt) => acc + pt.total, 0),
     ),
   }));
+}
+
+/** One outing occurrence (a night) on the per-outing chart; `total` in cents. */
+export interface OutingNight {
+  outingId: number;
+  day: Day;
+  total: number;
+  /** `outingLabel`: the name, with its date when another night shown has the same name (like the pies). */
+  label: string;
+}
+
+/** A recurring name, or `OTHER_OUTINGS`, with its nights sorted by day. */
+export interface OutingNightSeries {
+  name: string;
+  nights: OutingNight[];
+}
+
+/**
+ * Every outing with its own total (cents) on its own day, for the last `max` termijnen ending at `current`
+ * (`chartPeriods`: never a future one, no leading empty ones). Day = the outing's date, an undated outing on the
+ * earliest `countingDate` of its spendings. One series per recurring name (dated outing, name in `names`), sorted by
+ * name, then every other outing together as `OTHER_OUTINGS`; empty series left out. Nights with a total of 0 or less
+ * (refunded) are left out: a log axis can't draw them. Pass `counted` spendings (euros) so excluded categories and
+ * pots stay out.
+ */
+export function outingNights(
+  spendings: { date: string; amount: number; outingId: number | null }[],
+  outings: { id: number; name: string; date: string | null }[],
+  names: Set<string>,
+  cycle: Cycle | undefined,
+  current: Period,
+  max = CHART_TERMS,
+): { periods: Period[]; series: OutingNightSeries[] } {
+  const byId = new Map(outings.map((outing) => [outing.id, outing]));
+  const dates = outingDates(outings);
+  const perOuting = new Map<number, { day: Day; total: number }>();
+  for (const s of spendings) {
+    if (s.outingId === null) continue;
+    // A dated outing's spendings all count on its date, so the earliest counting day is that date.
+    const day = parseDay(countingDate(s, dates));
+    const night = perOuting.get(s.outingId);
+    if (night) {
+      night.day = Math.min(night.day, day);
+      night.total += cents(s.amount);
+    } else {
+      perOuting.set(s.outingId, { day, total: cents(s.amount) });
+    }
+  }
+  const positive = [...perOuting]
+    .filter(([, night]) => night.total > 0)
+    .map(([outingId, night]) => ({ outingId, ...night }));
+  const periods = chartPeriods(cycle, [{ name: "", points: positive }], current, max);
+  if (periods.length === 0) return { periods, series: [] };
+  const from = periods[0].start;
+  const to = periods.at(-1)!.end;
+  const shown = positive.filter((night) => night.day >= from && night.day <= to);
+
+  const nameCount = new Map<string, number>();
+  for (const night of shown) {
+    const outing = byId.get(night.outingId);
+    if (outing) nameCount.set(outingKey(outing.name), (nameCount.get(outingKey(outing.name)) ?? 0) + 1);
+  }
+  const groups = new Map<string, OutingNight[]>([...names].sort((a, b) => a.localeCompare(b, "nl")).map((name) => [name, []]));
+  const rest: OutingNight[] = [];
+  for (const night of shown) {
+    const outing = byId.get(night.outingId);
+    const label = outingLabel({
+      id: night.outingId,
+      name: outing?.name ?? "",
+      date: outing?.date ?? null,
+      known: outing !== undefined,
+      sharedName: outing !== undefined && (nameCount.get(outingKey(outing.name)) ?? 0) > 1,
+    });
+    const key = outing?.date != null ? outingKey(outing.name) : null;
+    ((key === null ? undefined : groups.get(key)) ?? rest).push({ ...night, label });
+  }
+  const byDay = (a: OutingNight, b: OutingNight) => a.day - b.day || a.outingId - b.outingId;
+  return {
+    periods,
+    series: [
+      ...[...groups].filter(([, nights]) => nights.length > 0).map(([name, nights]) => ({ name, nights: nights.sort(byDay) })),
+      ...(rest.length > 0 ? [{ name: OTHER_OUTINGS, nights: rest.sort(byDay) }] : []),
+    ],
+  };
 }

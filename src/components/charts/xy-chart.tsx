@@ -11,6 +11,8 @@ export interface XYLine {
   dashed?: boolean;
   /** A dot on every point. */
   dots?: boolean;
+  /** No line between the points (with `dots`: loose events, `DotChart`). */
+  noLine?: boolean;
   /** Gradient fill under the line. */
   area?: boolean;
 }
@@ -49,7 +51,7 @@ export interface XYChartProps {
 const LABEL_GAP = 72;
 
 /**
- * The engine behind the line, multi-line and balance charts: money y axis, thinned x labels, lines, markers, a
+ * The engine behind the line, multi-line, dot and balance charts: money y axis, thinned x labels, lines, markers, a
  * hover tooltip and a legend. Drawn at the real width, so text stays readable on a phone. Props are plain data, so
  * server components can render it.
  */
@@ -144,14 +146,16 @@ export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, y
                   fill={`url(#${gradient}-${line.key})`}
                 />
               )}
-              <path
-                d={path(line.points)}
-                fill="none"
-                stroke={line.color}
-                strokeWidth={2}
-                strokeLinejoin="round"
-                strokeDasharray={line.dashed ? "6 4" : undefined}
-              />
+              {!line.noLine && (
+                <path
+                  d={path(line.points)}
+                  fill="none"
+                  stroke={line.color}
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                  strokeDasharray={line.dashed ? "6 4" : undefined}
+                />
+              )}
               {line.dots &&
                 line.points.map((p, i) => (
                   <circle key={i} cx={x(p.x)} cy={y(p.y)} r={3.5} fill={line.color} className="stroke-background" strokeWidth={1.5} />

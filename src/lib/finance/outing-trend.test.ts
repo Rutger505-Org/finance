@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   CHART_TERMS,
   chartPeriods,
-  outingSpendingGroups,
+  OTHER_OUTINGS,
+  outingNights,
   recurringNames,
   periodTotals,
   outingTotals,
@@ -126,7 +127,7 @@ describe("outings per termijn", () => {
   });
 });
 
-describe("outing spending groups", () => {
+describe("outing nights", () => {
   const outings = [
     { id: 1, name: "Quiz Night", date: "2026-03-10" },
     { id: 2, name: "Quiz Night", date: "2026-04-10" },
@@ -138,38 +139,72 @@ describe("outing spending groups", () => {
     expect([...recurringNames(outings)]).toEqual(["Quiz Night"]);
   });
 
-  test("each recurring name, the rest together, on the counting date in cents", () => {
-    const groups = outingSpendingGroups(
+  const monthly15: Cycle = { type: "monthly", day: 15 };
+  // Current termijn 15 Apr - 14 May; the last three start 15 Feb.
+  const current = { start: parseDay("2026-04-15"), end: parseDay("2026-05-14") };
+  const nights = (
+    spendings: { date: string; amount: number; outingId: number | null }[],
+    list: { id: number; name: string; date: string | null }[] = outings,
+  ) => outingNights(spendings, list, recurringNames(list), monthly15, current);
+
+  test("every outing on its own day with its own total, recurring names apart, the rest together", () => {
+    const list = [...outings, { id: 5, name: "Quiz Night", date: "2026-03-25" }, { id: 6, name: "Picnic", date: null }];
+    const { periods, series } = nights(
       [
         { date: "2026-01-02", amount: 25, outingId: 1 },
-        { date: "2026-04-12", amount: -2.5, outingId: 2 },
+        { date: "2026-03-10", amount: 5.5, outingId: 1 },
+        { date: "2026-04-10", amount: 12, outingId: 2 },
+        { date: "2026-03-26", amount: 8, outingId: 5 },
         { date: "2026-03-01", amount: 10, outingId: 3 },
+        { date: "2026-03-06", amount: 3, outingId: 4 },
         { date: "2026-03-05", amount: 4, outingId: 4 },
+        { date: "2026-04-20", amount: 7, outingId: 6 },
         { date: "2026-03-05", amount: 99, outingId: null },
       ],
-      outings,
-      recurringNames(outings),
-      "Overige uitjes",
+      list,
     );
-    expect(groups).toEqual([
+    expect(periods.map((p) => p.start)).toEqual(["2026-02-15", "2026-03-15", "2026-04-15"].map(parseDay));
+    expect(series).toEqual([
       {
         name: "Quiz Night",
-        points: [
-          { day: parseDay("2026-03-10"), total: 2500 },
-          { day: parseDay("2026-04-10"), total: -250 },
+        nights: [
+          // Two nights in one termijn stay two points; the label carries the date, as in the pie.
+          { outingId: 1, day: parseDay("2026-03-10"), total: 3050, label: "Quiz Night · 10 mrt 26" },
+          { outingId: 5, day: parseDay("2026-03-25"), total: 800, label: "Quiz Night · 25 mrt 26" },
+          { outingId: 2, day: parseDay("2026-04-10"), total: 1200, label: "Quiz Night · 10 apr 26" },
         ],
       },
       {
-        name: "Overige uitjes",
-        points: [
-          { day: parseDay("2026-03-20"), total: 1000 },
-          { day: parseDay("2026-03-05"), total: 400 },
+        name: OTHER_OUTINGS,
+        nights: [
+          // Undated: on the earliest payment date of its spendings, also with a recurring name.
+          { outingId: 4, day: parseDay("2026-03-05"), total: 700, label: "Quiz Night · zonder datum" },
+          { outingId: 3, day: parseDay("2026-03-20"), total: 1000, label: "Birthday" },
+          { outingId: 6, day: parseDay("2026-04-20"), total: 700, label: "Picnic" },
         ],
       },
     ]);
   });
 
-  test("no outing spendings, no groups", () => {
-    expect(outingSpendingGroups([], outings, recurringNames(outings), "Overige uitjes")).toEqual([]);
+  test("only the last termijnen up to the current one, no refunded nights, no leading empty termijnen", () => {
+    const { periods, series } = nights([
+      { date: "2026-02-01", amount: 30, outingId: 3 }, // counts on 20 Mar, in range
+      { date: "2026-01-20", amount: 15, outingId: 4 }, // undated, before the range
+      { date: "2026-04-10", amount: 20, outingId: 2 },
+      { date: "2026-04-12", amount: -20, outingId: 2 }, // fully refunded
+      { date: "2026-06-01", amount: 50, outingId: 7 }, // unknown outing, future
+    ]);
+    expect(periods.map((p) => p.start)).toEqual(["2026-03-15", "2026-04-15"].map(parseDay));
+    expect(series).toEqual([
+      { name: OTHER_OUTINGS, nights: [{ outingId: 3, day: parseDay("2026-03-20"), total: 3000, label: "Birthday" }] },
+    ]);
+  });
+
+  test("an unknown outing reads as such; nothing in range, no periods", () => {
+    expect(nights([{ date: "2026-05-01", amount: 5, outingId: 9 }]).series).toEqual([
+      { name: OTHER_OUTINGS, nights: [{ outingId: 9, day: parseDay("2026-05-01"), total: 500, label: "Onbekend uitje #9" }] },
+    ]);
+    expect(nights([])).toEqual({ periods: [], series: [] });
+    expect(nights([{ date: "2026-01-01", amount: 5, outingId: 9 }])).toEqual({ periods: [], series: [] });
   });
 });
