@@ -1,4 +1,5 @@
 import { EventLineChart } from "@/components/charts";
+import { CHART_HEIGHT } from "@/components/charts/parts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CHART_TERMS, type OutingNightSeries } from "@/lib/finance/outing-trend";
 import type { Period } from "@/lib/finance/period";
@@ -26,14 +27,14 @@ export function OutingNightsCard({
         <CardDescription>
           {periods.length === 0
             ? `Geen uitgaven aan uitjes in ${lastTerms(CHART_TERMS)}.`
-            : "Een lijn per terugkerend uitje plus de overige, elk uitje een punt op zijn datum; logaritmische schaal."}
+            : "Een lijn per terugkerend uitje plus de overige, elk uitje een punt op zijn datum."}
         </CardDescription>
       </CardHeader>
       {periods.length > 0 && (
         <CardContent>
           <EventLineChart
             title={TITLE}
-            logScale
+            height={CHART_HEIGHT * 2}
             xDomain={[periods[0].start, periods.at(-1)!.end]}
             xTicks={periods.map((p) => ({
               x: p.start,

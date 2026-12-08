@@ -44,6 +44,8 @@ export interface XYChartProps {
   /** Logarithmic y axis: ticks, line points, markers and hover dots must then all be positive. */
   yLog?: boolean;
   legend?: LegendItem[];
+  /** Svg height in px; default `CHART_HEIGHT`. */
+  height?: number;
 }
 
 const LABEL_GAP = 72;
@@ -53,7 +55,7 @@ const LABEL_GAP = 72;
  * hover tooltip and a legend. Drawn at the real width, so text stays readable on a phone. Props are plain data, so
  * server components can render it.
  */
-export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, yTicks, yLog, legend }: XYChartProps) {
+export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, yTicks, yLog, legend, height = CHART_HEIGHT }: XYChartProps) {
   const gradient = useId();
   const wrapper = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
@@ -70,7 +72,7 @@ export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, y
 
   const pad = CHART_PAD;
   const innerW = width - pad.left - pad.right;
-  const bottom = CHART_HEIGHT - pad.bottom;
+  const bottom = height - pad.bottom;
   const x = scaleLinear(xDomain, [pad.left, width - pad.right]);
   const y = (yLog ? scaleLog : scaleLinear)([yTicks[0], yTicks.at(-1)!], [bottom, pad.top]);
   const tickLabels = moneyTicks(yTicks);
@@ -94,9 +96,9 @@ export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, y
   return (
     <figure ref={wrapper} className="relative space-y-2">
       <svg
-        viewBox={`0 0 ${width} ${CHART_HEIGHT}`}
+        viewBox={`0 0 ${width} ${height}`}
         width={width}
-        height={CHART_HEIGHT}
+        height={height}
         className="block w-full max-w-full touch-pan-y select-none"
         role="img"
         aria-label={title}
@@ -130,7 +132,7 @@ export function XYChart({ title, lines, markers = [], hovers, xTicks, xDomain, y
           // Labels near the right edge end at their x, so they aren't cut off.
           const end = x(tick.x) > width - pad.right - LABEL_GAP / 2;
           return (
-            <text key={tick.x} x={x(tick.x)} y={CHART_HEIGHT - 8} textAnchor={end ? "end" : "middle"} className={AXIS_TEXT}>
+            <text key={tick.x} x={x(tick.x)} y={height - 8} textAnchor={end ? "end" : "middle"} className={AXIS_TEXT}>
               {tick.label}
             </text>
           );
