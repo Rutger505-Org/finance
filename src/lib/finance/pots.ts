@@ -110,6 +110,17 @@ export function potsPerTerm(pots: PotInput[], cycle: Cycle | undefined, day: Day
 export const termsPerYear = (cycle: Cycle | undefined): number => (cycle ? cyclesPerYear(cycle) : 12);
 
 /**
+ * Average contribution per month of the pots, counted like expenses in monthly averages: a pot whose `until` is
+ * before `today` counts 0, a future `from` already counts. In the unit of `amountPerTerm` (cents or euros).
+ */
+export function potsPerMonth(pots: PotInput[], cycle: Cycle | undefined, today: Day): number {
+  const perTerm = pots
+    .filter((pot) => pot.until == null || pot.until >= today)
+    .reduce((total, pot) => total + pot.amountPerTerm, 0);
+  return (perTerm * termsPerYear(cycle)) / 12;
+}
+
+/**
  * Pot purchases not yet moved back from the buffer to the current account: Σ pot spendings − Σ buffer withdrawals.
  * Negative when more was withdrawn than spent.
  */

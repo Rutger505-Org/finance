@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isoDay, parseDay } from "./dates";
-import { potBalance, potContributions, potsPerTerm, potSummary, termsBetween, termsPerYear, toWithdraw } from "./pots";
+import { potBalance, potContributions, potsPerMonth, potsPerTerm, potSummary, termsBetween, termsPerYear, toWithdraw } from "./pots";
 import type { Cycle } from "./schemas";
 
 const d = parseDay;
@@ -120,5 +120,29 @@ describe("toWithdraw", () => {
     expect(toWithdraw(spendings, [])).toBe(4500);
     expect(toWithdraw(spendings, [{ amount: 3500 }])).toBe(1000);
     expect(toWithdraw(spendings, [{ amount: 5000 }])).toBe(-500);
+  });
+});
+
+describe("potsPerMonth", () => {
+  const today = d("2026-10-30");
+  test("empty: 0", () => {
+    expect(potsPerMonth([], salary, today)).toBe(0);
+  });
+  test("sums running pots; a future from already counts", () => {
+    const pots = [kleding, { id: 2, amountPerTerm: 1500, from: d("2027-01-01") }];
+    expect(potsPerMonth(pots, salary, today)).toBe(3500);
+  });
+  test("until before today counts 0; until today or later counts", () => {
+    const pots = [
+      { ...kleding, until: d("2026-10-29") },
+      { id: 2, amountPerTerm: 1500, from: d("2026-01-01"), until: today },
+      { id: 3, amountPerTerm: 500, from: d("2026-01-01"), until: d("2027-06-30") },
+    ];
+    expect(potsPerMonth(pots, salary, today)).toBe(2000);
+  });
+  test("termijn to month via the cycle; calendar months without one", () => {
+    const fourWeekly: Cycle = { type: "interval", days: 28, anchor: "2026-10-23" };
+    expect(potsPerMonth([kleding], fourWeekly, today)).toBeCloseTo((2000 * 365.2425) / 28 / 12, 6);
+    expect(potsPerMonth([kleding], undefined, today)).toBe(2000);
   });
 });

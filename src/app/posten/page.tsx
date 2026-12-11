@@ -15,11 +15,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { isValidIsoDate, isoDay, parseDay, type Day } from "@/lib/finance/dates";
+import { mainIncome } from "@/lib/finance/period";
+import { potsPerMonth } from "@/lib/finance/pots";
 import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
 import type { ScenarioDto } from "@/lib/finance/schemas";
 import { moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
+import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
 import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, searchString } from "@/lib/url";
@@ -29,6 +32,8 @@ import Link from "next/link";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Posten" };
+
+const log = logger("posten");
 
 /** Incomes and fixed costs of the selected scenario on one page, with what's left per month, the transfers and the fixed-costs account (`?datum=`). */
 export default async function PostenPage({
@@ -119,7 +124,7 @@ export default async function PostenPage({
   );
 }
 
-/** Average incomes minus fixed costs per month, plus what the savings of this scenario add; compared with the real one. */
+/** Average incomes minus fixed costs and pots per month, plus what the savings of this scenario add; compared with the real one. */
 function MonthlyCard({
   scenario,
   real,
@@ -132,9 +137,36 @@ function MonthlyCard({
   const incomes = repository.listIncomes();
   const expenses = repository.listExpenses();
   const accounts = repository.listSavingsAccounts();
+  const pots = repository.listPots().filter((pot) => pot.active);
   const scenarioId = scenario.id;
+  /** The scenario's active pots as average monthly euros; termijnen of its main income, else calendar months. */
+  const potsCache = new Map<number, { count: number; perMonth: number }>();
+  const potsOf = (id: number) => {
+    const cached = potsCache.get(id);
+    if (cached) return cached;
+    const own = inScenario(pots, id);
+    const cycle = mainIncome(inScenario(incomes, id).filter((income) => income.active))?.cycle;
+    log.debug("pots per month", { scenarioId: id, potIds: own.map((pot) => pot.id), cycle: cycle?.type ?? "calendar" });
+    const result = {
+      count: own.length,
+      perMonth: potsPerMonth(
+        own.map((pot) => ({
+          amountPerTerm: pot.amountPerTerm,
+          from: parseDay(pot.from),
+          until: pot.until === null ? null : parseDay(pot.until),
+        })),
+        cycle,
+        today,
+      ),
+    };
+    potsCache.set(id, result);
+    return result;
+  };
   const left = (id: number) =>
-    perMonth(inScenario(incomes, id), today) - perMonth(inScenario(expenses, id), today);
+    perMonth(inScenario(incomes, id), today) -
+    perMonth(inScenario(expenses, id), today) -
+    potsOf(id).perMonth;
+  const ownPots = potsOf(scenarioId);
   const spendable = (s: ScenarioDto) =>
     left(s.id) + (savingsPerMonth(accounts, s, today) ?? 0);
   const own = left(scenarioId);
@@ -149,8 +181,9 @@ function MonthlyCard({
       label: "Vaste lasten",
       value: -perMonth(inScenario(expenses, scenarioId), today),
     },
-    { label: "Over", value: own, strong: savings === null },
   ];
+  if (ownPots.count > 0) lines.push({ label: "Potjes", value: -ownPots.perMonth });
+  lines.push({ label: "Over", value: own, strong: savings === null });
   if (savings !== null) {
     lines.push({ label: "Uit spaargeld", value: savings });
     lines.push({ label: "Te besteden", value: own + savings, strong: true });
@@ -160,7 +193,7 @@ function MonthlyCard({
       <CardHeader>
         <CardTitle>Per maand</CardTitle>
         <CardDescription>
-          Gemiddeld, actieve posten en spaarrekeningen in deze situatie
+          Gemiddeld, actieve posten, potjes en spaarrekeningen in deze situatie
           {savings !== null && scenario.startDate ? " (spaargeld vanaf de startdatum)" : ""}.{" "}
           <Link href={`/spaargeld?${SCENARIO_PARAM}=${scenario.id}`} className="underline">
             Spaargeld
