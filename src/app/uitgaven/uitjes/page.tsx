@@ -5,7 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings, outingsInPeriod } from "@/lib/finance/outing-calendar";
-import { outingNights, recurringNames } from "@/lib/finance/outing-trend";
+import { looseOutings, outingTermijnen, recurringRows } from "@/lib/finance/outing-overview";
+import { CHART_TERMS, outingNights, recurringNames } from "@/lib/finance/outing-trend";
 import { outingTrips } from "@/lib/finance/outing-trips";
 import { periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted } from "@/lib/finance/spending";
@@ -16,10 +17,11 @@ import { today as getToday, repository } from "@/server/finance";
 import { logger } from "@/server/log";
 import type { Metadata } from "next";
 import { OutingNightsCard } from "../_components/outing-nights-card";
-import { TripsCard } from "../_components/trips-card";
 import { OutingCalendar } from "./_components/outing-calendar";
 import { OutingForm } from "./_components/outing-form";
+import { LooseOutingsCard } from "./_components/loose-outings-card";
 import { OutingList } from "./_components/outing-list";
+import { RecurringTable } from "./_components/recurring-table";
 import { OutingViewNav, VIEW_PARAM } from "./_components/segment-nav";
 
 export const dynamic = "force-dynamic";
@@ -29,8 +31,8 @@ export const metadata: Metadata = { title: "Uitjes" };
 const log = logger("uitjes");
 
 /**
- * Termijn picker, outing spending of the termijn (pie), each single-day outing of the last termijnen (one line chart) and
- * every trip (chart + list), then the agenda or list.
+ * Termijn picker, outing spending of the termijn (pie), the recurring nights of the last termijnen (line chart and
+ * table), the termijn's one-off outings and trips, then the agenda or list.
  */
 export default async function OutingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -53,13 +55,26 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
   const { overview } = termijnSpendings(linked, lookups, periodRange(period));
   const slices = overview.outings;
   const { outingTotal } = overview;
-  // Trips stay out of the lines (their totals flatten them) and get their own card.
+  // Recurring nights of the selected termijn and the ones before it (chart + table); one-offs and trips in a list.
   const countedLinked = counted(linked, lookups.categories);
-  const nights = outingNights(countedLinked, lookups.outings, cycle, current);
-  const trips = outingTrips(countedLinked, lookups.outings);
-  log.debug("outing charts", { lineSeries: nights.series.length, trips: trips.length });
-  // One palette for both charts: the pie's buckets first, then names only in the line chart.
-  const colors = assignColors([...slices.map(outingSliceColorKey), ...nights.series.map((s) => outingLineColorKey(s.name))]);
+  const nights = outingNights(countedLinked, lookups.outings, cycle, period);
+  const termijnen = outingTermijnen(linked, lookups, cycle, period, CHART_TERMS);
+  const recurring = recurringRows(termijnen);
+  const loose = looseOutings(termijnen[0]);
+  const looseTrips = new Set(loose.filter((o) => o.kind === "trip").map((o) => o.id));
+  const trips = outingTrips(countedLinked, lookups.outings).filter((trip) => looseTrips.has(trip.outingId));
+  log.debug("outing charts", {
+    lineSeries: nights.series.length,
+    recurringRows: recurring.length,
+    loose: loose.length,
+    trips: trips.length,
+  });
+  // One palette for the pie, line chart and table: the pie's buckets first, then names only in the chart or table.
+  const colors = assignColors([
+    ...slices.map(outingSliceColorKey),
+    ...nights.series.map((s) => outingLineColorKey(s.name)),
+    ...recurring.map((row) => outingLineColorKey(row.name)),
+  ]);
   const colorOf = (key: string) => colors.get(key)!;
 
   return (
@@ -92,21 +107,16 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
           </CardContent>
         </Card>
         <OutingNightsCard
-          kind="recurring"
           periods={nights.periods}
           series={nights.series}
           color={(name) => colorOf(outingLineColorKey(name))}
         />
       </div>
 
-      <OutingNightsCard
-        kind="other"
-        periods={nights.periods}
-        series={nights.series}
-        color={(name) => colorOf(outingLineColorKey(name))}
-      />
-
-      <TripsCard trips={trips} categories={lookups.categories} today={todayDay} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <RecurringTable rows={recurring} color={(name) => colorOf(outingLineColorKey(name))} />
+        <LooseOutingsCard outings={loose} trips={trips} categories={lookups.categories} today={todayDay} />
+      </div>
 
       <AddToggle
         title="Nieuw uitje"

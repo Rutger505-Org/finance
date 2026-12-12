@@ -1,5 +1,3 @@
-import { OTHER_OUTINGS } from "./finance/outing-trend";
-
 /** The one categorical palette for every chart series, slice and legend swatch: distinct hues, in order. */
 export const PALETTE = [
   "#2563eb",
@@ -57,8 +55,8 @@ export function assignColors(keys: string[], fixed: ReadonlyMap<string, string> 
   return result;
 }
 
-/** Color key of an outing-trend line (`outingSpendingGroups` name), shared by Uitgaven and Uitjes. */
-export const outingLineColorKey = (name: string): string => (name === OTHER_OUTINGS ? "overige-uitjes" : `uitje-${name}`);
+/** Color key of a recurring outing name (`outingNights` series, its table row), shared by Uitgaven and Uitjes. */
+export const outingLineColorKey = (name: string): string => `uitje-${name}`;
 
 /**
  * Color key of an outing pie slice (`OutingBucket`): its line's key when it's the only one of its name in the pie, so
