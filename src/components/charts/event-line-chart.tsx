@@ -34,7 +34,6 @@ export function EventLineChart({
   pointLabel,
   logScale = false,
   height,
-  legend = true,
 }: {
   title: string;
   series: EventSeries[];
@@ -46,8 +45,6 @@ export function EventLineChart({
   logScale?: boolean;
   /** Svg height in px; default `CHART_HEIGHT`. */
   height?: number;
-  /** Off when the series is named elsewhere, e.g. one series per small chart under its own title. */
-  legend?: boolean;
 }) {
   const all = series.flatMap((s) => s.points);
   if (all.length === 0) return <ChartEmpty />;
@@ -92,16 +89,12 @@ export function EventLineChart({
       yTicks={log ? logTicks(all.map((p) => p.value)) : niceTicks(all.map((p) => p.value))}
       yLog={log}
       height={height}
-      legend={
-        legend
-          ? series.map((s) => ({
-              key: s.key,
-              label: s.label,
-              color: s.color,
-              shape: "line" as const,
-            }))
-          : undefined
-      }
+      legend={series.map((s) => ({
+        key: s.key,
+        label: s.label,
+        color: s.color,
+        shape: "line",
+      }))}
     />
   );
 }
