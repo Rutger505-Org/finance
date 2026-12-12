@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CHART_TERMS,
   chartPeriods,
-  OTHER_OUTINGS,
+  outingKinds,
   outingNights,
   recurringNames,
   periodTotals,
@@ -147,7 +147,7 @@ describe("outing nights", () => {
     list: { id: number; name: string; date: string | null; endDate?: string | null }[] = outings,
   ) => outingNights(spendings, list, monthly15, current);
 
-  test("every outing on its own day with its own total, recurring names apart, the rest together", () => {
+  test("every recurring night on its own day with its own total, one series per name; one-offs left out", () => {
     const list = [...outings, { id: 5, name: "Quiz Night", date: "2026-03-25" }, { id: 6, name: "Picnic", date: null }];
     const { periods, series } = nights(
       [
@@ -174,31 +174,20 @@ describe("outing nights", () => {
           { outingId: 2, day: parseDay("2026-04-10"), total: 1200, label: "Quiz Night · 10 apr 26" },
         ],
       },
-      {
-        name: OTHER_OUTINGS,
-        nights: [
-          // Undated: on the earliest payment date of its spendings, also with a recurring name.
-          { outingId: 4, day: parseDay("2026-03-05"), total: 700, label: "Quiz Night · zonder datum" },
-          { outingId: 3, day: parseDay("2026-03-20"), total: 1000, label: "Birthday" },
-          { outingId: 6, day: parseDay("2026-04-20"), total: 700, label: "Picnic" },
-        ],
-      },
     ]);
   });
 
   test("only the last termijnen up to the current one, refunded nights too, no leading empty termijnen", () => {
     const { periods, series } = nights([
-      { date: "2026-02-01", amount: 30, outingId: 3 }, // counts on 20 Mar, in range
-      { date: "2026-01-20", amount: 15, outingId: 4 }, // undated, before the range
       { date: "2026-04-10", amount: 20, outingId: 2 },
       { date: "2026-04-12", amount: -20, outingId: 2 }, // fully refunded
+      { date: "2026-02-20", amount: 15, outingId: 3 }, // one-off: doesn't add a leading termijn
       { date: "2026-06-01", amount: 50, outingId: 7 }, // unknown outing, future
     ]);
     expect(periods.map((p) => p.start)).toEqual(["2026-03-15", "2026-04-15"].map(parseDay));
     expect(series).toEqual([
       // Linear axis: a fully refunded night still shows, at 0.
       { name: "Quiz Night", nights: [{ outingId: 2, day: parseDay("2026-04-10"), total: 0, label: "Quiz Night" }] },
-      { name: OTHER_OUTINGS, nights: [{ outingId: 3, day: parseDay("2026-03-20"), total: 3000, label: "Birthday" }] },
     ]);
   });
 
@@ -216,18 +205,35 @@ describe("outing nights", () => {
       ],
       list,
     );
-    // One single-day Quiz Night left: not recurring, so in the rest.
-    expect(series).toEqual([
-      { name: OTHER_OUTINGS, nights: [{ outingId: 1, day: parseDay("2026-03-10"), total: 1000, label: "Quiz Night" }] },
-    ]);
+    // One single-day Quiz Night left: not recurring, so no series at all.
+    expect(series).toEqual([]);
     expect(nights([{ date: "2026-03-21", amount: 400, outingId: 3 }], list)).toEqual({ periods: [], series: [] });
   });
 
-  test("an unknown outing reads as such; nothing in range, no periods", () => {
-    expect(nights([{ date: "2026-05-01", amount: 5, outingId: 9 }]).series).toEqual([
-      { name: OTHER_OUTINGS, nights: [{ outingId: 9, day: parseDay("2026-05-01"), total: 500, label: "Onbekend uitje #9" }] },
-    ]);
+  test("unknown outings and nothing in range: no periods", () => {
+    expect(nights([{ date: "2026-05-01", amount: 5, outingId: 9 }])).toEqual({ periods: [], series: [] });
     expect(nights([])).toEqual({ periods: [], series: [] });
-    expect(nights([{ date: "2026-01-01", amount: 5, outingId: 9 }])).toEqual({ periods: [], series: [] });
+    const old = [
+      { id: 1, name: "Quiz Night", date: "2025-03-10" },
+      { id: 2, name: "Quiz Night", date: "2025-04-10" },
+    ];
+    expect(nights([{ date: "2025-03-10", amount: 5, outingId: 1 }], old)).toEqual({ periods: [], series: [] });
+  });
+
+  test("outing kinds: trips, dated single-day nights with a recurring name, the rest one-off", () => {
+    const kindOf = outingKinds([
+      ...outings,
+      { id: 5, name: "Road Trip", date: "2026-03-20", endDate: "2026-03-23" },
+      { id: 6, name: "Road Trip", date: "2026-04-01", endDate: null },
+    ]);
+    expect([1, 2, 3, 4, 5, 6, 99].map(kindOf)).toEqual([
+      "recurring",
+      "recurring",
+      "oneOff",
+      "oneOff", // undated, even with a recurring name
+      "trip",
+      "oneOff", // a trip doesn't make its name recur
+      "oneOff", // unknown
+    ]);
   });
 });
