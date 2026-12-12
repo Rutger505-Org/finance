@@ -92,11 +92,19 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
           </CardContent>
         </Card>
         <OutingNightsCard
+          kind="recurring"
           periods={nights.periods}
           series={nights.series}
           color={(name) => colorOf(outingLineColorKey(name))}
         />
       </div>
+
+      <OutingNightsCard
+        kind="other"
+        periods={nights.periods}
+        series={nights.series}
+        color={(name) => colorOf(outingLineColorKey(name))}
+      />
 
       <TripsCard trips={trips} categories={lookups.categories} today={todayDay} />
 

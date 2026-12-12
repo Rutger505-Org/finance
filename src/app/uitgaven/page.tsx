@@ -135,6 +135,13 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
       </Card>
 
       <OutingNightsCard
+        kind="recurring"
+        periods={nights.periods}
+        series={nights.series}
+        color={(name) => colorOf(outingLineColorKey(name))}
+      />
+      <OutingNightsCard
+        kind="other"
         periods={nights.periods}
         series={nights.series}
         color={(name) => colorOf(outingLineColorKey(name))}
