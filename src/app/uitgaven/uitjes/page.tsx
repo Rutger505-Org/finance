@@ -6,14 +6,17 @@ import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/col
 import { isoDay } from "@/lib/finance/dates";
 import { outingSpendings, outingsInPeriod } from "@/lib/finance/outing-calendar";
 import { outingNights, recurringNames } from "@/lib/finance/outing-trend";
+import { outingTrips } from "@/lib/finance/outing-trips";
 import { periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
 import { money, outingLabel } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
+import { logger } from "@/server/log";
 import type { Metadata } from "next";
 import { OutingNightsCard } from "../_components/outing-nights-card";
+import { TripsCard } from "../_components/trips-card";
 import { OutingCalendar } from "./_components/outing-calendar";
 import { OutingForm } from "./_components/outing-form";
 import { OutingList } from "./_components/outing-list";
@@ -23,7 +26,12 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Uitjes" };
 
-/** Termijn picker, outing spending of the termijn (pie) and each outing of the last termijnen (dots), then the agenda or list. */
+const log = logger("uitjes");
+
+/**
+ * Termijn picker, outing spending of the termijn (pie), each single-day outing of the last termijnen (small charts) and
+ * every trip, then the agenda or list.
+ */
 export default async function OutingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const list = param(params, VIEW_PARAM) === "lijst";
@@ -45,7 +53,11 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
   const { overview } = termijnSpendings(linked, lookups, periodRange(period));
   const slices = overview.outings;
   const { outingTotal } = overview;
-  const nights = outingNights(counted(linked, lookups.categories), lookups.outings, names, cycle, current);
+  // Trips stay out of the lines (their totals flatten them) and get their own card.
+  const countedLinked = counted(linked, lookups.categories);
+  const nights = outingNights(countedLinked, lookups.outings, cycle, current);
+  const trips = outingTrips(countedLinked, lookups.outings);
+  log.debug("outing charts", { lineSeries: nights.series.length, trips: trips.length });
   // One palette for both charts: the pie's buckets first, then names only in the line chart.
   const colors = assignColors([...slices.map(outingSliceColorKey), ...nights.series.map((s) => outingLineColorKey(s.name))]);
   const colorOf = (key: string) => colors.get(key)!;
@@ -85,6 +97,8 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
           color={(name) => colorOf(outingLineColorKey(name))}
         />
       </div>
+
+      <TripsCard trips={trips} categories={lookups.categories} today={todayDay} />
 
       <AddToggle
         title="Nieuw uitje"

@@ -61,6 +61,13 @@ export const dateRange = (start: Day, end: Day): string => rangeShort.formatRang
 export const dateRangeLong = (start: Day, end: Day): string => rangeLong.formatRange(toDate(start), toDate(end));
 
 const rangeYear = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** Days from start to end: "14–17 nov", "31 okt – 3 nov"; with the year when a day isn't in `today`'s year. */
+export function dayRangeLabel(start: Day, end: Day, today: Day): string {
+  const year = toYMD(today).year;
+  const format = toYMD(start).year === year && toYMD(end).year === year ? rangeShort : rangeYear;
+  return format.formatRange(toDate(start), toDate(end));
+}
+
 /**
  * A termijn: "15 nov – 14 dec", with the year when it isn't `today`'s ("15 dec 2026 – 14 jan 2027"); a whole calendar
  * month (no income) as "november 2026".
@@ -71,9 +78,7 @@ export function periodLabel({ start, end }: Period, today: Day): string {
   if (first.day === 1 && last.day === 1 && (last.month - first.month + 12) % 12 === 1) {
     return `${monthNames[first.month - 1]} ${first.year}`;
   }
-  const year = toYMD(today).year;
-  const format = toYMD(start).year === year && toYMD(end).year === year ? rangeShort : rangeYear;
-  return format.formatRange(toDate(start), toDate(end));
+  return dayRangeLabel(start, end, today);
 }
 
 /** For a per-termijn chart's description: "de laatste termijn", "de laatste 3 termijnen". */

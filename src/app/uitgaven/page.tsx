@@ -4,23 +4,28 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { assignColors, outingLineColorKey, outingSliceColorKey } from "@/lib/colors";
 import { isoDay } from "@/lib/finance/dates";
 import { outingHref } from "@/lib/finance/outing-calendar";
-import { outingNights, recurringNames } from "@/lib/finance/outing-trend";
+import { outingNights } from "@/lib/finance/outing-trend";
+import { outingTrips } from "@/lib/finance/outing-trips";
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { counted, sum } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
 import { money, outingLabel } from "@/lib/format";
 import { param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
+import { logger } from "@/server/log";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { OutingNightsCard } from "./_components/outing-nights-card";
+import { TripsCard } from "./_components/trips-card";
 import { SpendingList } from "./_components/spending-list";
 import { OneOffIncomeList } from "./losse-inkomsten/_components/one-off-income-list";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Uitgaven" };
+
+const log = logger("uitgaven");
 
 const cents = (euros: number) => Math.round(euros * 100);
 
@@ -60,10 +65,12 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
 
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
-  // Recurring = a name shared by two or more dated outings over all time, like on Uitjes.
-  const names = recurringNames(lookups.outings);
-  // One palette for everything: the pies' slices in order, then the chart's lines not in a pie.
-  const nights = outingNights(counted(allSpendings, lookups.categories), lookups.outings, names, cycle, current);
+  // One palette for everything: the pies' slices in order, then the chart's lines not in a pie. Trips stay out of the
+  // lines (their totals flatten them) and get their own card.
+  const countedSpendings = counted(allSpendings, lookups.categories);
+  const nights = outingNights(countedSpendings, lookups.outings, cycle, current);
+  const trips = outingTrips(countedSpendings, lookups.outings);
+  log.debug("outing charts", { lineSeries: nights.series.length, trips: trips.length });
   const bucketKeys = [
     ...overview.categories.map((t) => `categorie-${t.id}`),
     ...overview.outings.map(outingSliceColorKey),
@@ -132,6 +139,8 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         series={nights.series}
         color={(name) => colorOf(outingLineColorKey(name))}
       />
+
+      <TripsCard trips={trips} categories={lookups.categories} today={todayDay} />
 
       <Card>
         <CardHeader>
