@@ -144,8 +144,8 @@ describe("outing nights", () => {
   const current = { start: parseDay("2026-04-15"), end: parseDay("2026-05-14") };
   const nights = (
     spendings: { date: string; amount: number; outingId: number | null }[],
-    list: { id: number; name: string; date: string | null }[] = outings,
-  ) => outingNights(spendings, list, recurringNames(list), monthly15, current);
+    list: { id: number; name: string; date: string | null; endDate?: string | null }[] = outings,
+  ) => outingNights(spendings, list, monthly15, current);
 
   test("every outing on its own day with its own total, recurring names apart, the rest together", () => {
     const list = [...outings, { id: 5, name: "Quiz Night", date: "2026-03-25" }, { id: 6, name: "Picnic", date: null }];
@@ -186,7 +186,7 @@ describe("outing nights", () => {
     ]);
   });
 
-  test("only the last termijnen up to the current one, no refunded nights, no leading empty termijnen", () => {
+  test("only the last termijnen up to the current one, refunded nights too, no leading empty termijnen", () => {
     const { periods, series } = nights([
       { date: "2026-02-01", amount: 30, outingId: 3 }, // counts on 20 Mar, in range
       { date: "2026-01-20", amount: 15, outingId: 4 }, // undated, before the range
@@ -196,8 +196,31 @@ describe("outing nights", () => {
     ]);
     expect(periods.map((p) => p.start)).toEqual(["2026-03-15", "2026-04-15"].map(parseDay));
     expect(series).toEqual([
+      // Linear axis: a fully refunded night still shows, at 0.
+      { name: "Quiz Night", nights: [{ outingId: 2, day: parseDay("2026-04-10"), total: 0, label: "Quiz Night" }] },
       { name: OTHER_OUTINGS, nights: [{ outingId: 3, day: parseDay("2026-03-20"), total: 3000, label: "Birthday" }] },
     ]);
+  });
+
+  test("trips stay out, also when deciding which names recur", () => {
+    const list = [
+      { id: 1, name: "Quiz Night", date: "2026-03-10", endDate: null },
+      { id: 2, name: "Quiz Night", date: "2026-04-10", endDate: "2026-04-12" },
+      { id: 3, name: "Road Trip", date: "2026-03-20", endDate: "2026-03-23" },
+    ];
+    const { series } = nights(
+      [
+        { date: "2026-03-10", amount: 10, outingId: 1 },
+        { date: "2026-04-10", amount: 300, outingId: 2 },
+        { date: "2026-03-21", amount: 400, outingId: 3 },
+      ],
+      list,
+    );
+    // One single-day Quiz Night left: not recurring, so in the rest.
+    expect(series).toEqual([
+      { name: OTHER_OUTINGS, nights: [{ outingId: 1, day: parseDay("2026-03-10"), total: 1000, label: "Quiz Night" }] },
+    ]);
+    expect(nights([{ date: "2026-03-21", amount: 400, outingId: 3 }], list)).toEqual({ periods: [], series: [] });
   });
 
   test("an unknown outing reads as such; nothing in range, no periods", () => {
