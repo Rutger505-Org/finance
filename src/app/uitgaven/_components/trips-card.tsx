@@ -1,13 +1,18 @@
+import { EventLineChart } from "@/components/charts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Day } from "@/lib/finance/dates";
 import { outingHref } from "@/lib/finance/outing-calendar";
 import type { Trip } from "@/lib/finance/outing-trips";
-import { dayRangeLabel, money } from "@/lib/format";
+import { paletteColor } from "@/lib/colors";
+import { dateCompact, dateLong, dayRangeLabel, money } from "@/lib/format";
 import Link from "next/link";
 
+const TITLE = "Trips";
+
 /**
- * Every multi-day outing (`outingTrips`), newest first: dates, net total and cost per day; a row opens its total per
- * category. Shared by Uitgaven and Uitjes, under the outing charts.
+ * Every multi-day outing (`outingTrips`, not limited to termijnen): a linear chart with a point per trip on its start
+ * day (net total; tooltip with name, dates and cost per day), then the list, newest first, where a row opens its total
+ * per category. Shared by Uitgaven and Uitjes, under the outing chart.
  */
 export function TripsCard({
   trips,
@@ -23,15 +28,34 @@ export function TripsCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Trips</CardTitle>
+        <CardTitle>{TITLE}</CardTitle>
         <CardDescription>
           {trips.length === 0
             ? "Nog geen meerdaagse uitjes."
-            : "Alle meerdaagse uitjes, nieuwste eerst: netto kosten en per dag (dagen inclusief); zonder uitgesloten categorieën. Klik voor de categorieën."}
+            : "Alle meerdaagse uitjes, elke trip een punt op zijn begindag met de netto kosten; daaronder de lijst, nieuwste eerst, met kosten per dag (dagen inclusief). Zonder uitgesloten categorieën. Klik voor de categorieën."}
         </CardDescription>
       </CardHeader>
       {trips.length > 0 && (
-        <CardContent>
+        <CardContent className="space-y-4">
+          <EventLineChart
+            title={TITLE}
+            xDomain={[trips.at(-1)!.start, trips[0].start]}
+            xTicks={trips.map((trip) => ({ x: trip.start, label: dateCompact(trip.start) }))}
+            pointLabel={dateLong}
+            series={[
+              {
+                key: "trips",
+                label: "Trips",
+                color: paletteColor(0),
+                points: trips.map((trip) => ({
+                  key: String(trip.outingId),
+                  x: trip.start,
+                  value: trip.total,
+                  label: `${trip.name} · ${dayRangeLabel(trip.start, trip.end, today)} (${trip.days} dagen) · ${money(trip.perDay)} per dag`,
+                })),
+              },
+            ]}
+          />
           <ul className="divide-y text-sm tabular-nums">
             {trips.map((trip) => (
               <li key={trip.outingId}>

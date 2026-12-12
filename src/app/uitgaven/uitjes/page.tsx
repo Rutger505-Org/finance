@@ -29,8 +29,8 @@ export const metadata: Metadata = { title: "Uitjes" };
 const log = logger("uitjes");
 
 /**
- * Termijn picker, outing spending of the termijn (pie), each single-day outing of the last termijnen (small charts) and
- * every trip, then the agenda or list.
+ * Termijn picker, outing spending of the termijn (pie), each single-day outing of the last termijnen (one line chart) and
+ * every trip (chart + list), then the agenda or list.
  */
 export default async function OutingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
