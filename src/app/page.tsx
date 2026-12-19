@@ -7,7 +7,7 @@ import { PeriodCard } from "@/app/_components/overview/period-card";
 import { WeeklyCard } from "@/app/_components/overview/weekly-card";
 import { WhereCard } from "@/app/_components/overview/where-card";
 import { accountLabel } from "@/lib/finance/balances";
-import { dayFromYMD, parseDay, toYMD, type Day } from "@/lib/finance/dates";
+import { dayFromYMD, isoDay, parseDay, toYMD, type Day } from "@/lib/finance/dates";
 import {
   busiestWeekday,
   categoryComparisons,
@@ -106,7 +106,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         />
         <WeeklyCard weeks={weeklyTotals(spendings, asOf)} isCurrent={isCurrent} />
         <OutingsCard {...outingsSummary(outings, raw, asOf)} />
-        <BalancesCard accounts={balances()} />
+        <BalancesCard accounts={balances(today)} />
         <FactsCard facts={facts(spendings, today, counterpartyName)} />
       </div>
     </>
@@ -130,7 +130,15 @@ function outingsSummary(
   };
 }
 
-function balances(): AccountBalance[] {
+/** Cash, only once there is a cash movement or cash spending; dated by the latest of them through `today`. */
+function cashBalance(today: Day): AccountBalance[] {
+  const cash = repository.cashSummary(today);
+  if (!cash.any) return [];
+  const last = cash.entries.filter((entry) => entry.date <= isoDay(today)).at(-1);
+  return [{ key: "cash", label: "Contant", amount: cents(cash.balance), day: last ? parseDay(last.date) : null }];
+}
+
+function balances(today: Day): AccountBalance[] {
   const latest = (account: "current" | "fixed" | "buffer"): AccountBalance => {
     const row = repository.listBalances({ account, limit: 1 })[0];
     return {
@@ -156,6 +164,7 @@ function balances(): AccountBalance[] {
         };
       },
     ),
+    ...cashBalance(today),
   ];
 }
 
