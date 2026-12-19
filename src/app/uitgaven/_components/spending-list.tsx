@@ -1,5 +1,6 @@
 "use client";
 
+import { CashMarker } from "@/app/_components/cash-marker";
 import { deleteSpending, type ActionResult } from "@/app/actions";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
@@ -87,6 +88,7 @@ export function SpendingList({
                               {name(lookups.pots, spending.potId) ?? "potje"}
                             </span>
                           )}
+                          {spending.cash && <CashMarker className="ml-2" />}
                         </p>
                         <p className="text-muted-foreground text-sm">
                           {[

@@ -450,6 +450,46 @@ export type BufferWithdrawalCreate = z.infer<typeof bufferWithdrawalCreate>;
 export type BufferWithdrawalDto = z.infer<typeof bufferWithdrawalDto>;
 export type BufferWithdrawalFilter = z.infer<typeof bufferWithdrawalFilter>;
 
+/**
+ * Cash (contant). `withdrawal`: money from the current account into cash (ATM, or cash received for something paid
+ * by card), amount > 0, counts on the current account. `set`: a correction, the absolute cash amount at that moment
+ * (>= 0); it doesn't touch the current account.
+ */
+export const cashMovementKind = z.enum(["withdrawal", "set"]);
+export type CashMovementKind = z.infer<typeof cashMovementKind>;
+const cashMovementFields = {
+  date: isoDate,
+  /** Time on `date`, null when unknown. */
+  time: clockTime.nullable(),
+  amount: euros,
+  kind: cashMovementKind,
+  description: transferDescription,
+  note,
+};
+const positiveWithdrawal = (value: { kind: CashMovementKind; amount: number }, ctx: z.RefinementCtx) => {
+  if (value.kind === "withdrawal" && value.amount <= 0) {
+    ctx.addIssue({ code: "custom", path: ["amount"], message: "Bedrag moet groter dan 0 zijn" });
+  }
+};
+export const cashMovementCreate = z
+  .strictObject({
+    ...cashMovementFields,
+    /** Defaults to today. */
+    date: isoDate.optional(),
+    time: clockTime.nullable().optional(),
+    note: note.optional(),
+  })
+  .superRefine(positiveWithdrawal);
+export const cashMovementDto = z.strictObject({ id, ...cashMovementFields });
+export const cashMovementFilter = z.strictObject({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  kind: cashMovementKind.optional(),
+});
+export type CashMovementCreate = z.infer<typeof cashMovementCreate>;
+export type CashMovementDto = z.infer<typeof cashMovementDto>;
+export type CashMovementFilter = z.infer<typeof cashMovementFilter>;
+
 const optionalId = id.nullable();
 
 const categoryFields = {
@@ -572,6 +612,8 @@ const spendingFields = {
   counterpartyId: optionalId,
   /** Paid for from this pot: it comes off the pot and doesn't count in spending insights or free to spend. */
   potId: optionalId,
+  /** Paid with cash: comes off the cash balance and doesn't count on the current account. */
+  cash: z.boolean(),
   note,
 };
 export const spendingCreate = z.strictObject({
@@ -584,6 +626,8 @@ export const spendingCreate = z.strictObject({
   outingId: optionalId.optional(),
   counterpartyId: optionalId.optional(),
   potId: optionalId.optional(),
+  /** Defaults to false. */
+  cash: z.boolean().optional(),
   note: note.optional(),
 });
 export const spendingPatch = z.strictObject(spendingFields).partial();
@@ -595,6 +639,10 @@ export const spendingFilter = z.strictObject({
   outingId: z.coerce.number().pipe(id).optional(),
   counterpartyId: z.coerce.number().pipe(id).optional(),
   potId: z.coerce.number().pipe(id).optional(),
+  cash: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
 });
 export type SpendingCreate = z.infer<typeof spendingCreate>;
 export type SpendingPatch = z.infer<typeof spendingPatch>;
@@ -665,6 +713,16 @@ export const bufferBooking = z.strictObject({
 });
 export type BufferBooking = z.infer<typeof bufferBooking>;
 
+/**
+ * Current-account lines that are cash taken out (ATM): money out, becomes a cash withdrawal of the lines' sum
+ * (positive) on the first line's date.
+ */
+export const cashBooking = z.strictObject({
+  description: transferDescription,
+  note: note.optional(),
+});
+export type CashBooking = z.infer<typeof cashBooking>;
+
 export const planLinkKind = z.enum(["income", "expense", "refund", "transfer", "fixed"]);
 export type PlanLinkKind = z.infer<typeof planLinkKind>;
 
@@ -697,6 +755,7 @@ export const booking = z.union([
   z.strictObject({ lines, income: oneOffIncomeCreate }),
   z.strictObject({ lines, savings: savingsBooking }),
   z.strictObject({ lines, buffer: bufferBooking }),
+  z.strictObject({ lines, cash: cashBooking }),
   z.strictObject({ lines, plan: planBooking }),
   z.strictObject({ lines, skip: skipBooking }),
 ]);
@@ -706,6 +765,7 @@ const bookingTarget = z.union([
   z.strictObject({ income: oneOffIncomeCreate }),
   z.strictObject({ savings: savingsBooking }),
   z.strictObject({ buffer: bufferBooking }),
+  z.strictObject({ cash: cashBooking }),
   z.strictObject({ plan: planBooking }),
 ]);
 export const bookings = z
@@ -738,6 +798,7 @@ export const bookedLineDto = z.strictObject({
   oneOffIncomeId: id.nullable(),
   savingsTransferId: id.nullable(),
   bufferWithdrawalId: id.nullable(),
+  cashMovementId: id.nullable(),
   plan: planBooking.nullable(),
   /** Old bookings only. */
   skip: z.string().nullable(),

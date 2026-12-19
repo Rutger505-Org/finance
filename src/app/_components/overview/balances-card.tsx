@@ -11,7 +11,7 @@ export interface AccountBalance {
   day: Day | null;
 }
 
-/** Latest checkpoint per account and their sum. */
+/** Latest checkpoint per account (and the cash balance) and their sum. */
 export function BalancesCard({ accounts }: { accounts: AccountBalance[] }) {
   const known = accounts.filter((a) => a.amount !== null);
   const total = known.reduce((sum, a) => sum + a.amount!, 0);
@@ -27,6 +27,10 @@ export function BalancesCard({ accounts }: { accounts: AccountBalance[] }) {
           ·{" "}
           <Link href="/spaargeld" className="underline">
             Spaargeld
+          </Link>{" "}
+          ·{" "}
+          <Link href="/contant" className="underline">
+            Contant
           </Link>
         </CardDescription>
       </CardHeader>
