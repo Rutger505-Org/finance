@@ -7,7 +7,7 @@ const movement = (
   time: string | null,
   kind: CashMovementInput["kind"],
   amount: number,
-): CashMovementInput => ({ id, date, time, kind, amount, description: kind === "set" ? "Geteld" : "Pinautomaat" });
+): CashMovementInput => ({ id, date, time, kind, amount, description: kind });
 const spent = (id: number, date: string, time: string | null, amount: number): CashSpendingInput => ({
   id,
   date,
@@ -23,6 +23,27 @@ describe("cashBalanceAt", () => {
 
   test("without a set: withdrawals minus spendings from 0", () => {
     expect(cashBalanceAt([movement(1, "2026-01-02", null, "withdrawal", 5000)], [spent(1, "2026-01-03", null, 1250)])).toBe(3750);
+  });
+
+  test("a deposit subtracts its positive amount", () => {
+    const movements = [movement(1, "2026-01-02", null, "withdrawal", 2000), movement(2, "2026-01-03", null, "deposit", 2000)];
+    expect(cashBalanceAt(movements, [])).toBe(0);
+    expect(cashBalanceAt(movements, [], { date: "2026-01-02" })).toBe(2000);
+  });
+
+  test("same moment: set, withdrawal, deposit, spending", () => {
+    const movements = [
+      movement(1, "2026-01-05", null, "deposit", 500),
+      movement(2, "2026-01-05", null, "withdrawal", 1000),
+      movement(3, "2026-01-05", null, "set", 2000),
+    ];
+    const timeline = cashTimeline(movements, [spent(1, "2026-01-05", null, 300)]);
+    expect(timeline.map((e) => [e.type === "movement" ? e.kind : e.type, e.change, e.balance])).toEqual([
+      ["set", 2000, 2000],
+      ["withdrawal", 1000, 3000],
+      ["deposit", -500, 2500],
+      ["spending", -300, 2200],
+    ]);
   });
 
   test("a negative spending adds", () => {

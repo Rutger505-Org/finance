@@ -245,7 +245,7 @@ export async function deleteBufferWithdrawal(id: number) {
   return run(() => repository.deleteBufferWithdrawal(id));
 }
 
-/** A withdrawal (into cash) or a set (correction to the counted amount). */
+/** A withdrawal (into cash), a deposit (cash back on the current account) or a set (correction to the counted amount). */
 export async function addCashMovement(input: unknown) {
   return run(() => repository.createCashMovement(cashMovementCreate.parse(input), today()), "Opgeslagen");
 }

@@ -1277,12 +1277,52 @@ describe("cash", () => {
     expect(repository.listCashMovements({ kind: "set" }).map((m) => m.description)).toEqual(["Geteld"]);
   });
 
-  test("cash booking must be money out; rebook and delete free the line; validation", () => {
-    expect(() => repository.book([{ lines: [line("in", "2026-10-05", 20)], cash: { description: "x" } }], today)).toThrow(
-      "[0].cash: the lines add up to 20",
+  test("cash lines money in become a deposit, counts as fromCash; mixed signs are rejected", () => {
+    repository.createBalance({ account: "current", amount: 100, date: "2026-10-01" }, today);
+    expect(() =>
+      repository.book([{ lines: [line("a", "2026-10-05", -20), line("b", "2026-10-05", 30)], cash: { description: "x" } }], today),
+    ).toThrow("[0].cash: the lines must be all money out (a cash withdrawal) or all money in (a cash deposit)");
+    const [withdrawal, deposit] = repository.book(
+      [
+        { lines: [line("atm", "2026-10-05", -20)], cash: { description: "Pinautomaat" } },
+        { lines: [line("in1", "2026-10-06", 15), line("in2", "2026-10-06", 5)], cash: { description: "Contant terug" } },
+      ],
+      today,
+    );
+    expect(deposit).toEqual({
+      id: deposit!.id,
+      date: "2026-10-06",
+      time: null,
+      amount: 20,
+      kind: "deposit",
+      description: "Contant terug",
+      note: null,
+    });
+    expect(repository.listBookedLines().filter((l) => l.cashMovementId === deposit!.id).map((l) => l.key)).toEqual(["in1", "in2"]);
+    expect(withdrawal).toMatchObject({ kind: "withdrawal", amount: 20 });
+
+    const current = repository.reconcile("current", null, parseDay("2026-10-01"), today, today);
+    expect(current.since.map((c) => [c.kind, c.amount])).toEqual([
+      ["toCash", -2000],
+      ["fromCash", 2000],
+    ]);
+    expect(current.expected).toBe(10000);
+    expect(repository.cashSummary(today).balance).toBe(0);
+    expect(repository.listCashMovements({ kind: "deposit" }).map((m) => m.id)).toEqual([deposit!.id]);
+
+    const rebooked = repository.rebook({ keys: ["in1", "in2"], booking: { cash: { description: "Terug" } } }, today);
+    expect(rebooked).toMatchObject({ kind: "deposit", amount: 20, description: "Terug" });
+    const manual = repository.createCashMovement({ kind: "deposit", amount: 5, description: "Handmatig", date: "2026-10-07" }, today);
+    expect(manual.kind).toBe("deposit");
+    expect(repository.cashSummary(today).balance).toBe(-5);
+  });
+
+  test("cash booking can't mix signs; rebook and delete free the line; validation", () => {
+    expect(() => repository.book([{ lines: [line("zero", "2026-10-05", 0)], cash: { description: "x" } }], today)).toThrow(
+      "[0].cash: the lines must be all money out",
     );
     const [withdrawal] = repository.book([{ lines: [line("atm", "2026-10-05", -20)], cash: { description: "Pinautomaat" } }], today);
-    expect(() => repository.deleteBookedLine("atm")).toThrow("cash withdrawal");
+    expect(() => repository.deleteBookedLine("atm")).toThrow("cash movement");
 
     const rebooked = repository.rebook({ keys: ["atm"], booking: { cash: { description: "Pinnen" } } }, today);
     expect(rebooked).toMatchObject({ amount: 20, description: "Pinnen", kind: "withdrawal" });
