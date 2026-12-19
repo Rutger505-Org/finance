@@ -22,7 +22,7 @@ export default function CashPage() {
         <CardHeader>
           <CardTitle>Saldo</CardTitle>
           <CardDescription>
-            Contant geld: opnames van de lopende rekening erbij, contant betaalde uitgaven eraf. Een correctie zet het
+            Contant geld: opnames van de lopende rekening erbij, stortingen naar de rekening en contant betaalde uitgaven eraf. Een correctie zet het
             bedrag op wat je echt hebt.
           </CardDescription>
         </CardHeader>
@@ -31,7 +31,7 @@ export default function CashPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card>
           <CardHeader>
             <CardTitle>Bedrag corrigeren</CardTitle>
@@ -52,12 +52,24 @@ export default function CashPage() {
             <CashMovementForm kind="withdrawal" today={isoDay(today)} />
           </CardContent>
         </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Naar rekening</CardTitle>
+            <CardDescription>
+              Contant geld terug op de lopende rekening, bijvoorbeeld overgemaakt voor contant dat je gaf. Regels uit het
+              afschrift worden normaal geboekt.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CashMovementForm kind="deposit" today={isoDay(today)} />
+          </CardContent>
+        </Card>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle>Verloop</CardTitle>
-          <CardDescription>Opnames, correcties en contante uitgaven, nieuwste eerst, met het saldo erna.</CardDescription>
+          <CardDescription>Opnames, stortingen, correcties en contante uitgaven, nieuwste eerst, met het saldo erna.</CardDescription>
         </CardHeader>
         <CardContent>
           <CashEntries entries={entries} />

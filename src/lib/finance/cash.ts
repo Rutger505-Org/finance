@@ -3,6 +3,7 @@
  *
  * - A `set` movement is the absolute cash amount at its moment (a manual correction).
  * - A `withdrawal` adds its (positive) amount: money from the current account into cash.
+ * - A `deposit` subtracts its (positive) amount: cash put back on the current account.
  * - A cash spending subtracts its amount; a negative one (cash received back) adds.
  *
  * Balance at a moment = the latest set at or before it (0 without one) + withdrawals after it − cash spendings after
@@ -11,7 +12,7 @@
  * times: the set first, the spending comes off it.
  */
 
-export type CashMovementKind = "withdrawal" | "set";
+export type CashMovementKind = "withdrawal" | "deposit" | "set";
 
 export type CashMovementInput = {
   id: number;
@@ -37,7 +38,7 @@ export type CashEntry =
   | { type: "movement"; kind: CashMovementKind; id: number; date: string; time: string | null; description: string; amount: number; change: number; balance: number }
   | { type: "spending"; id: number; date: string; time: string | null; description: string; amount: number; change: number; balance: number };
 
-const rank = { set: 0, withdrawal: 1, spending: 2 } as const;
+const rank = { set: 0, withdrawal: 1, deposit: 2, spending: 3 } as const;
 
 type Sortable = { date: string; time: string | null; rank: number; id: number };
 
@@ -66,7 +67,8 @@ export function cashTimeline(movements: CashMovementInput[], spendings: CashSpen
       const { id, date, time, description, amount } = item;
       return { type: "spending", id, date, time, description, amount, change: balance - before, balance };
     }
-    balance = item.kind === "set" ? item.amount : balance + item.amount;
+    if (item.kind === "set") balance = item.amount;
+    else balance += item.kind === "deposit" ? -item.amount : item.amount;
     const { id, kind, date, time, description, amount } = item;
     return { type: "movement", kind, id, date, time, description, amount, change: balance - before, balance };
   });

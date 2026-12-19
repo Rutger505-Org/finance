@@ -143,8 +143,9 @@ export const bufferWithdrawal = sqliteTable(
 
 /**
  * Cash (contant). `withdrawal`: money from the current account into cash (ATM, or cash received for something paid
- * by card), always positive, counts on the current account. `set`: a manual correction, the absolute amount of
- * cash at `date`/`time` (>= 0); doesn't touch the current account.
+ * by card), always positive, counts on the current account. `deposit`: cash put back on the current account,
+ * always positive, counts on the current account. `set`: a manual correction, the absolute amount of cash at
+ * `date`/`time` (>= 0); doesn't touch the current account.
  */
 export const cashMovement = sqliteTable(
   "cash_movement",
@@ -155,7 +156,7 @@ export const cashMovement = sqliteTable(
     /** HH:MM, as `spending.time`. */
     time: text("time"),
     amount: integer("amount").notNull(),
-    kind: text("kind").$type<"withdrawal" | "set">().notNull(),
+    kind: text("kind").$type<"withdrawal" | "deposit" | "set">().notNull(),
     description: text("description").notNull(),
     note: text("note"),
     ...timestamps,

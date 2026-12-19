@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   balanceCreate,
   bookings,
+  cashMovementCreate,
   categoryPatch,
   configSchema,
   cycleSchema,
@@ -181,5 +182,15 @@ describe("pots and the buffer account", () => {
   test("spending potId and balances on the buffer account", () => {
     expect(spendingCreate.parse({ amount: 20, description: "Jas", potId: 1 }).potId).toBe(1);
     expect(balanceCreate.safeParse({ account: "buffer", amount: 100 }).success).toBe(true);
+  });
+});
+
+describe("cash movements", () => {
+  test("withdrawal and deposit need an amount > 0, a set may be 0", () => {
+    for (const kind of ["withdrawal", "deposit"] as const) {
+      expect(cashMovementCreate.safeParse({ kind, amount: 0, description: "x" }).success).toBe(false);
+      expect(cashMovementCreate.safeParse({ kind, amount: 20, description: "x" }).success).toBe(true);
+    }
+    expect(cashMovementCreate.safeParse({ kind: "set", amount: 0, description: "Geteld" }).success).toBe(true);
   });
 });

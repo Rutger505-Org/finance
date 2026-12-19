@@ -452,10 +452,11 @@ export type BufferWithdrawalFilter = z.infer<typeof bufferWithdrawalFilter>;
 
 /**
  * Cash (contant). `withdrawal`: money from the current account into cash (ATM, or cash received for something paid
- * by card), amount > 0, counts on the current account. `set`: a correction, the absolute cash amount at that moment
- * (>= 0); it doesn't touch the current account.
+ * by card), amount > 0, counts on the current account. `deposit`: cash put back on the current account (e.g. someone
+ * transferred money for cash they got), amount > 0, counts on the current account. `set`: a correction, the absolute
+ * cash amount at that moment (>= 0); it doesn't touch the current account.
  */
-export const cashMovementKind = z.enum(["withdrawal", "set"]);
+export const cashMovementKind = z.enum(["withdrawal", "deposit", "set"]);
 export type CashMovementKind = z.infer<typeof cashMovementKind>;
 const cashMovementFields = {
   date: isoDate,
@@ -466,8 +467,8 @@ const cashMovementFields = {
   description: transferDescription,
   note,
 };
-const positiveWithdrawal = (value: { kind: CashMovementKind; amount: number }, ctx: z.RefinementCtx) => {
-  if (value.kind === "withdrawal" && value.amount <= 0) {
+const positiveAmount = (value: { kind: CashMovementKind; amount: number }, ctx: z.RefinementCtx) => {
+  if (value.kind !== "set" && value.amount <= 0) {
     ctx.addIssue({ code: "custom", path: ["amount"], message: "Bedrag moet groter dan 0 zijn" });
   }
 };
@@ -479,7 +480,7 @@ export const cashMovementCreate = z
     time: clockTime.nullable().optional(),
     note: note.optional(),
   })
-  .superRefine(positiveWithdrawal);
+  .superRefine(positiveAmount);
 export const cashMovementDto = z.strictObject({ id, ...cashMovementFields });
 export const cashMovementFilter = z.strictObject({
   from: isoDate.optional(),
@@ -714,8 +715,9 @@ export const bufferBooking = z.strictObject({
 export type BufferBooking = z.infer<typeof bufferBooking>;
 
 /**
- * Current-account lines that are cash taken out (ATM): money out, becomes a cash withdrawal of the lines' sum
- * (positive) on the first line's date.
+ * Current-account lines that are cash: all money out (ATM) becomes a cash withdrawal of minus the lines' sum, all money
+ * in (cash from the wallet put back, e.g. transferred for cash given) a cash deposit of the sum; on the first line's
+ * date.
  */
 export const cashBooking = z.strictObject({
   description: transferDescription,

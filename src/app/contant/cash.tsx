@@ -6,13 +6,21 @@ import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { CashEntry } from "@/lib/finance/cash";
+import type { CashEntry, CashMovementKind } from "@/lib/finance/cash";
 import { parseDay } from "@/lib/finance/dates";
 import { date as shortDate, moneyEuros, parseAmount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useId, useState, useTransition } from "react";
 
 const SHOWN = 20;
+
+const movementLabels: Record<CashMovementKind, (amount: number) => string> = {
+  set: (amount) => `correctie naar ${moneyEuros(amount)}`,
+  withdrawal: () => "opname",
+  deposit: () => "naar rekening",
+};
+
+const placeholders: Partial<Record<CashMovementKind, string>> = { withdrawal: "Pinautomaat", deposit: "Contant terug" };
 
 /** Every movement and cash spending, newest first, with the balance after it; movements can be deleted. */
 export function CashEntries({ entries }: { entries: CashEntry[] }) {
@@ -43,7 +51,7 @@ export function CashEntries({ entries }: { entries: CashEntry[] }) {
                 <CashMarker className="ml-2" />
               ) : (
                 <span className="text-muted-foreground ml-2 text-xs">
-                  {entry.kind === "set" ? `correctie naar ${moneyEuros(entry.amount)}` : "opname"}
+                  {movementLabels[entry.kind](entry.amount)}
                 </span>
               )}
             </span>
@@ -73,8 +81,11 @@ export function CashEntries({ entries }: { entries: CashEntry[] }) {
   );
 }
 
-/** `set`: the counted cash amount (>= 0) at that moment. `withdrawal`: money from the current account into cash. */
-export function CashMovementForm({ kind, today }: { kind: "set" | "withdrawal"; today: string }) {
+/**
+ * `set`: the counted cash amount (>= 0) at that moment. `withdrawal`: money from the current account into cash.
+ * `deposit`: cash put back on the current account.
+ */
+export function CashMovementForm({ kind, today }: { kind: CashMovementKind; today: string }) {
   const id = useId();
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today);
@@ -86,7 +97,7 @@ export function CashMovementForm({ kind, today }: { kind: "set" | "withdrawal"; 
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const value = parseAmount(amount);
-    if (value === null || value < 0 || (kind === "withdrawal" && value === 0)) {
+    if (value === null || value < 0 || (kind !== "set" && value === 0)) {
       setResult({ ok: false, error: kind === "set" ? "Vul een bedrag van 0 of meer in" : "Vul een bedrag groter dan 0 in" });
       return;
     }
@@ -96,7 +107,7 @@ export function CashMovementForm({ kind, today }: { kind: "set" | "withdrawal"; 
       if (response.ok) {
         setAmount("");
         setTime("");
-        if (kind === "withdrawal") setDescription("");
+        if (kind !== "set") setDescription("");
       }
     });
   }
@@ -136,7 +147,7 @@ export function CashMovementForm({ kind, today }: { kind: "set" | "withdrawal"; 
             id={`${id}-description`}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder={kind === "withdrawal" ? "Pinautomaat" : undefined}
+            placeholder={placeholders[kind]}
             required
           />
         </div>

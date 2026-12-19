@@ -910,7 +910,7 @@ export function createRepository(db: Db) {
   type Booked = SpendingDto | OneOffIncomeDto | SavingsTransferDto | BufferWithdrawalDto | CashMovementDto | null;
 
   const skipGone =
-    "skipping is no longer possible: book the lines as a spending, income (one-off income), savings (savings transfer), buffer (buffer withdrawal), cash (cash withdrawal) or plan (income, expense, refund, transfer or fixed)";
+    "skipping is no longer possible: book the lines as a spending, income (one-off income), savings (savings transfer), buffer (buffer withdrawal), cash (cash withdrawal or deposit) or plan (income, expense, refund, transfer or fixed)";
 
   /** Validates a booking item; errors start with `path`. */
   function prepareBooking(
@@ -980,17 +980,22 @@ export function createRepository(db: Db) {
     return { ...rest, date: date ?? lines[0].date, amount: amount ?? toEuros(total) };
   }
 
-  /** Cash taken out: money out on the current account, a withdrawal of the lines' sum on the first line's date. */
+  /**
+   * Cash lines on the current account: all money out is a withdrawal of minus their sum, all money in (cash put back
+   * on the account) a deposit of their sum; on the first line's date.
+   */
   function prepareCash(cash: CashBooking, lines: BookingLine[], path: string): CashMovementCreate {
-    const total = lines.reduce((sum, line) => sum + toCents(line.amount), 0);
-    if (total >= 0) {
-      log.warn("cash booking rejected: lines are not money out", { path, lines: lines.length });
+    const amounts = lines.map((line) => toCents(line.amount));
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    const kind = amounts.every((amount) => amount < 0) ? "withdrawal" : amounts.every((amount) => amount > 0) ? "deposit" : null;
+    if (!kind) {
+      log.warn("cash booking rejected: lines mix money in and out", { path, lines: lines.length });
       throw new HttpError(
         400,
-        `${path}.cash: the lines add up to ${toEuros(total)}, but a cash withdrawal is money out (negative)`,
+        `${path}.cash: the lines must be all money out (a cash withdrawal) or all money in (a cash deposit)`,
       );
     }
-    return { ...cash, kind: "withdrawal", date: lines[0].date, amount: toEuros(-total) };
+    return { ...cash, kind, date: lines[0].date, amount: toEuros(Math.abs(total)) };
   }
 
   function insertBooking(tx: Tx, item: Prepared, today: Day): Booked {
@@ -1099,8 +1104,8 @@ export function createRepository(db: Db) {
     /**
    * An account's checkpoints, each compared with what it should have been, and its expected balance per day
    * from `from` through `until`: the real scenario's incomes, expenses and transfers (buffer transfers on the
-   * current and buffer account), the spendings not paid with cash, one-off incomes and cash withdrawals (current
-   * account), the savings transfers and
+   * current and buffer account), the spendings not paid with cash, one-off incomes and cash withdrawals and deposits
+   * (current account), the savings transfers and
    * buffer withdrawals (both sides) and the planned withdrawals after `today` (savings; earlier ones are history,
    * the real ones are transfers).
    */
@@ -1186,19 +1191,26 @@ export function createRepository(db: Db) {
         for (const row of rows) {
           changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: -row.amount, kind: "spending" });
         }
-        const cashWithdrawals = db
+        const cashMovements = db
           .select()
           .from(cashMovement)
           .where(
             and(
-              eq(cashMovement.kind, "withdrawal"),
+              inArray(cashMovement.kind, ["withdrawal", "deposit"]),
               gte(cashMovement.date, isoDay(after + 1)),
               lte(cashMovement.date, isoDay(until)),
             ),
           )
           .all();
-        for (const row of cashWithdrawals) {
-          changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: -row.amount, kind: "toCash" });
+        for (const row of cashMovements) {
+          const deposit = row.kind === "deposit";
+          changes.push({
+            day: parseDay(row.date),
+            time: row.time,
+            name: row.description,
+            amount: deposit ? row.amount : -row.amount,
+            kind: deposit ? "fromCash" : "toCash",
+          });
         }
         const incomes = db
           .select()
@@ -1625,7 +1637,7 @@ export function createRepository(db: Db) {
             label: "savings transfer",
           },
           { field: "bufferWithdrawalId", table: bufferWithdrawal, label: "buffer withdrawal" },
-          { field: "cashMovementId", table: cashMovement, label: "cash withdrawal" },
+          { field: "cashMovementId", table: cashMovement, label: "cash movement" },
         ] as const;
         for (const { field, table, label } of owners) {
           const column = bookedLine[field];
@@ -1691,7 +1703,7 @@ export function createRepository(db: Db) {
         );
       }
       if (row.cashMovementId !== null) {
-        throw new HttpError(409, `Line belongs to cash withdrawal ${row.cashMovementId}; delete that withdrawal instead`);
+        throw new HttpError(409, `Line belongs to cash movement ${row.cashMovementId}; delete that movement instead`);
       }
       db.delete(bookedLine).where(eq(bookedLine.key, key)).run();
     },
