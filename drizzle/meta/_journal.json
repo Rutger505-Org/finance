@@ -134,6 +134,13 @@
       "when": 1796598801931,
       "tag": "0018_scenario_start_date",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797682979677,
+      "tag": "0019_cash",
+      "breakpoints": true
     }
   ]
 }

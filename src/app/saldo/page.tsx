@@ -44,6 +44,8 @@ const kindLabels: Record<
     toSavings: "Naar spaarrekening",
     toBuffer: "Naar bufferrekening",
     fromBuffer: "Van bufferrekening",
+    toCash: "Naar contant",
+    fromCash: "Van contant",
     unplannedTransfer: "Vaste lastenrekening, buiten het plan",
   },
   fixed: {

@@ -42,6 +42,7 @@ export function SpendingForm({
   const [categoryId, setCategoryId] = useState(text(spending?.categoryId));
   const [outingId, setOutingId] = useState(text(spending?.outingId));
   const [potId, setPotId] = useState(text(spending?.potId));
+  const [cash, setCash] = useState(spending?.cash ?? false);
   const [outingName, setOutingName] = useState("");
   const [outingDate, setOutingDate] = useState(spending?.date ?? today);
   const [counterpartyId, setCounterpartyId] = useState(text(spending?.counterpartyId));
@@ -83,6 +84,7 @@ export function SpendingForm({
         outingId: outing,
         counterpartyId: idOrNull(counterpartyId),
         potId: idOrNull(potId),
+        cash,
         note: note.trim() || null,
       });
       setResult(response);
@@ -176,6 +178,10 @@ export function SpendingForm({
             </Select>
           </div>
         )}
+        <label className="flex items-center gap-2 self-end pb-2 text-sm">
+          <input type="checkbox" checked={cash} onChange={(event) => setCash(event.target.checked)} />
+          Contant betaald
+        </label>
       </div>
       {outingId === NEW_OUTING && (
         <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">

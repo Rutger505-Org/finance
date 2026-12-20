@@ -3,6 +3,7 @@
 import {
   balanceCreate,
   bufferWithdrawalCreate,
+  cashMovementCreate,
   categoryCreate,
   categoryPatch,
   counterpartyCreate,
@@ -242,4 +243,14 @@ export async function addBufferWithdrawal(input: unknown) {
 
 export async function deleteBufferWithdrawal(id: number) {
   return run(() => repository.deleteBufferWithdrawal(id));
+}
+
+/** A withdrawal (into cash), a deposit (cash back on the current account) or a set (correction to the counted amount). */
+export async function addCashMovement(input: unknown) {
+  return run(() => repository.createCashMovement(cashMovementCreate.parse(input), today()), "Opgeslagen");
+}
+
+/** Its statement lines count as not booked again. */
+export async function deleteCashMovement(id: number) {
+  return run(() => repository.deleteCashMovement(id));
 }

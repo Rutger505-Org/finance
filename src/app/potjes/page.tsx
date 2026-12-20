@@ -1,4 +1,5 @@
 import { MultiLineChart, PieChart } from "@/components/charts";
+import { CashMarker } from "@/app/_components/cash-marker";
 import {
   Card,
   CardContent,
@@ -258,6 +259,7 @@ export default function PotsPage() {
                         {fullDate(spending.date)}
                       </Link>
                       <span className="min-w-0 flex-1 truncate">{spending.description}</span>
+                      {spending.cash && <CashMarker />}
                       <span className={cn(spending.amount < 0 && "text-green-700")}>
                         {moneyEuros(spending.amount)}
                       </span>

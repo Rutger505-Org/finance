@@ -31,6 +31,10 @@ import {
   type BufferWithdrawalCreate,
   type BufferWithdrawalDto,
   type BufferWithdrawalFilter,
+  type CashBooking,
+  type CashMovementCreate,
+  type CashMovementDto,
+  type CashMovementFilter,
   type CategoryCreate,
   type CategoryDto,
   type CategoryPatch,
@@ -75,6 +79,7 @@ import {
   type SpendingPatch,
 } from "@/lib/finance/schemas";
 import { parseDay } from "@/lib/finance/dates";
+import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash";
 import { mainIncome } from "@/lib/finance/period";
 import { potsPerTerm, potSummary, toWithdraw } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
@@ -88,6 +93,7 @@ const {
   balance,
   bookedLine,
   bufferWithdrawal,
+  cashMovement,
   category,
   counterparty,
   counterpartyAlias,
@@ -114,6 +120,7 @@ type OneOffIncomeRow = typeof oneOffIncome.$inferSelect;
 type SavingsTransferRow = typeof savingsTransfer.$inferSelect;
 type PotRow = typeof pot.$inferSelect;
 type BufferWithdrawalRow = typeof bufferWithdrawal.$inferSelect;
+type CashMovementRow = typeof cashMovement.$inferSelect;
 
 const toCents = (euros: number) => Math.round(euros * 100);
 const toEuros = (cents: number) => cents / 100;
@@ -190,6 +197,18 @@ function bufferWithdrawalDto(row: BufferWithdrawalRow): BufferWithdrawalDto {
     date: row.date,
     time: row.time,
     amount: toEuros(row.amount),
+    description: row.description,
+    note: row.note,
+  };
+}
+
+function cashMovementDto(row: CashMovementRow): CashMovementDto {
+  return {
+    id: row.id,
+    date: row.date,
+    time: row.time,
+    amount: toEuros(row.amount),
+    kind: row.kind,
     description: row.description,
     note: row.note,
   };
@@ -312,6 +331,7 @@ function bookedLineDto(row: BookedLineRow): BookedLineDto {
     oneOffIncomeId: row.oneOffIncomeId,
     savingsTransferId: row.savingsTransferId,
     bufferWithdrawalId: row.bufferWithdrawalId,
+    cashMovementId: row.cashMovementId,
     plan: planOf(row),
     skip: row.skipReason,
   };
@@ -335,6 +355,7 @@ function spendingDto(row: SpendingRow): SpendingDto {
     outingId: row.outingId,
     counterpartyId: row.counterpartyId,
     potId: row.potId,
+    cash: row.cash,
     note: row.note,
   };
 }
@@ -575,6 +596,26 @@ export function createRepository(db: Db) {
     return bufferWithdrawalDto(row);
   }
 
+  /** A cash movement is real: not in the future. */
+  function insertCashMovement(target: Db | Tx, input: CashMovementCreate, today: Day): CashMovementDto {
+    const date = input.date ?? isoDay(today);
+    if (date > isoDay(today)) throw new HttpError(400, "date: a cash movement can't be in the future");
+    const row = target
+      .insert(cashMovement)
+      .values({
+        date,
+        time: input.time ?? null,
+        amount: toCents(input.amount),
+        kind: input.kind,
+        description: input.description,
+        note: input.note ?? null,
+      })
+      .returning()
+      .get();
+    log.info("cash movement created", { id: row.id, kind: row.kind, date: row.date });
+    return cashMovementDto(row);
+  }
+
   /** A transfer is real money that moved: not in the future. */
   function insertSavingsTransfer(target: Db | Tx, input: SavingsTransferCreate, today: Day): SavingsTransferDto {
     const date = input.date ?? isoDay(today);
@@ -654,6 +695,7 @@ export function createRepository(db: Db) {
         outingId: input.outingId ?? null,
         counterpartyId: input.counterpartyId ?? null,
         potId: input.potId ?? null,
+        cash: input.cash ?? false,
         note: input.note ?? null,
       })
       .returning()
@@ -862,12 +904,13 @@ export function createRepository(db: Db) {
     income?: OneOffIncomeCreate;
     savings?: SavingsTransferCreate;
     buffer?: BufferWithdrawalCreate;
+    cash?: CashMovementCreate;
     plan?: PlanBooking;
   };
-  type Booked = SpendingDto | OneOffIncomeDto | SavingsTransferDto | BufferWithdrawalDto | null;
+  type Booked = SpendingDto | OneOffIncomeDto | SavingsTransferDto | BufferWithdrawalDto | CashMovementDto | null;
 
   const skipGone =
-    "skipping is no longer possible: book the lines as a spending, income (one-off income), savings (savings transfer), buffer (buffer withdrawal) or plan (income, expense, refund, transfer or fixed)";
+    "skipping is no longer possible: book the lines as a spending, income (one-off income), savings (savings transfer), buffer (buffer withdrawal), cash (cash withdrawal or deposit) or plan (income, expense, refund, transfer or fixed)";
 
   /** Validates a booking item; errors start with `path`. */
   function prepareBooking(
@@ -898,6 +941,7 @@ export function createRepository(db: Db) {
       return { lines: item.lines, plan: item.plan };
     }
     if ("buffer" in item) return { lines: item.lines, buffer: prepareBuffer(item.buffer, item.lines, path) };
+    if ("cash" in item) return { lines: item.lines, cash: prepareCash(item.cash, item.lines, path) };
     const { account, amount, date, ...rest } = item.savings;
     const total = item.lines.reduce(
       (sum, line) => sum + toCents(line.amount),
@@ -936,6 +980,24 @@ export function createRepository(db: Db) {
     return { ...rest, date: date ?? lines[0].date, amount: amount ?? toEuros(total) };
   }
 
+  /**
+   * Cash lines on the current account: all money out is a withdrawal of minus their sum, all money in (cash put back
+   * on the account) a deposit of their sum; on the first line's date.
+   */
+  function prepareCash(cash: CashBooking, lines: BookingLine[], path: string): CashMovementCreate {
+    const amounts = lines.map((line) => toCents(line.amount));
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    const kind = amounts.every((amount) => amount < 0) ? "withdrawal" : amounts.every((amount) => amount > 0) ? "deposit" : null;
+    if (!kind) {
+      log.warn("cash booking rejected: lines mix money in and out", { path, lines: lines.length });
+      throw new HttpError(
+        400,
+        `${path}.cash: the lines must be all money out (a cash withdrawal) or all money in (a cash deposit)`,
+      );
+    }
+    return { ...cash, kind, date: lines[0].date, amount: toEuros(Math.abs(total)) };
+  }
+
   function insertBooking(tx: Tx, item: Prepared, today: Day): Booked {
     const spent = item.spending
       ? insertSpending(tx, item.spending, today)
@@ -947,6 +1009,7 @@ export function createRepository(db: Db) {
       ? insertSavingsTransfer(tx, item.savings, today)
       : null;
     const withdrawal = item.buffer ? insertBufferWithdrawal(tx, item.buffer, today) : null;
+    const cash = item.cash ? insertCashMovement(tx, item.cash, today) : null;
     for (const line of item.lines) {
       tx.insert(bookedLine)
         .values({
@@ -957,12 +1020,13 @@ export function createRepository(db: Db) {
           oneOffIncomeId: received?.id ?? null,
           savingsTransferId: transfer?.id ?? null,
           bufferWithdrawalId: withdrawal?.id ?? null,
+          cashMovementId: cash?.id ?? null,
           ...planColumns(item.plan ?? null),
           skipReason: null,
         })
         .run();
     }
-    return spent ?? received ?? transfer ?? withdrawal;
+    return spent ?? received ?? transfer ?? withdrawal ?? cash;
   }
 
   /** Every booked line linked to the plan, named after its item, for reconciling. */
@@ -1040,7 +1104,8 @@ export function createRepository(db: Db) {
     /**
    * An account's checkpoints, each compared with what it should have been, and its expected balance per day
    * from `from` through `until`: the real scenario's incomes, expenses and transfers (buffer transfers on the
-   * current and buffer account), the spendings and one-off incomes (current account), the savings transfers and
+   * current and buffer account), the spendings not paid with cash, one-off incomes and cash withdrawals and deposits
+   * (current account), the savings transfers and
    * buffer withdrawals (both sides) and the planned withdrawals after `today` (savings; earlier ones are history,
    * the real ones are transfers).
    */
@@ -1119,10 +1184,33 @@ export function createRepository(db: Db) {
         const rows = db
           .select()
           .from(spending)
-          .where(and(gte(spending.date, isoDay(after + 1)), lte(spending.date, isoDay(until))))
+          .where(
+            and(gte(spending.date, isoDay(after + 1)), lte(spending.date, isoDay(until)), eq(spending.cash, false)),
+          )
           .all();
         for (const row of rows) {
           changes.push({ day: parseDay(row.date), time: row.time, name: row.description, amount: -row.amount, kind: "spending" });
+        }
+        const cashMovements = db
+          .select()
+          .from(cashMovement)
+          .where(
+            and(
+              inArray(cashMovement.kind, ["withdrawal", "deposit"]),
+              gte(cashMovement.date, isoDay(after + 1)),
+              lte(cashMovement.date, isoDay(until)),
+            ),
+          )
+          .all();
+        for (const row of cashMovements) {
+          const deposit = row.kind === "deposit";
+          changes.push({
+            day: parseDay(row.date),
+            time: row.time,
+            name: row.description,
+            amount: deposit ? row.amount : -row.amount,
+            kind: deposit ? "fromCash" : "toCash",
+          });
         }
         const incomes = db
           .select()
@@ -1147,8 +1235,8 @@ export function createRepository(db: Db) {
   }
 
   /**
-   * Pot spendings minus buffer withdrawals up to a checkpoint: what its balance misses because pot purchases
-   * haven't come back from the buffer account yet. Same day: with a time after the checkpoint's, it's after it.
+   * Pot spendings (not paid with cash: those never left the current account) minus buffer withdrawals up to a
+   * checkpoint: what its balance misses because pot purchases haven't come back from the buffer account yet. Same day: with a time after the checkpoint's, it's after it.
    */
   function toWithdrawAt(checkpoint: { date: string; time: string | null }) {
     const upTo = <T extends { date: string; time: string | null }>(row: T) =>
@@ -1157,7 +1245,7 @@ export function createRepository(db: Db) {
     const spendings = db
       .select({ potId: spending.potId, date: spending.date, time: spending.time, amount: spending.amount })
       .from(spending)
-      .where(and(isNotNull(spending.potId), lte(spending.date, checkpoint.date)))
+      .where(and(isNotNull(spending.potId), eq(spending.cash, false), lte(spending.date, checkpoint.date)))
       .all()
       .filter(upTo);
     const withdrawals = db
@@ -1414,6 +1502,7 @@ export function createRepository(db: Db) {
             filter.outingId ? eq(spending.outingId, filter.outingId) : undefined,
             filter.counterpartyId ? eq(spending.counterpartyId, filter.counterpartyId) : undefined,
             filter.potId ? eq(spending.potId, filter.potId) : undefined,
+            filter.cash === undefined ? undefined : eq(spending.cash, filter.cash),
           ),
         )
         .orderBy(desc(spending.date), sql`${spending.time} is null`, desc(spending.time), desc(spending.id))
@@ -1548,6 +1637,7 @@ export function createRepository(db: Db) {
             label: "savings transfer",
           },
           { field: "bufferWithdrawalId", table: bufferWithdrawal, label: "buffer withdrawal" },
+          { field: "cashMovementId", table: cashMovement, label: "cash movement" },
         ] as const;
         for (const { field, table, label } of owners) {
           const column = bookedLine[field];
@@ -1611,6 +1701,9 @@ export function createRepository(db: Db) {
           409,
           `Line belongs to buffer withdrawal ${row.bufferWithdrawalId}; delete that withdrawal instead`,
         );
+      }
+      if (row.cashMovementId !== null) {
+        throw new HttpError(409, `Line belongs to cash movement ${row.cashMovementId}; delete that movement instead`);
       }
       db.delete(bookedLine).where(eq(bookedLine.key, key)).run();
     },
@@ -1800,11 +1893,11 @@ export function createRepository(db: Db) {
       const active = activePots();
       const contributing = new Set(active.map((row) => row.id));
       const spendings = db
-        .select({ potId: spending.potId, date: spending.date, amount: spending.amount })
+        .select({ potId: spending.potId, date: spending.date, amount: spending.amount, cash: spending.cash })
         .from(spending)
         .where(isNotNull(spending.potId))
         .all()
-        .map((row) => ({ potId: row.potId, day: parseDay(row.date), amount: row.amount }));
+        .map((row) => ({ potId: row.potId, day: parseDay(row.date), amount: row.amount, cash: row.cash }));
       const pots = db
         .select()
         .from(pot)
@@ -1838,7 +1931,8 @@ export function createRepository(db: Db) {
         pots,
         buffer: {
           pots: Math.round(pots.reduce((total, item) => total + toCents(item.balance), 0)) / 100,
-          toWithdraw: toEuros(toWithdraw(spendings.filter((row) => row.day <= today), withdrawals)),
+          // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
+          toWithdraw: toEuros(toWithdraw(spendings.filter((row) => row.day <= today && !row.cash), withdrawals)),
           expected: expected === null ? null : toEuros(expected),
           balance: latest ? { amount: toEuros(latest.amount), date: latest.date, time: latest.time } : null,
           perTerm: toEuros(potsPerTerm(active.map((row) => potInput(row)), cycle, today)),
@@ -1874,6 +1968,62 @@ export function createRepository(db: Db) {
         tx.delete(bookedLine).where(eq(bookedLine.bufferWithdrawalId, id)).run();
         const row = tx.delete(bufferWithdrawal).where(eq(bufferWithdrawal.id, id)).returning().get();
         if (!row) notFound("Buffer withdrawal", id);
+      });
+    },
+
+    /**
+     * Cash overview: the balance at the end of `today`, and every movement and cash spending in chronological order
+     * with the running balance (euros). `any` is false without a single movement or cash spending.
+     */
+    cashSummary(today: Day): { any: boolean; balance: number; entries: CashEntry[] } {
+      const movements = db.select().from(cashMovement).all();
+      const spendings = db
+        .select({ id: spending.id, date: spending.date, time: spending.time, amount: spending.amount, description: spending.description })
+        .from(spending)
+        .where(eq(spending.cash, true))
+        .all();
+      const entries = cashTimeline(movements, spendings).map((entry) => ({
+        ...entry,
+        amount: toEuros(entry.amount),
+        change: toEuros(entry.change),
+        balance: toEuros(entry.balance),
+      }));
+      return {
+        any: entries.length > 0,
+        balance: toEuros(cashBalanceAt(movements, spendings, { date: isoDay(today) })),
+        entries,
+      };
+    },
+    listCashMovements(filter: CashMovementFilter = {}): CashMovementDto[] {
+      return db
+        .select()
+        .from(cashMovement)
+        .where(
+          and(
+            filter.from ? gte(cashMovement.date, filter.from) : undefined,
+            filter.to ? lte(cashMovement.date, filter.to) : undefined,
+            filter.kind ? eq(cashMovement.kind, filter.kind) : undefined,
+          ),
+        )
+        .orderBy(
+          desc(cashMovement.date),
+          sql`${cashMovement.time} is null`,
+          desc(cashMovement.time),
+          desc(cashMovement.id),
+        )
+        .all()
+        .map(cashMovementDto);
+    },
+    createCashMovement(input: CashMovementCreate, today: Day): CashMovementDto {
+      return insertCashMovement(db, input, today);
+    },
+    /** Its statement lines count as not booked again. */
+    deleteCashMovement(id: number): void {
+      db.transaction((tx) => {
+        const freed = tx.delete(bookedLine).where(eq(bookedLine.cashMovementId, id)).returning().all().length;
+        const row = tx.delete(cashMovement).where(eq(cashMovement.id, id)).returning().get();
+        if (!row) notFound("Cash movement", id);
+        log.info("cash movement deleted", { id, kind: row.kind, freedLines: freed });
       });
     },
 

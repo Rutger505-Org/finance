@@ -881,6 +881,7 @@ describe("repository", () => {
         oneOffIncomeId: null,
         savingsTransferId: null,
         bufferWithdrawalId: null,
+        cashMovementId: null,
         plan: null,
         skip: null,
       },
@@ -892,6 +893,7 @@ describe("repository", () => {
         oneOffIncomeId: null,
         savingsTransferId: null,
         bufferWithdrawalId: null,
+        cashMovementId: null,
         plan: null,
         skip: null,
       },
@@ -903,6 +905,7 @@ describe("repository", () => {
         oneOffIncomeId: null,
         savingsTransferId: null,
         bufferWithdrawalId: null,
+        cashMovementId: null,
         plan: { kind: "fixed" },
         skip: null,
       },
@@ -962,6 +965,7 @@ describe("repository", () => {
       oneOffIncomeId: bike!.id,
       savingsTransferId: null,
       bufferWithdrawalId: null,
+      cashMovementId: null,
       plan: null,
       skip: null,
     });
@@ -1225,5 +1229,130 @@ describe("pots and the buffer account", () => {
     expect(repository.getSettings().bufferIban).toBe("NL91ABNA0417164300");
     repository.putSettings({ transfers: config.settings.transfers, bufferIban: null });
     expect(repository.getSettings().bufferIban).toBeNull();
+  });
+});
+
+describe("cash", () => {
+  const line = (key: string, date: string, amount: number) => ({ key, date, amount });
+
+  test("a bank line booked as cash becomes a withdrawal, counts as toCash; cash spendings stay off the current account", () => {
+    repository.createBalance({ account: "current", amount: 100, date: "2026-10-01" }, today);
+    const [withdrawal, card] = repository.book(
+      [
+        { lines: [line("atm", "2026-10-05", -20)], cash: { description: "Pinautomaat" } },
+        { lines: [line("card", "2026-10-06", -5)], spending: { description: "Snack", amount: 5, date: "2026-10-06" } },
+      ],
+      today,
+    );
+    expect(withdrawal).toEqual({
+      id: withdrawal!.id,
+      date: "2026-10-05",
+      time: null,
+      amount: 20,
+      kind: "withdrawal",
+      description: "Pinautomaat",
+      note: null,
+    });
+    expect(repository.listBookedLines().find((l) => l.key === "atm")?.cashMovementId).toBe(withdrawal!.id);
+    const markt = repository.createSpending({ description: "Markt", amount: 7.5, date: "2026-10-07", cash: true }, today);
+    repository.createSpending({ description: "Terug", amount: -1, date: "2026-10-08", cash: true }, today);
+    expect(markt.cash).toBe(true);
+    expect(card).toMatchObject({ cash: false });
+    expect(repository.listSpendings({ cash: true }).map((s) => s.description)).toEqual(["Terug", "Markt"]);
+    // Cash spendings count in the spending stats as usual.
+    expect(counted(repository.listSpendings(), repository.listCategories()).map((s) => s.description)).toContain("Markt");
+
+    const current = repository.reconcile("current", null, parseDay("2026-10-01"), today, today);
+    expect(current.since.map((c) => [c.kind, c.amount])).toEqual([
+      ["toCash", -2000],
+      ["spending", -500],
+    ]);
+    expect(current.expected).toBe(10000 - 2000 - 500);
+
+    expect(repository.cashSummary(today)).toMatchObject({ any: true, balance: 20 - 7.5 + 1 });
+    repository.createCashMovement({ kind: "set", amount: 10, description: "Geteld", date: "2026-10-09" }, today);
+    expect(repository.cashSummary(today).balance).toBe(10);
+    // A set doesn't touch the current account.
+    expect(repository.reconcile("current", null, parseDay("2026-10-01"), today, today).expected).toBe(7500);
+    expect(repository.listCashMovements({ kind: "set" }).map((m) => m.description)).toEqual(["Geteld"]);
+  });
+
+  test("cash lines money in become a deposit, counts as fromCash; mixed signs are rejected", () => {
+    repository.createBalance({ account: "current", amount: 100, date: "2026-10-01" }, today);
+    expect(() =>
+      repository.book([{ lines: [line("a", "2026-10-05", -20), line("b", "2026-10-05", 30)], cash: { description: "x" } }], today),
+    ).toThrow("[0].cash: the lines must be all money out (a cash withdrawal) or all money in (a cash deposit)");
+    const [withdrawal, deposit] = repository.book(
+      [
+        { lines: [line("atm", "2026-10-05", -20)], cash: { description: "Pinautomaat" } },
+        { lines: [line("in1", "2026-10-06", 15), line("in2", "2026-10-06", 5)], cash: { description: "Contant terug" } },
+      ],
+      today,
+    );
+    expect(deposit).toEqual({
+      id: deposit!.id,
+      date: "2026-10-06",
+      time: null,
+      amount: 20,
+      kind: "deposit",
+      description: "Contant terug",
+      note: null,
+    });
+    expect(repository.listBookedLines().filter((l) => l.cashMovementId === deposit!.id).map((l) => l.key)).toEqual(["in1", "in2"]);
+    expect(withdrawal).toMatchObject({ kind: "withdrawal", amount: 20 });
+
+    const current = repository.reconcile("current", null, parseDay("2026-10-01"), today, today);
+    expect(current.since.map((c) => [c.kind, c.amount])).toEqual([
+      ["toCash", -2000],
+      ["fromCash", 2000],
+    ]);
+    expect(current.expected).toBe(10000);
+    expect(repository.cashSummary(today).balance).toBe(0);
+    expect(repository.listCashMovements({ kind: "deposit" }).map((m) => m.id)).toEqual([deposit!.id]);
+
+    const rebooked = repository.rebook({ keys: ["in1", "in2"], booking: { cash: { description: "Terug" } } }, today);
+    expect(rebooked).toMatchObject({ kind: "deposit", amount: 20, description: "Terug" });
+    const manual = repository.createCashMovement({ kind: "deposit", amount: 5, description: "Handmatig", date: "2026-10-07" }, today);
+    expect(manual.kind).toBe("deposit");
+    expect(repository.cashSummary(today).balance).toBe(-5);
+  });
+
+  test("cash booking can't mix signs; rebook and delete free the line; validation", () => {
+    expect(() => repository.book([{ lines: [line("zero", "2026-10-05", 0)], cash: { description: "x" } }], today)).toThrow(
+      "[0].cash: the lines must be all money out",
+    );
+    const [withdrawal] = repository.book([{ lines: [line("atm", "2026-10-05", -20)], cash: { description: "Pinautomaat" } }], today);
+    expect(() => repository.deleteBookedLine("atm")).toThrow("cash movement");
+
+    const rebooked = repository.rebook({ keys: ["atm"], booking: { cash: { description: "Pinnen" } } }, today);
+    expect(rebooked).toMatchObject({ amount: 20, description: "Pinnen", kind: "withdrawal" });
+    expect(repository.listCashMovements().map((m) => m.id)).toEqual([rebooked!.id]);
+    expect(rebooked!.id).not.toBe(withdrawal!.id);
+
+    const spent = repository.rebook({ keys: ["atm"], booking: { spending: { description: "Toch kaart", amount: 20 } } }, today);
+    expect(spent).toMatchObject({ description: "Toch kaart" });
+    expect(repository.listCashMovements()).toEqual([]);
+
+    repository.deleteSpending(spent!.id);
+    const [again] = repository.book([{ lines: [line("atm", "2026-10-05", -20)], cash: { description: "Pinautomaat" } }], today);
+    repository.deleteCashMovement(again!.id);
+    expect(repository.listBookedLines()).toEqual([]);
+    expect(() => repository.deleteCashMovement(again!.id)).toThrow("not found");
+    expect(() => repository.createCashMovement({ kind: "set", amount: 5, description: "x", date: "2026-11-01" }, today)).toThrow(
+      "future",
+    );
+    expect(repository.cashSummary(today)).toEqual({ any: false, balance: 0, entries: [] });
+  });
+
+  test("cash pot spendings come off the pot but aren't to withdraw from the buffer", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20, from: "2026-09-01" }, today);
+    repository.createSpending({ description: "Jas", amount: 50, date: "2026-10-05", potId: kleding.id }, today);
+    repository.createSpending({ description: "Sokken", amount: 10, date: "2026-10-06", potId: kleding.id, cash: true }, today);
+    const summary = repository.potsSummary(today);
+    expect(summary.pots[0].spent).toBe(60);
+    expect(summary.buffer.toWithdraw).toBe(50);
+    repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
+    expect(repository.overview(today).current?.toWithdraw).toBe(5000);
   });
 });
