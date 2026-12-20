@@ -1,36 +1,11 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { isoDay } from "@/lib/finance/dates";
-import { moneyEuros } from "@/lib/format";
-import { cn } from "@/lib/utils";
-import { today as getToday, repository } from "@/server/finance";
-import type { Metadata } from "next";
+import type { CashEntry } from "@/lib/finance/cash";
 import { CashEntries, CashMovementForm } from "./cash";
 
-export const dynamic = "force-dynamic";
-
-export const metadata: Metadata = { title: "Contant" };
-
-export default function CashPage() {
-  const today = getToday();
-  const { balance, entries } = repository.cashSummary(today);
-
+/** Cash on Saldo (`?rekening=contant`): correct the amount, add a withdrawal or deposit, and every movement. */
+export function CashSection({ entries, today }: { entries: CashEntry[]; today: string }) {
   return (
     <>
-      <h1 className="text-2xl font-semibold">Contant</h1>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Saldo</CardTitle>
-          <CardDescription>
-            Contant geld: opnames van de lopende rekening erbij, stortingen naar de rekening en contant betaalde uitgaven eraf. Een correctie zet het
-            bedrag op wat je echt hebt.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p className={cn("text-3xl font-semibold tabular-nums", balance < 0 && "text-red-700")}>{moneyEuros(balance)}</p>
-        </CardContent>
-      </Card>
-
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card>
           <CardHeader>
@@ -38,7 +13,7 @@ export default function CashPage() {
             <CardDescription>Geteld: zo veel contant heb je nu (of op dat moment).</CardDescription>
           </CardHeader>
           <CardContent>
-            <CashMovementForm kind="set" today={isoDay(today)} />
+            <CashMovementForm kind="set" today={today} />
           </CardContent>
         </Card>
         <Card>
@@ -49,7 +24,7 @@ export default function CashPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CashMovementForm kind="withdrawal" today={isoDay(today)} />
+            <CashMovementForm kind="withdrawal" today={today} />
           </CardContent>
         </Card>
         <Card>
@@ -61,15 +36,18 @@ export default function CashPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CashMovementForm kind="deposit" today={isoDay(today)} />
+            <CashMovementForm kind="deposit" today={today} />
           </CardContent>
         </Card>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Verloop</CardTitle>
-          <CardDescription>Opnames, stortingen, correcties en contante uitgaven, nieuwste eerst, met het saldo erna.</CardDescription>
+          <CardTitle>Contant: verloop</CardTitle>
+          <CardDescription>
+            Opnames van de lopende rekening erbij, stortingen naar de rekening en contant betaalde uitgaven eraf; een
+            correctie zet het bedrag op wat je echt hebt. Nieuwste eerst, met het saldo erna.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <CashEntries entries={entries} />

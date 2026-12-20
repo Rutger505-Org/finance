@@ -29,7 +29,7 @@ export function BalancesCard({ accounts }: { accounts: AccountBalance[] }) {
             Spaargeld
           </Link>{" "}
           ·{" "}
-          <Link href="/contant" className="underline">
+          <Link href="/saldo?rekening=contant" className="underline">
             Contant
           </Link>
         </CardDescription>

@@ -18,10 +18,11 @@ import { hasBufferAccount, today as getToday, repository } from "@/server/financ
 import { param, type SearchParams } from "@/lib/url";
 import { logger } from "@/server/log";
 import type { Metadata } from "next";
+import { CashSection } from "./_components/cash-section";
 import { CheckpointForm } from "./_components/checkpoint-form";
 import { CheckpointList } from "./_components/checkpoint-list";
 import { SaldoView } from "./_components/saldo-view";
-import { ACCOUNT_PARAM, accountKey, type AccountView, type ChangeItem } from "./_components/types";
+import { ACCOUNT_PARAM, CASH_KEY, accountKey, type AccountView, type ChangeItem } from "./_components/types";
 
 const log = logger("saldo");
 
@@ -180,8 +181,10 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
       since: groupSince(account.account, result.since),
     };
   });
+  const cashSelected = requested === CASH_KEY;
   const selected = views.find((view) => view.key === requested) ?? views[0];
-  if (requested !== undefined && selected.key !== requested) log.warn("unknown account param", { requested });
+  if (requested !== undefined && !cashSelected && selected.key !== requested) log.warn("unknown account param", { requested });
+  const cash = repository.cashSummary(today);
   const skipped = repository.countSkippedLines();
   const off = views.filter((view) => {
     const last = view.checkpoints[0];
@@ -194,7 +197,7 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
         <h1 className="text-2xl font-semibold">Saldo</h1>
         <p className="text-muted-foreground text-sm">
           Wat er als het goed is op je rekeningen staat: het laatste checkpoint
-          plus wat sindsdien gepland en geboekt is. Klopt een nieuw checkpoint
+          plus wat sindsdien gepland en geboekt is, en je contant geld. Klopt een nieuw checkpoint
           niet met het verwachte saldo, dan mist er iets of staat iets verkeerd.
         </p>
       </div>
@@ -211,32 +214,36 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
           Boek ze opnieuw als uitgave, inkomst, spaaroverboeking of vaste post.
         </p>
       )}
-      <SaldoView views={views} selected={selected.key} />
-      <Card>
-        <CardHeader>
-          <CardTitle>Checkpoint</CardTitle>
-          <CardDescription>
-            Vul het echte saldo in zoals je bank het toont. Met een tijd tellen
-            uitgaven later die dag erna; zonder tijd geldt het einde van de dag.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <CheckpointForm
-            accounts={views.map((view) => ({
-              key: view.key,
-              label: view.label,
-              account: view.account,
-              savingsAccountId: view.savingsAccountId,
-              expected: Object.fromEntries(
-                view.points.map((point) => [point.date, point.balance]),
-              ),
-            }))}
-            key={selected.key}
-            initialKey={selected.key}
-            today={isoDay(today)}
-          />
-        </CardContent>
-      </Card>
+      <SaldoView views={views} selected={cashSelected ? CASH_KEY : selected.key} cashBalance={cash.balance} />
+      {cashSelected ? (
+        <CashSection entries={cash.entries} today={isoDay(today)} />
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Checkpoint</CardTitle>
+            <CardDescription>
+              Vul het echte saldo in zoals je bank het toont. Met een tijd tellen
+              uitgaven later die dag erna; zonder tijd geldt het einde van de dag.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CheckpointForm
+              accounts={views.map((view) => ({
+                key: view.key,
+                label: view.label,
+                account: view.account,
+                savingsAccountId: view.savingsAccountId,
+                expected: Object.fromEntries(
+                  view.points.map((point) => [point.date, point.balance]),
+                ),
+              }))}
+              key={selected.key}
+              initialKey={selected.key}
+              today={isoDay(today)}
+            />
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Checkpoints</CardTitle>
