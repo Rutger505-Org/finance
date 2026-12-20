@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
     { source: "/vaste-lasten", destination: "/posten", permanent: false },
     { source: "/uitjes", destination: "/uitgaven/uitjes", permanent: false },
     { source: "/uitgaven/uitjes/overzicht", destination: "/uitgaven", permanent: false },
+    { source: "/contant", destination: "/saldo?rekening=contant", permanent: false },
     { source: "/tegenrekeningen", destination: "/uitgaven/tegenrekeningen", permanent: false },
   ],
   typescript: {

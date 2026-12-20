@@ -11,6 +11,9 @@ const ACCOUNT_KEYS: Record<Exclude<BalanceAccount, "savings">, string> = {
   buffer: "buffer",
 };
 
+/** `?rekening=` value of the cash (wallet) view: not a checkpoint account, movements instead. */
+export const CASH_KEY = "contant";
+
 /** URL value of an account: "lopend", "vast", "buffer" or "spaar-<id>". */
 export const accountKey = (account: BalanceAccount, savingsAccountId: number | null): string =>
   account === "savings" ? `spaar-${savingsAccountId}` : ACCOUNT_KEYS[account];
