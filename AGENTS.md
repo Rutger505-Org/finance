@@ -90,5 +90,4 @@ docker compose up -d --build                    # prod image + migrate service, 
 - Pages/routes need `export const dynamic = "force-dynamic"` (build runs without DB, `SKIP_ENV_VALIDATION=1`).
 - Excluded categories and pot spendings stay out of spending totals/charts but count in balances; cash spendings count in stats but not on the current account.
 - Linked items: deleting an income/expense/transfer with booked lines or with a transfer taking its amount is a 409/400 by design; don't loosen.
-- Stale wording: "JSON editor" in README/`schemas.ts` = the removed `/json` page; config is `GET|PUT /api/v1/config`.
 - Prod: MetalLB `192.168.178.234`, behind homelab Caddy at https://finance.homelab.rutgerpronk.com (LAN + tailnet).
