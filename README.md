@@ -76,7 +76,7 @@ bun test && bun run typecheck && bun run lint
 bun db:generate     # after changing src/server/db/schema.ts
 ```
 
-Pure calculation code is in `src/lib/finance`, database access in `src/server/finance/repository.ts`. Validation (zod, `src/lib/finance/schemas.ts`) is shared by the API, the forms and the JSON editor.
+Pure calculation code is in `src/lib/finance`, database access in `src/server/finance/repository.ts`. Validation (zod, `src/lib/finance/schemas.ts`) is shared by the API, the forms and `PUT /api/v1/config`.
 
 ## Deploy
 

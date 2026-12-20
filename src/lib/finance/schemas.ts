@@ -3,7 +3,7 @@ import { daysInMonth, isValidIsoDate } from "./dates";
 
 /**
  * Validation for everything that goes into the database: the REST API, the
- * forms and the raw JSON editor all use these schemas. Amounts are euros here;
+ * forms and `PUT /api/v1/config` all use these schemas. Amounts are euros here;
  * the database stores cents.
  */
 
