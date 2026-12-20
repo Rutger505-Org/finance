@@ -1,15 +1,94 @@
-# finance
+# finance: agent notes
 
-Personal finance app (Next.js + SQLite/Drizzle, no auth). What it calculates, dev commands, Docker, deploy: README.md. API spec: `/api/v1/openapi.json`.
+Personal finance app: Next.js 16 (App Router) + SQLite/Drizzle on bun, no auth, one user. README = domain spec (what every number means, every API route, pages, Docker, deploy); this file = where and how to change things.
+
+## Commands
+
+```bash
+bun install --frozen-lockfile --silent
+LOG_LEVEL=warn bun test --only-failures         # all tests (~1 s), prints failures + summary only
+bun test src/lib/finance/cash.test.ts           # one file
+bun test -t "only one main income"              # tests matching a name
+bun run --silent typecheck                      # tsc --noEmit, ~15 s
+bun run --silent lint                           # eslint --max-warnings 0, ~30 s
+bun db:generate                                 # after changing src/server/db/schema.ts; commit SQL + drizzle/meta
+bun db:migrate                                  # creates/updates ./data/db.sqlite
+bun dev                                         # http://localhost:3000; --port N for another
+DATABASE_SQLITE_PATH=/tmp/f.sqlite bun db:migrate && DATABASE_SQLITE_PATH=/tmp/f.sqlite bun dev --port 3917   # throwaway DB
+docker compose up -d --build                    # prod image + migrate service, http://localhost:3000
+```
+
+- CI (`.github/workflows/code-quality.yaml`) = lint + typecheck + test; then deploy on main.
+
+## Map
+
+- `src/server/db/schema.ts`: all drizzle tables (`scenario`, `income`, `expense`, `savingsAccount`, `savingsTransfer`, `pot`, `bufferWithdrawal`, `cashMovement`, `balance` (checkpoints), `settings` (single row id 1), `category`, `outing`, `counterparty`, `counterpartyAlias`, `spending`, `oneOffIncome`, `bookedLine`). Amounts in cents, cycles JSON. `src/server/db/index.ts` `db` (bun:sqlite, WAL).
+- `drizzle/NNNN_*.sql` + `drizzle/meta/`: generated migrations; run on every start (compose `migrate` service, k8s init container in `deploy/main.tf`).
+- `src/lib/finance/schemas.ts`: zod for every input/output: `xCreate`, `xPatch` (partial), `xDto`, `xFilter`, `booking`/`bookings`/`rebook`, `configSchema`, `settingsSchema`, `formatIssues`. All `strictObject`; euros, `YYYY-MM-DD`, `HH:MM`.
+- `src/server/finance/repository.ts` `createRepository(db)`: all DB access + DB-bound rules; `xDto(row)` / `xValues(input)` convert cents↔euros; `list/get/create/update/deleteX`, `book`/`rebook`/`prepareBooking`, `reconcile` (= inner `reconcileAccount`: builds `changes` per account → lib `reconcile`), `planInput` → `overview`, `getConfig`/`replaceConfig`, `potsSummary`, `cashSummary`. Throws `HttpError` (404 `notFound`, 409 `conflict`, 400). `src/server/finance/index.ts`: app-wide `repository`, `today()` (TIME_ZONE), `hasBufferAccount`.
+- `src/lib/finance/` pure calculations (no DB, "today" passed in, `Day` = day number from `dates.ts` `parseDay`/`isoDay`), each with `*.test.ts`:
+  - `plan.ts` reserve/required balance, `resolveTransfers` (auto/fixed/income), `buildOverview`; `schedule.ts` cycles (`occurrencesBetween`, `withinBounds`); `serialize.ts` overview → API JSON.
+  - `balances.ts` `reconcile`, `planChanges`, `ChangeKind`, `accountLabel`; `period.ts` termijn (`selectedPeriod`, `periodRange`, `mainIncome`, `TERMIJN_PARAM`).
+  - `spending.ts` counting rule (`countingDate`, `inCountingRange`, `counted`, `fromPot`, `sum`); `spending-overview.ts` `termijnSpendings`; `insights.ts` dashboard stats.
+  - `outing-calendar.ts` agenda/heat; `outing-overview.ts` per-kind totals, recurring rows; `outing-trend.ts` recurring names/trend/nights; `outing-trips.ts`.
+  - `savings.ts` `summarizeSavings` (spread, start date); `savings-projection.ts` Spaargeld chart; `pots.ts` contributions/balance/`toWithdraw`; `cash.ts` `cashTimeline`, `cashBalanceAt`.
+- `src/lib/`: `format.ts` (`money`, dates, `periodLabel`, `parseAmount`), `colors.ts` (`PALETTE`, `assignColors`, outing color keys), `chart.ts` (ticks/scales), `url.ts` (`param`, `withParams`), `scenario.ts` + `src/server/scenario.ts` `selectedScenario` (URL → cookie → real).
+- `src/app/api/v1/<resource>/route.ts` + `[id]/route.ts`: thin REST handlers; `src/server/http.ts` `handle` (ZodError→400, HttpError→status), `json`, `noContent`, `readJson`, `parseId`, `IdContext`. Spec: `src/server/openapi.ts` (`crud(tag, plural, item)`, `components.schemas` from zod) served at `/api/v1/openapi.json`. Also `api/health`, `api/update` (`src/server/update.ts`, banner `src/components/update-banner.tsx`).
+- `src/app/actions.ts`: server actions for the forms (`saveX(id|null, input)`, `deleteX`, `addX`) via `run()`: same schemas + repository, Dutch `ActionResult`, `revalidatePath("/", "layout")`. Field errors: `src/components/issues.tsx`.
+- Pages (server components, read `repository` directly, `dynamic = "force-dynamic"`); nav in `src/app/layout.tsx` `links`, Uitgaven tabs in `src/app/uitgaven/layout.tsx`:
+  - `/` `page.tsx` dashboard, cards in `src/app/_components/overview/`; `/posten` incomes/expenses/transfers/scenarios, components in `src/app/_components/items/` (`item-form`, `items-section`, `transfers-card`, `settings-form`, `scenario-bar`, `fixed-account-card`).
+  - `/saldo` (`_components/saldo-view`, checkpoint form/list), `/spaargeld`, `/potjes`, `/contant`: page-local components next to `page.tsx`.
+  - `/uitgaven` overview + `_components/` (spending form/list, outing kinds); subpages `losse-inkomsten`, `uitjes` (+ `[id]`, `verloop`, `_components/` calendar, recurring table, loose outings), `tegenrekeningen`, `categorieen`.
+- `src/components/charts` (`PieChart`, `LineChart`, `MultiLineChart`, `EventLineChart`, `TermijnChart`, `BalanceChart`, `XYChart`, `ChartEmpty`), `src/components/pickers` (`TermijnPicker`, `TermijnHeader`, `ScenarioPicker`, `ParamPicker`, `Segmented`), `src/components/ui` shadcn, `add-toggle.tsx` (Toevoegen collapse).
+- `src/server/log.ts` `logger(scope)`; `src/env.ts` env (`DATABASE_SQLITE_PATH`, `TIME_ZONE`, `LOG_LEVEL`); `deploy/` OpenTofu (MetalLB, PVC, migrate init container); `Dockerfile` + `compose.yaml`.
+
+## Data flow
+
+- Read: page → `repository.listX()`/`overview()`/`reconcile()` → pure `src/lib/finance` fn (passed `today()`) → cards/charts. Selection (termijn, scenario, account, view) only from URL params via `param()`.
+- Write (UI): client form → `actions.ts` `saveX` → `xCreate|xPatch.parse` → repository → `revalidatePath`.
+- Write (API/agent): `route.ts` → `handle` → schema parse → repository → `json`. Bookings: `POST /bookings` → `book` → `prepareBooking` per target, all-or-nothing, line keys in `bookedLine`.
+- Money: cents in DB, euros everywhere above the repository.
+
+## Recipes
+
+- **New field on an entity** (e.g. outing `endDate`, scenario `startDate`, spending `cash`): column in `schema.ts` → `bun db:generate` → field in the zod `xFields`/`xCreate` (`xPatch`/`xDto` follow if built from the same fields) → repository `xDto` + `xValues` (cents!) and any rule → form in the page's `_components/` (+ action if signature changes) → `openapi.ts` only if hand-written path docs mention it → README section. Income/expense/pot fields also flow through `configSchema`; check `replaceConfig`. Test: `repository.test.ts` (create/patch/round trip), `schemas.test.ts` for validation.
+- **New entity + REST CRUD** (e.g. pots, cash movements): table + migration → `xCreate/xPatch/xDto/xFilter` in schemas → repository `listX/getX/createX/updateX/deleteX` (+ `xDto`) → `src/app/api/v1/<plural>/route.ts` + `[id]/route.ts` copied from `pots/` → `openapi.ts`: `...crud(...)` or explicit paths + `components.schemas` entries → `actions.ts` `saveX`/`deleteX` → page/form → README "API" list. Test: `repository.test.ts`.
+- **New money movement on an account** (like cash deposit, buffer withdrawal, savings transfer): entity as above → change in `reconcileAccount` with a `ChangeKind` (`balances.ts`) + label in `src/app/saldo/page.tsx` → free to spend / `toWithdrawAt` if it affects them → booking target: zod variant in `booking` + `bookingTarget`, `prepareX` + `insertBooking`, delete frees its lines → openapi `Bookings` + README "Bookings". Test: `repository.test.ts` (book, rebook, reconcile), lib test if `balances.ts`/`cash.ts` change.
+- **New calculation**: pure fn in the matching `src/lib/finance/*.ts` (or new module + `*.test.ts`), dates as `Day`, today as a param; the page/repository calls it. Never compute in a component or route. Spending totals go through `counted`/`countingDate` (excluded categories, pot spendings out). Test: sibling `*.test.ts` with `parseDay("…")` dates.
+- **New page**: `src/app/<dutch-route>/page.tsx` (server, `force-dynamic`, `metadata.title`) → link in `layout.tsx` `links` (or `uitgaven/layout.tsx` tabs) → layout order pickers → charts → tables/forms; components next to it (`_components/` once several). README "Using it" UI list.
+- **New chart / card**: use `@/components/charts` + `assignColors`/`PALETTE`; a missing chart type goes into `src/components/charts/` (export in `index.ts`), never page-local. Empty state `ChartEmpty`. Axis/scale math in `src/lib/chart.ts` (`chart.test.ts`).
+- **New picker / URL state**: `ParamPicker`/`Segmented` with a `*_PARAM` const; page reads `param(await searchParams, X_PARAM)`; links via `withParams`/`periodHref` to keep other params.
+- **New API query filter**: `xFilter` in schemas → route parses `Object.fromEntries(url.searchParams)` like `spendings/route.ts` → repository `listX(filter)` → openapi params (`spendingPaths` style) → README.
 
 ## Rules
-- **Merge to main**: no PRs, never commit on `main` itself: branch in a worktree `../finance-<name>`, commit there, then in the main checkout `git pull --ff-only && git merge --no-ff <branch> && git push`; every push to main deploys production (shared workflow in kubernetes-infrastructure, no PR previews, no path filters: docs pushes deploy too).
-- **Public repo**: never put real personal data (names, amounts, pay days, IBANs, places, outings) in code, tests, fixtures, placeholders or commit messages. Mock data only (Salaris 500, Telefoon 20, IBAN NL91ABNA0417164300). Check the diff before pushing.
-- **No import feature** in the app: an agent reads bank exports and books lines through the API (README "Bookings").
-- **Compose must work from a fresh clone**: someone runs it on their own laptop (Docker Desktop, own empty DB, migrations on every start, update banner via `.git` build context). Test with the local `finance` image removed.
-- **Page layout**: pickers (URL) → charts → tables/forms; shared charts/pickers/colors/counting rule only.
-- **Before committing**: `bun test && bun run typecheck && bun run lint`; `bun db:generate` after changing `src/server/db/schema.ts`.
 
-## Layout
-- Pure calculations `src/lib/finance`, DB access `src/server/finance/repository.ts`, zod schemas `src/lib/finance/schemas.ts` (shared by API, forms, JSON editor).
-- Prod: MetalLB `192.168.178.234`, behind homelab Caddy at https://finance.homelab.rutgerpronk.com (LAN + tailnet). SQLite on a `local-path` PVC, no backups.
+- **Merge to main**: no PRs, never commit on `main` itself: branch in a worktree `../finance-<name>`, commit there, then in the main checkout `git pull --ff-only && git merge --no-ff <branch> && git push`. Every push to main deploys production (shared workflow in kubernetes-infrastructure, no PR previews, no path filters: docs pushes deploy too).
+- **Public repo**: never real personal data (names, amounts, pay days, IBANs, places, outings) in code, tests, fixtures, placeholders or commit messages. Mock data only (Salaris 500, Telefoon 20, IBAN NL91ABNA0417164300). Check the diff before pushing.
+- **No import feature** in the app: an agent reads bank exports and books lines through the API (`POST /api/v1/bookings`, README "Bookings"). No statement parsing here.
+- **Compose must work from a fresh clone**: someone runs it on their own laptop (Docker Desktop, own empty DB, migrations on every start, update banner via `.git` build context). Test from a fresh `git clone` with the local `finance` image removed.
+- **Page layout**: pickers (state in URL) → charts → tables/forms; shared charts/pickers/colors (`src/lib/colors.ts`)/counting rule only, no one-off versions.
+- **Before committing**: `bun test && bun run typecheck && bun run lint`; `bun db:generate` after changing `schema.ts`.
+- **Docs**: calculation, API or UI change → README section in the same change. Moving/renaming a file, component or key symbol → update the Map/Recipes here in the same change (a stale map is worse than none).
+- UI text, routes and query params Dutch (`/uitgaven`, `?termijn=`, `?rekening=`); code, API, docs, commits English.
+- Logs (`logger`): ids and decisions only, never amounts, descriptions or IBANs.
+
+## Testing
+
+- `repository.test.ts` runs every `drizzle/` migration on an in-memory bun:sqlite per test: a missing/broken migration fails there. Fixed `today = parseDay("2026-10-25")`.
+- Lib tests: plain unit tests on `Day` values; no UI/e2e tests. Check UI on the dev server with a throwaway DB (Commands) and mock data; API via `curl -s localhost:<port>/api/v1/...`.
+- Compose: `git clone` to `/tmp`, `docker compose -p <name> up -d --build`, `curl /api/health`, then `down -v` + `docker rmi finance`.
+
+## Pitfalls
+
+- Cents vs euros: schema columns are cents, everything else euros. Convert only in repository `xDto`/`xValues` (`toCents`/`toEuros`).
+- zod `strictObject`: an unknown key is a 400, so a new field missing from the schema breaks the API and `PUT /config`.
+- Parallel branches can both generate `NNNN_*.sql` with the same number (happened: pots vs scenario start date). After merging main: drop your migration + its snapshot/journal entry, `bun db:generate` again. Never edit a migration already on main.
+- Prod SQLite (`local-path` PVC) has no backups: migrations must not lose data; check drizzle's table-rebuild SQL for column changes.
+- Prod image installs its own pinned `drizzle-kit@0.31.1 drizzle-orm@0.43.1` for migrations (Dockerfile), not the package.json versions.
+- `docker compose build` fails inside a git worktree (`.git` is a file, the `git-dir` context needs a directory): test compose from a real clone.
+- "Today" = `today()` (TIME_ZONE calendar day); never `new Date()` in `src/lib/finance`.
+- Pages/routes need `export const dynamic = "force-dynamic"` (build runs without DB, `SKIP_ENV_VALIDATION=1`).
+- Excluded categories and pot spendings stay out of spending totals/charts but count in balances; cash spendings count in stats but not on the current account.
+- Linked items: deleting an income/expense/transfer with booked lines or with a transfer taking its amount is a 409/400 by design; don't loosen.
+- Stale wording: "JSON editor" in README/`schemas.ts` = the removed `/json` page; config is `GET|PUT /api/v1/config`.
+- Prod: MetalLB `192.168.178.234`, behind homelab Caddy at https://finance.homelab.rutgerpronk.com (LAN + tailnet).
