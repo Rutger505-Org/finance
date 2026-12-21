@@ -1,4 +1,4 @@
-import { amountAt, changeFrom, constantAmount, type Amounts } from "@/lib/finance/amounts";
+import { amountAt, changeFrom, constantAmount, parseAmounts, type Amounts } from "@/lib/finance/amounts";
 import { isoDay, type Day } from "@/lib/finance/dates";
 import {
   planChanges,
@@ -135,8 +135,7 @@ const storedAmounts = (amounts: AmountsInput): StoredAmounts =>
 const amountsDto = (stored: StoredAmounts): AmountsInput =>
   stored.map((entry) => ({ from: entry.from, amount: toEuros(entry.amount) }));
 /** A stored timeline (cents, ISO) as the plan's (cents, days). */
-const planAmounts = (stored: StoredAmounts): Amounts =>
-  stored.map((entry) => ({ from: entry.from === null ? null : parseDay(entry.from), amount: entry.amount }));
+const planAmounts = (stored: StoredAmounts): Amounts => parseAmounts(stored);
 const storedPlanAmounts = (amounts: Amounts): StoredAmounts =>
   amounts.map((entry) => ({ from: entry.from === null ? null : isoDay(entry.from), amount: entry.amount }));
 

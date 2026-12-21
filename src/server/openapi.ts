@@ -191,7 +191,7 @@ function potPaths() {
   type Ops = Record<"get" | "post" | "delete", { summary: string }>;
   Object.assign((paths["/api/v1/pots"] as unknown as Ops).get, {
     summary:
-      "List pots: virtual parts of the buffer account for irregular purchases. Every termijn (pay period of the main income) from `from` on a pot gets `amountPerTerm`; spendings with its `potId` come off it.",
+      "List pots: virtual parts of the buffer account for irregular purchases. Every termijn (pay period of the main income) from `from` on a pot gets the amount of its `amounts` timeline valid on the termijn's first day; spendings with its `potId` come off it. Create takes `amounts` or `amountPerTerm` (one amount); PATCH takes `amounts` (replace) or `amountPerTerm` + `amountFrom` (a change from that date, default today).",
   });
   Object.assign((paths["/api/v1/pots/{id}"] as unknown as Ops).delete, {
     summary: "Delete a pot; its spendings stay, without pot (they count as normal spendings again)",
@@ -290,7 +290,7 @@ export function openApiDocument() {
           tags: ["Config"],
           summary: "Replace settings, incomes, expenses and pots",
           description:
-            "Items with an id update that record, items without one are created, records missing from the document are deleted. Without `pots` the pots stay as they are (a deleted pot's spendings lose it); without `settings.bufferIban` the saved one stays. Balances are not touched.",
+            "Items with an id update that record, items without one are created, records missing from the document are deleted. Incomes, expenses and pots come with their `amounts` timeline; an item may give the one-amount shortcut (`amount`, pots `amountPerTerm`) instead. Without `pots` the pots stay as they are (a deleted pot's spendings lose it); without `settings.bufferIban` the saved one stays. Balances are not touched.",
           requestBody: body("Config"),
           responses: { "200": ok("Config"), ...errors },
         },
@@ -300,7 +300,7 @@ export function openApiDocument() {
         put: {
           tags: ["Settings"],
           summary:
-            "Replace the transfer settings. A transfer's `account` is `fixed` (default) or `buffer`; `auto` on a buffer transfer is the active pots' contributions per termijn, spread over the auto buffer transfers. `bufferIban` omitted keeps the saved one.",
+            "Replace the transfer settings. A transfer's `amount` is `auto`, euros, an amount timeline (`[{ from, amount }]`, a fixed amount that changes from a date; one that never changes is stored as euros) or `{ income }`. Its `account` is `fixed` (default) or `buffer`; `auto` on a buffer transfer is the active pots' contributions per termijn, spread over the auto buffer transfers. `bufferIban` omitted keeps the saved one.",
           requestBody: body("Settings"),
           responses: { "200": ok("Settings"), ...errors },
         },

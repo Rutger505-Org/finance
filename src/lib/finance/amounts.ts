@@ -52,9 +52,6 @@ export function compactAmounts(amounts: Amounts): Amounts {
   return amounts.filter((entry, index) => index === 0 || entry.amount !== amounts[index - 1].amount);
 }
 
-export const mapAmounts = (amounts: Amounts, f: (amount: number) => number): Amounts =>
-  amounts.map((entry) => ({ from: entry.from, amount: f(entry.amount) }));
-
 /** A timeline with ISO `from` dates (API, forms) as days. */
 export const parseAmounts = (amounts: { from: string | null; amount: number }[]): Amounts =>
   amounts.map((entry) => ({ from: entry.from === null ? null : parseDay(entry.from), amount: entry.amount }));
