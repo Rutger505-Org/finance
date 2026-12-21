@@ -4,6 +4,7 @@ import type {
   CounterpartyHandling,
   Cycle,
   PlanLinkKind,
+  PotKind,
   SavingsWithdrawal,
   Settings,
 } from "@/lib/finance/schemas";
@@ -111,12 +112,15 @@ export const savingsTransfer = sqliteTable(
 );
 
 /**
- * A pot: a virtual part of the buffer account for irregular purchases. Every termijn from `from` on it gets the
- * amount of `amounts` valid on the termijn's first day; spendings with its `potId` come off it.
+ * A pot. Every termijn from `from` on it gets the amount of `amounts` valid on the termijn's first day; spendings
+ * with its `potId` come off it. `saving`: a virtual part of the buffer account, its balance carries over and its
+ * spendings come back from the buffer. `running`: a budget per termijn paid from the current account, resets every
+ * termijn.
  */
 export const pot = sqliteTable("pot", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
+  kind: text("kind").$type<PotKind>().notNull().default("saving"),
   amounts: amounts(),
   /** YYYY-MM-DD: the termijn containing it is the first to contribute. */
   from: text("from_date").notNull(),
@@ -127,6 +131,27 @@ export const pot = sqliteTable("pot", {
   note: text("note"),
   ...timestamps,
 });
+
+/** Real money moved from the current account to the buffer account for a saving pot, outside the plan. Always positive. */
+export const potTopUp = sqliteTable(
+  "pot_top_up",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** A pot with top-ups can't be deleted (they are real money on the buffer account). */
+    potId: integer("pot_id")
+      .notNull()
+      .references(() => pot.id),
+    /** YYYY-MM-DD */
+    date: text("date").notNull(),
+    /** HH:MM, as `spending.time`. */
+    time: text("time"),
+    amount: integer("amount").notNull(),
+    description: text("description").notNull(),
+    note: text("note"),
+    ...timestamps,
+  },
+  (table) => [index("pot_top_up_pot_idx").on(table.potId), index("pot_top_up_date_idx").on(table.date)],
+);
 
 /** Real money moved from the buffer account back to the current account. Always positive. Not per pot. */
 export const bufferWithdrawal = sqliteTable(
@@ -193,6 +218,8 @@ export const settings = sqliteTable("settings", {
   transfers: text("transfers", { mode: "json" }).$type<Settings["transfers"]>().notNull(),
   /** Uppercase without spaces. */
   bufferIban: text("buffer_iban"),
+  /** YYYY-MM-DD: from this date every spending should have a pot; null = no warnings. */
+  potsFrom: text("pots_from"),
   updatedAt: timestamps.updatedAt,
 });
 
@@ -296,7 +323,7 @@ export const oneOffIncome = sqliteTable(
 
 /**
  * A statement line that has been booked: as (part of) a spending, one-off income, savings transfer, buffer
- * withdrawal or cash withdrawal, linked to a
+ * withdrawal, cash movement or pot top-up, linked to a
  * plan occurrence, or skipped (old data only). Exactly one of those per line. Lines themselves aren't stored.
  */
 export const bookedLine = sqliteTable(
@@ -323,6 +350,7 @@ export const bookedLine = sqliteTable(
       onDelete: "cascade",
     }),
     cashMovementId: integer("cash_movement_id").references(() => cashMovement.id, { onDelete: "cascade" }),
+    potTopUpId: integer("pot_top_up_id").references(() => potTopUp.id, { onDelete: "cascade" }),
     /**
      * Linked to a plan occurrence (see `planLink`): `planIncomeId` for income, `planExpenseId` for expense and
      * refund, `planTransfer` (name in settings) for transfer, each with `planDate`; fixed has none of them.
@@ -344,6 +372,7 @@ export const bookedLine = sqliteTable(
     index("booked_line_savings_transfer_idx").on(table.savingsTransferId),
     index("booked_line_buffer_withdrawal_idx").on(table.bufferWithdrawalId),
     index("booked_line_cash_movement_idx").on(table.cashMovementId),
+    index("booked_line_pot_top_up_idx").on(table.potTopUpId),
     index("booked_line_plan_idx").on(table.planKind),
   ],
 );

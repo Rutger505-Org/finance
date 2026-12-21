@@ -19,6 +19,8 @@ import {
   outingPatch,
   potCreate,
   potPatch,
+  potTopUpCreate,
+  potTopUpPatch,
   savingsAccountCreate,
   savingsAccountPatch,
   savingsTransferCreate,
@@ -232,6 +234,30 @@ export async function savePot(id: number | null, input: unknown) {
 /** Its spendings stay, without pot. */
 export async function deletePot(id: number) {
   return run(() => repository.deletePot(id));
+}
+
+/** A top-up of a saving pot: money from the current to the buffer account. */
+export async function savePotTopUp(id: number | null, input: unknown) {
+  return run(
+    () =>
+      id === null
+        ? repository.createPotTopUp(potTopUpCreate.parse(input), today())
+        : repository.updatePotTopUp(id, potTopUpPatch.parse(input), today()),
+    "Bijstorting opgeslagen",
+  );
+}
+
+/** Its statement lines count as not booked again. */
+export async function deletePotTopUp(id: number) {
+  return run(() => repository.deletePotTopUp(id));
+}
+
+/** Only `potsFrom` (YYYY-MM-DD or null); the other settings stay. */
+export async function savePotsFrom(potsFrom: string | null) {
+  return run(
+    () => repository.putSettings(settingsSchema.parse({ transfers: repository.getSettings().transfers, potsFrom })),
+    "Opgeslagen",
+  );
 }
 
 export async function addBufferWithdrawal(input: unknown) {

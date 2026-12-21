@@ -13,6 +13,7 @@ import type { BalanceAccount } from "./schemas";
  * - fromSavings, toSavings: the current account's side of a savings transfer
  * - toBuffer (a buffer transfer from the settings), fromBuffer (a buffer withdrawal): the current account's side
  * - toCash (a cash withdrawal, e.g. ATM), fromCash (a cash deposit): the current account
+ * - toPot, potTopUp: a manual top-up of a saving pot, the current account's and the buffer account's side
  * - fromCurrent, toCurrent: the savings or buffer account's side; withdrawal (planned, after today): a savings account
  * - unplannedTransfer: a bank line moving money between the current and fixed-costs account outside the plan
  *   (both accounts)
@@ -31,6 +32,8 @@ export type ChangeKind =
   | "fromBuffer"
   | "toCash"
   | "fromCash"
+  | "toPot"
+  | "potTopUp"
   | "fromCurrent"
   | "toCurrent"
   | "withdrawal"

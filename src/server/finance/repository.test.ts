@@ -882,6 +882,7 @@ describe("repository", () => {
         savingsTransferId: null,
         bufferWithdrawalId: null,
         cashMovementId: null,
+        potTopUpId: null,
         plan: null,
         skip: null,
       },
@@ -894,6 +895,7 @@ describe("repository", () => {
         savingsTransferId: null,
         bufferWithdrawalId: null,
         cashMovementId: null,
+        potTopUpId: null,
         plan: null,
         skip: null,
       },
@@ -906,6 +908,7 @@ describe("repository", () => {
         savingsTransferId: null,
         bufferWithdrawalId: null,
         cashMovementId: null,
+        potTopUpId: null,
         plan: { kind: "fixed" },
         skip: null,
       },
@@ -966,6 +969,7 @@ describe("repository", () => {
       savingsTransferId: null,
       bufferWithdrawalId: null,
       cashMovementId: null,
+      potTopUpId: null,
       plan: null,
       skip: null,
     });
@@ -1059,6 +1063,7 @@ describe("pots and the buffer account", () => {
     expect(kleding).toEqual({
       id: kleding.id,
       name: "Kleding",
+      kind: "saving",
       amounts: [{ from: null, amount: 20 }],
       from: "2026-10-25",
       until: null,
@@ -1079,7 +1084,8 @@ describe("pots and the buffer account", () => {
     expect(jas.potId).toBe(kleding.id);
     expect(snack.potId).toBeNull();
     expect(repository.listSpendings({ potId: kleding.id }).map((s) => s.description)).toEqual(["Jas"]);
-    expect(counted(repository.listSpendings(), repository.listCategories()).map((s) => s.description)).toEqual(["Snack"]);
+    // Pot spendings count in spending stats like any spending.
+    expect(counted(repository.listSpendings(), repository.listCategories()).map((s) => s.description)).toEqual(["Snack", "Jas"]);
     expect(() => repository.createSpending({ description: "x", amount: 1, potId: 999 }, today)).toThrow("potId: pot 999");
     expect(() => repository.updateSpending(snack.id, { potId: 999 })).toThrow("potId: pot 999");
 
@@ -1159,9 +1165,9 @@ describe("pots and the buffer account", () => {
       ["Oud", 0, 0, 0, 0],
     ]);
     expect(summary.pots[1].perTerm).toEqual([
-      { start: "2026-08-25", end: "2026-09-24", contributed: 20, spent: 0 },
-      { start: "2026-09-25", end: "2026-10-24", contributed: 20, spent: 60 },
-      { start: "2026-10-25", end: "2026-11-24", contributed: 20, spent: 0 },
+      { start: "2026-08-25", end: "2026-09-24", contributed: 20, toppedUp: 0, spent: 0 },
+      { start: "2026-09-25", end: "2026-10-24", contributed: 20, toppedUp: 0, spent: 60 },
+      { start: "2026-10-25", end: "2026-11-24", contributed: 20, toppedUp: 0, spent: 0 },
     ]);
     expect(summary.buffer).toEqual({
       pots: 30,
@@ -1435,5 +1441,198 @@ describe("amount timeline migration", () => {
     expect(JSON.parse(amounts("income"))).toEqual([{ from: null, amount: 50000 }]);
     expect(JSON.parse(amounts("expense"))).toEqual([{ from: null, amount: 2050 }]);
     expect(JSON.parse(amounts("pot"))).toEqual([{ from: null, amount: 2000 }]);
+  });
+});
+
+describe("pot kinds", () => {
+  const line = (key: string, date: string, amount: number) => ({ key, date, amount });
+  const bufferSettings = {
+    transfers: [
+      { name: "Vaste lasten", cycle: monthly(25), amount: "auto" as const },
+      { name: "Naar buffer", cycle: monthly(26), amount: "auto" as const, account: "buffer" as const },
+    ],
+  };
+
+  test("kind defaults to saving; it can change until spendings or top-ups are linked", () => {
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20 }, today);
+    expect(kleding.kind).toBe("saving");
+    const boodschappen = repository.createPot({ name: "Boodschappen", kind: "running", amountPerTerm: 200 }, today);
+    expect(boodschappen.kind).toBe("running");
+
+    expect(repository.updatePot(kleding.id, { kind: "running" }, today).kind).toBe("running");
+    expect(repository.updatePot(kleding.id, { kind: "saving" }, today).kind).toBe("saving");
+
+    repository.createSpending({ description: "Melk", amount: 2, potId: boodschappen.id }, today);
+    expect(() => repository.updatePot(boodschappen.id, { kind: "saving" }, today)).toThrow(HttpError);
+    expect(() => repository.updatePot(boodschappen.id, { kind: "saving" }, today)).toThrow("kind can't change");
+    expect(repository.updatePot(boodschappen.id, { kind: "running", name: "Eten" }, today).name).toBe("Eten");
+
+    repository.createPotTopUp({ potId: kleding.id, amount: 10, description: "Extra" }, today);
+    expect(() => repository.updatePot(kleding.id, { kind: "running" }, today)).toThrow("1 top-ups");
+  });
+
+  test("running pots: no buffer transfer, nothing to withdraw, balance resets every termijn", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    repository.putSettings(bufferSettings);
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20, from: "2026-09-01" }, today);
+    const boodschappen = repository.createPot(
+      { name: "Boodschappen", kind: "running", amountPerTerm: 200, from: "2026-09-01" },
+      today,
+    );
+    // Only the saving pot is moved to the buffer.
+    expect(repository.transfers(today).find((t) => t.name === "Naar buffer")?.amount).toBe(2000);
+
+    repository.createSpending({ description: "Jas", amount: 50, date: "2026-10-05", potId: kleding.id }, today);
+    repository.createSpending({ description: "Supermarkt", amount: 150, date: "2026-10-20", potId: boodschappen.id }, today);
+    repository.createSpending({ description: "Markt", amount: 30, date: "2026-10-25", potId: boodschappen.id }, today);
+
+    const summary = repository.potsSummary(today);
+    const running = summary.pots.find((p) => p.id === boodschappen.id)!;
+    expect(running).toMatchObject({ kind: "running", contributed: 600, spent: 180, toppedUp: 0, balance: 170 });
+    expect(running.current).toEqual({ start: "2026-10-25", end: "2026-11-24", contributed: 200, toppedUp: 0, spent: 30 });
+    expect(summary.buffer).toMatchObject({ pots: 10, toWithdraw: 50, perTerm: 20 });
+
+    repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
+    const overview = repository.overview(today);
+    expect(overview.current?.toWithdraw).toBe(5000);
+    expect(overview.current?.deductions.map((m) => [m.name, m.amount])).toEqual([["Naar buffer", 2000]]);
+  });
+
+  test("top-ups: crud, saving pots only, booked and rebooked, reconciled on both accounts, in the pot balance", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    repository.putSettings(bufferSettings);
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20, from: "2026-10-01" }, today);
+    const boodschappen = repository.createPot({ name: "Boodschappen", kind: "running", amountPerTerm: 200 }, today);
+
+    const hand = repository.createPotTopUp(
+      { potId: kleding.id, amount: 15, date: "2026-10-03", description: "Verjaardagsgeld" },
+      today,
+    );
+    expect(hand).toEqual({
+      id: hand.id,
+      potId: kleding.id,
+      date: "2026-10-03",
+      time: null,
+      amount: 15,
+      description: "Verjaardagsgeld",
+      note: null,
+    });
+    expect(() => repository.createPotTopUp({ potId: boodschappen.id, amount: 5, description: "x" }, today)).toThrow(
+      "running pot",
+    );
+    expect(() => repository.createPotTopUp({ potId: 999, amount: 5, description: "x" }, today)).toThrow("pot 999");
+    expect(() =>
+      repository.createPotTopUp({ potId: kleding.id, amount: 5, description: "x", date: "2026-11-01" }, today),
+    ).toThrow("future");
+    expect(repository.updatePotTopUp(hand.id, { amount: 25, time: "10:00" }, today)).toMatchObject({ amount: 25, time: "10:00" });
+    expect(() => repository.updatePotTopUp(hand.id, { potId: boodschappen.id }, today)).toThrow("running pot");
+
+    const [booked] = repository.book(
+      [{ lines: [line("t1", "2026-10-10", -40)], potTopUp: { potId: kleding.id, description: "Bijstorten" } }],
+      today,
+    );
+    expect(booked).toMatchObject({ potId: kleding.id, amount: 40, date: "2026-10-10" });
+    expect(repository.listBookedLines()[0].potTopUpId).toBe(booked!.id);
+    expect(() =>
+      repository.book([{ lines: [line("t2", "2026-10-11", 5)], potTopUp: { potId: kleding.id, description: "x" } }], today),
+    ).toThrow("[0].potTopUp.amount");
+    expect(() =>
+      repository.book(
+        [{ lines: [line("t3", "2026-10-11", -5)], potTopUp: { potId: boodschappen.id, description: "x" } }],
+        today,
+      ),
+    ).toThrow("[0].potTopUp.potId");
+    expect(() => repository.deleteBookedLine("t1")).toThrow("pot top-up");
+    expect(repository.listPotTopUps({ potId: kleding.id }).map((t) => t.amount)).toEqual([40, 25]);
+    expect(repository.listPotTopUps({ from: "2026-10-05" }).map((t) => t.amount)).toEqual([40]);
+
+    repository.createBalance({ account: "buffer", amount: 0, date: "2026-10-01" }, today);
+    repository.createBalance({ account: "current", amount: 0, date: "2026-10-01" }, today);
+    const buffer = repository.reconcile("buffer", null, parseDay("2026-10-01"), today, today);
+    expect(buffer.since.filter((c) => c.kind === "potTopUp").map((c) => [c.name, c.amount])).toEqual([
+      ["Kleding: Verjaardagsgeld", 2500],
+      ["Kleding: Bijstorten", 4000],
+    ]);
+    const current = repository.reconcile("current", null, parseDay("2026-10-01"), today, today);
+    expect(current.since.filter((c) => c.kind === "toPot").map((c) => c.amount)).toEqual([-2500, -4000]);
+
+    const pot = repository.potsSummary(today).pots.find((p) => p.id === kleding.id)!;
+    expect(pot).toMatchObject({ contributed: 40, toppedUp: 65, balance: 105 });
+    expect(pot.perTerm.map((t) => t.toppedUp)).toEqual([65, 0]);
+    expect(repository.potsSummary(today).buffer.pots).toBe(105);
+
+    const rebooked = repository.rebook(
+      { keys: ["t1"], booking: { potTopUp: { potId: kleding.id, description: "Opnieuw" } } },
+      today,
+    );
+    expect(repository.listPotTopUps().map((t) => t.id)).toEqual([rebooked!.id, hand.id]);
+    expect(() => repository.deletePot(kleding.id)).toThrow("has top-ups");
+    const config = repository.getConfig();
+    expect(() => repository.replaceConfig({ ...config, pots: [] }, today)).toThrow("has top-ups");
+
+    repository.deletePotTopUp(rebooked!.id);
+    expect(repository.listBookedLines()).toEqual([]);
+    expect(() => repository.deletePotTopUp(rebooked!.id)).toThrow("not found");
+    repository.deletePotTopUp(hand.id);
+    repository.deletePot(kleding.id);
+  });
+
+  test("config: kind kept when omitted for an existing pot, saving for a new one; a change with spendings is a 409", () => {
+    const boodschappen = repository.createPot({ name: "Boodschappen", kind: "running", amountPerTerm: 200 }, today);
+    repository.createSpending({ description: "Melk", amount: 2, potId: boodschappen.id }, today);
+    const config = repository.getConfig();
+    repository.replaceConfig(
+      { ...config, pots: [{ id: boodschappen.id, name: "Boodschappen", amountPerTerm: 200 }, { name: "Fiets", amountPerTerm: 10 }] },
+      today,
+    );
+    expect(repository.listPots().map((p) => [p.name, p.kind])).toEqual([
+      ["Boodschappen", "running"],
+      ["Fiets", "saving"],
+    ]);
+    expect(() =>
+      repository.replaceConfig(
+        { ...config, pots: [{ id: boodschappen.id, name: "Boodschappen", kind: "saving", amountPerTerm: 200 }] },
+        today,
+      ),
+    ).toThrow("pots[0].kind");
+  });
+
+  test("potsFrom: kept when omitted on PUT; withoutPot lists pot-less spendings paid from it", () => {
+    repository.putSettings({ ...bufferSettings, potsFrom: "2026-10-01" });
+    expect(repository.getSettings().potsFrom).toBe("2026-10-01");
+    repository.putSettings(bufferSettings);
+    expect(repository.getSettings().potsFrom).toBe("2026-10-01");
+    expect(repository.getConfig().settings.potsFrom).toBe("2026-10-01");
+
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20 }, today);
+    repository.createSpending({ description: "Oud", amount: 1, date: "2026-09-30" }, today);
+    repository.createSpending({ description: "Snack", amount: 2, date: "2026-10-01" }, today);
+    repository.createSpending({ description: "Jas", amount: 50, date: "2026-10-02", potId: kleding.id }, today);
+    expect(repository.listSpendings({ withoutPot: true }).map((s) => s.description)).toEqual(["Snack"]);
+    expect(repository.listSpendings({ withoutPot: false })).toHaveLength(3);
+
+    repository.putSettings({ ...bufferSettings, potsFrom: null });
+    expect(repository.listSpendings({ withoutPot: true })).toEqual([]);
+  });
+});
+
+describe("pot model migration", () => {
+  test("existing pots become saving pots, potsFrom starts empty", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const sqlite = new Database(":memory:");
+    const files = readdirSync("./drizzle").filter((file) => file.endsWith(".sql")).sort();
+    const run = (file: string) =>
+      readFileSync(`./drizzle/${file}`, "utf8")
+        .split("--> statement-breakpoint")
+        .forEach((statement) => sqlite.run(statement));
+    const at = files.findIndex((file) => file.startsWith("0022_"));
+    files.slice(0, at).forEach(run);
+    sqlite.run(
+      `INSERT INTO pot (name, amounts, from_date, created_at, updated_at) VALUES ('Kleding', '[{"from":null,"amount":2000}]', '2026-08-01', 0, 0)`,
+    );
+    sqlite.run(`INSERT INTO settings (id, transfers, updated_at) VALUES (1, '[]', 0)`);
+    files.slice(at).forEach(run);
+    expect(sqlite.query("SELECT kind FROM pot").get()).toEqual({ kind: "saving" });
+    expect(sqlite.query("SELECT pots_from FROM settings").get()).toEqual({ pots_from: null });
   });
 });

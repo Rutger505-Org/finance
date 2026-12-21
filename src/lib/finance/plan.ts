@@ -48,7 +48,7 @@ export interface PlanInput {
   incomes: PlanIncome[];
   expenses: PlanExpense[];
   transfers: PlanTransfer[];
-  /** Active pots; their contributions are what the auto buffer transfers move. */
+  /** Active pots; the saving pots' contributions are what the auto buffer transfers move. */
   pots?: PotInput[];
 }
 
@@ -192,7 +192,10 @@ export function neededPerYear(input: Pick<PlanInput, "expenses">, today: Day): n
   return runningExpenses(input.expenses, today).reduce((total, expense) => total + expensePerYear(expense, today), 0);
 }
 
-/** What the buffer transfers must move per year: the pots' contributions per termijn times termijnen per year. */
+/**
+ * What the buffer transfers must move per year: the saving pots' contributions per termijn times termijnen per year.
+ * Running pots are paid from the current account.
+ */
 export function bufferNeededPerYear(input: PlanInput, today: Day): number {
   const cycle = mainIncome(input.incomes)?.cycle;
   return potsPerTerm(input.pots ?? [], cycle, today) * termsPerYear(cycle);
@@ -203,7 +206,7 @@ export function bufferNeededPerYear(input: PlanInput, today: Day): number {
  * the auto transfers split what is left of the yearly need, the same amount
  * per transfer, rounded up to the cent. A linked income that is missing or
  * inactive gives 0. Per account: the fixed-costs account's need is its
- * expenses, the buffer account's the pots' contributions.
+ * expenses, the buffer account's the saving pots' contributions.
  */
 export function resolveTransfers(input: PlanInput, today: Day): TransferLine[] {
   const incomes = new Map(input.incomes.flatMap((income) => (income.id === undefined ? [] : [[income.id, income]])));
@@ -349,7 +352,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   const bufferNeeded = bufferNeededPerYear(input, today);
   if (bufferPerYear + 1 < bufferNeeded) {
     warnings.push(
-      `De overboekingen naar de buffer zijn te laag: de potjes krijgen gemiddeld ${(bufferNeeded / 1200).toFixed(2)} euro per maand, je boekt ${(bufferPerYear / 1200).toFixed(2)} euro over.`,
+      `De overboekingen naar de buffer zijn te laag: de spaarpotjes krijgen gemiddeld ${(bufferNeeded / 1200).toFixed(2)} euro per maand, je boekt ${(bufferPerYear / 1200).toFixed(2)} euro over.`,
     );
   }
   for (const transfer of transfers) {
