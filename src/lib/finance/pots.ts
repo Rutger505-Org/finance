@@ -147,19 +147,6 @@ export function potsPerTerm(pots: PotInput[], cycle: Cycle | undefined, day: Day
 /** Termijnen per year: the main income's cycle, else calendar months. */
 export const termsPerYear = (cycle: Cycle | undefined): number => (cycle ? cyclesPerYear(cycle) : 12);
 
-/**
- * Average contribution per month of the pots, counted like expenses in monthly averages: a pot whose `until` is
- * before `today` counts 0, a future `from` already counts. Each at its amount in the termijn of `today`. In the unit
- * of `amounts` (cents or euros).
- */
-export function potsPerMonth(pots: PotInput[], cycle: Cycle | undefined, today: Day): number {
-  const start = periodAt(cycle, today).start;
-  const perTerm = pots
-    .filter((pot) => pot.until == null || pot.until >= today)
-    .reduce((sum, pot) => sum + amountAt(pot.amounts, start), 0);
-  return (perTerm * termsPerYear(cycle)) / 12;
-}
-
 /** Ids of the saving pots among `pots`. */
 export const savingPotIds = (pots: { id: number; kind?: PotKind }[]): Set<number> =>
   new Set(pots.filter(isSaving).map((pot) => pot.id));

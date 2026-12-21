@@ -3,7 +3,7 @@ import {
   ItemsSection,
   type ItemRow,
 } from "@/app/_components/items/items-section";
-import { itemRow, monthlySlices, perMonth } from "@/app/_components/items/rows";
+import { itemRow, monthlySlices } from "@/app/_components/items/rows";
 import { ScenarioBar } from "@/app/_components/items/scenario-bar";
 import { TransfersCard } from "@/app/_components/items/transfers-card";
 import { PieChart } from "@/components/charts";
@@ -17,7 +17,7 @@ import {
 import { parseAmounts } from "@/lib/finance/amounts";
 import { isValidIsoDate, isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { mainIncome } from "@/lib/finance/period";
-import { potsPerMonth } from "@/lib/finance/pots";
+import { termBudget } from "@/lib/finance/budget";
 import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
 import type { ScenarioDto } from "@/lib/finance/schemas";
 import { moneyEuros } from "@/lib/format";
@@ -36,7 +36,7 @@ export const metadata: Metadata = { title: "Posten" };
 
 const log = logger("posten");
 
-/** Incomes and fixed costs of the selected scenario on one page, with what's left per month, the transfers and the fixed-costs account (`?datum=`). */
+/** Incomes and fixed costs of the selected scenario on one page, with what's left to divide per termijn, the transfers and the fixed-costs account (`?datum=`). */
 export default async function PostenPage({
   searchParams,
 }: {
@@ -59,7 +59,7 @@ export default async function PostenPage({
         <h1 className="text-2xl font-semibold">Inkomsten en vaste lasten</h1>
         <ScenarioBar scenarios={scenarios} selected={selected} />
       </div>
-      <MonthlyCard
+      <TermCard
         scenario={selected}
         real={scenarios.find((s) => s.real)}
         today={today}
@@ -125,8 +125,8 @@ export default async function PostenPage({
   );
 }
 
-/** Average incomes minus fixed costs and pots per month, plus what the savings of this scenario add; compared with the real one. */
-function MonthlyCard({
+/** What comes in and goes out per termijn and what is left to divide over the pots; compared with the real scenario. */
+function TermCard({
   scenario,
   real,
   today,
@@ -135,67 +135,61 @@ function MonthlyCard({
   real?: ScenarioDto;
   today: Day;
 }) {
-  const incomes = repository.listIncomes();
-  const expenses = repository.listExpenses();
+  const incomes = repository.listIncomes().filter((income) => income.active);
+  const expenses = repository.listExpenses().filter((expense) => expense.active);
   const accounts = repository.listSavingsAccounts();
   const pots = repository.listPots().filter((pot) => pot.active);
-  const scenarioId = scenario.id;
-  /** The scenario's active pots as average monthly euros; termijnen of its main income, else calendar months. */
-  const potsCache = new Map<number, { count: number; perMonth: number }>();
-  const potsOf = (id: number) => {
-    const cached = potsCache.get(id);
-    if (cached) return cached;
-    const own = inScenario(pots, id);
-    const cycle = mainIncome(inScenario(incomes, id).filter((income) => income.active))?.cycle;
-    log.debug("pots per month", { scenarioId: id, potIds: own.map((pot) => pot.id), cycle: cycle?.type ?? "calendar" });
-    const result = {
-      count: own.length,
-      perMonth: potsPerMonth(
-        own.map((pot) => ({
-          amounts: parseAmounts(pot.amounts),
-          from: parseDay(pot.from),
-          until: pot.until === null ? null : parseDay(pot.until),
+  const optionalDay = (iso: string | null | undefined) => (iso ? parseDay(iso) : null);
+  const ownPots = inScenario(pots, scenario.id).filter((pot) => pot.until === null || parseDay(pot.until) >= today);
+  // Both in the shown scenario's termijnen, so the difference compares like with like.
+  const cycle = mainIncome(inScenario(incomes, scenario.id))?.cycle;
+  const budgetOf = (s: ScenarioDto) => {
+    const potsOf = inScenario(pots, s.id);
+    log.debug("term budget", { scenarioId: s.id, potIds: potsOf.map((pot) => pot.id), cycle: cycle?.type ?? "calendar" });
+    return termBudget(
+      {
+        incomes: inScenario(incomes, s.id).map((item) => ({ amounts: parseAmounts(item.amounts), cycle: item.cycle })),
+        expenses: inScenario(expenses, s.id).map((item) => ({
+          amounts: parseAmounts(item.amounts),
+          cycle: item.cycle,
+          from: optionalDay(item.from),
+          until: optionalDay(item.until),
         })),
-        cycle,
-        today,
-      ),
-    };
-    potsCache.set(id, result);
-    return result;
+        pots: potsOf.map((pot) => ({ kind: pot.kind, amounts: parseAmounts(pot.amounts), until: optionalDay(pot.until) })),
+        savingsPerMonth: savingsPerMonth(accounts, s, today),
+      },
+      cycle,
+      today,
+    );
   };
-  const left = (id: number) =>
-    perMonth(inScenario(incomes, id), today) -
-    perMonth(inScenario(expenses, id), today) -
-    potsOf(id).perMonth;
-  const ownPots = potsOf(scenarioId);
-  const spendable = (s: ScenarioDto) =>
-    left(s.id) + (savingsPerMonth(accounts, s, today) ?? 0);
-  const own = left(scenarioId);
-  const savings = savingsPerMonth(accounts, scenario, today);
+  const budget = budgetOf(scenario);
   const difference =
-    real !== undefined && real.id !== scenarioId
-      ? spendable(scenario) - spendable(real)
-      : null;
-  const lines: { label: string; value: number; strong?: boolean }[] = [
-    { label: "Inkomsten", value: perMonth(inScenario(incomes, scenarioId), today) },
-    {
-      label: "Vaste lasten",
-      value: -perMonth(inScenario(expenses, scenarioId), today),
-    },
+    real !== undefined && real.id !== scenario.id ? budget.spendable - budgetOf(real).spendable : null;
+  const bothKinds = ownPots.some((pot) => pot.kind === "running") && ownPots.some((pot) => pot.kind === "saving");
+  const lines: { label: string; value: number; strong?: boolean; muted?: boolean }[] = [
+    { label: "Inkomsten", value: budget.incomes },
+    { label: "Vaste lasten", value: -budget.fixedCosts },
   ];
-  if (ownPots.count > 0) lines.push({ label: "Potjes", value: -ownPots.perMonth });
-  lines.push({ label: "Over", value: own, strong: savings === null });
-  if (savings !== null) {
-    lines.push({ label: "Uit spaargeld", value: savings });
-    lines.push({ label: "Te besteden", value: own + savings, strong: true });
+  if (ownPots.length > 0) {
+    lines.push({ label: "Potjes", value: -budget.pots.total });
+    if (bothKinds) {
+      lines.push({ label: "Lopend", value: -budget.pots.running, muted: true });
+      lines.push({ label: "Sparen", value: -budget.pots.saving, muted: true });
+    }
   }
+  lines.push({ label: "Nog te verdelen", value: budget.toDivide, strong: true });
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Per maand</CardTitle>
+        <CardTitle>Per termijn</CardTitle>
         <CardDescription>
-          Gemiddeld, actieve posten, potjes en spaarrekeningen in deze situatie
-          {savings !== null && scenario.startDate ? " (spaargeld vanaf de startdatum)" : ""}.{" "}
+          {cycle ? "Per termijn van het hoofdinkomen" : "Per kalendermaand (geen hoofdinkomen)"}: actieve posten
+          gemiddeld, potjes met hun bedrag van deze termijn
+          {budget.savings !== null && scenario.startDate ? ", spaargeld vanaf de startdatum" : ""}.{" "}
+          <Link href="/potjes" className="underline">
+            Potjes
+          </Link>
+          {" · "}
           <Link href={`/spaargeld?${SCENARIO_PARAM}=${scenario.id}`} className="underline">
             Spaargeld
           </Link>
@@ -207,17 +201,38 @@ function MonthlyCard({
             key={line.label}
             className={cn(
               "flex justify-between",
-              line.strong && "border-t pt-1 font-medium",
+              line.muted && "text-muted-foreground pl-4 text-xs",
+              line.strong && "border-t pt-1 text-base font-medium",
             )}
           >
             <span>{line.label}</span>
-            <span
-              className={cn(line.value < 0 && line.strong && "text-red-700")}
-            >
-              {moneyEuros(line.value)}
-            </span>
+            <span className={cn(line.value < 0 && line.strong && "text-red-700")}>{moneyEuros(line.value)}</span>
           </p>
         ))}
+        {budget.toDivide < 0 && (
+          <p className="text-xs text-red-700">Meer verdeeld dan er binnenkomt: verlaag een potje of een vaste last.</p>
+        )}
+        {budget.toDivide > 0 && (
+          <p className="text-muted-foreground text-xs">
+            Nog niet verdeeld:{" "}
+            <Link href="/potjes" className="underline">
+              verhoog een potje
+            </Link>{" "}
+            of maak er een bij.
+          </p>
+        )}
+        {budget.savings !== null && (
+          <>
+            <p className="flex justify-between pt-2">
+              <span>Uit spaargeld</span>
+              <span>{moneyEuros(budget.savings)}</span>
+            </p>
+            <p className="flex justify-between border-t pt-1 font-medium">
+              <span>Te besteden</span>
+              <span className={cn(budget.spendable < 0 && "text-red-700")}>{moneyEuros(budget.spendable)}</span>
+            </p>
+          </>
+        )}
         {difference !== null && (
           <p className="text-muted-foreground flex justify-between pt-1">
             <span>Verschil met de echte situatie</span>

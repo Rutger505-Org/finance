@@ -20,7 +20,7 @@ export function TransfersCard({ today }: { today: number }) {
           inkomens tellen eerst; automatische overboekingen dekken de rest van wat er gemiddeld nodig is, op de cent.
           Naar de buffer: automatisch is de inleg van de actieve{" "}
           <Link href="/potjes" className="underline">
-            potjes
+            spaarpotjes
           </Link>
           , verdeeld over de automatische bufferoverboekingen.
         </CardDescription>
