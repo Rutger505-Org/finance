@@ -1,7 +1,7 @@
 import { constantAmount as c } from "./amounts";
 import { describe, expect, test } from "bun:test";
 import { isoDay, parseDay } from "./dates";
-import { buildOverview, movementsBetween, neededPerYear, outflowDays, reserveNeeded, resolveTransfers, type PlanInput } from "./plan";
+import { bufferNeededPerYear, buildOverview, movementsBetween, neededPerYear, outflowDays, reserveNeeded, resolveTransfers, type PlanInput } from "./plan";
 
 describe("reserveNeeded", () => {
   test("nothing needed when the next transfer comes before the charge", () => {
@@ -257,6 +257,20 @@ describe("buffer transfers", () => {
       ["Vaste lasten", "fixed", 2000],
       ["Buffer", "buffer", 3500],
     ]);
+  });
+
+  test("running pots are paid from the current account: not in the buffer transfer or its warning", () => {
+    const withRunning: PlanInput = {
+      ...withBuffer,
+      pots: [...pots, { id: 3, kind: "running", amounts: c(20000), from: parseDay("2026-01-01") }],
+    };
+    expect(resolveTransfers(withRunning, today)[1].amount).toBe(3500);
+    expect(bufferNeededPerYear(withRunning, today)).toBe(3500 * 12);
+    const fixedBuffer: PlanInput = {
+      ...withRunning,
+      transfers: [withBuffer.transfers[0], { name: "Buffer", cycle: { type: "monthly", day: 26 }, amount: c(3500), account: "buffer" }],
+    };
+    expect(buildOverview(fixedBuffer, today, { window: 31 }).warnings.filter((w) => w.includes("buffer"))).toEqual([]);
   });
 
   test("a buffer transfer on another cycle is scaled by occurrences per year", () => {

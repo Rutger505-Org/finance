@@ -27,10 +27,10 @@ export function change(now: number | null, before: number | null): Change | null
 /**
  * The outings of `count` termijnen, the selected one first, then each one before it: per termijn the same buckets as the
  * Uitgaven pie (`termijnSpendings`: counting rule, so a dated outing and a trip count in the termijn of their (start)
- * date; excluded categories and pots out), each with its kind (`outingKinds`). Pass all spendings in euros.
+ * date; excluded categories out), each with its kind (`outingKinds`). Pass all spendings in euros.
  */
 export function outingTermijnen<
-  T extends { date: string; amount: number; outingId: number | null; categoryId: number | null; potId?: number | null },
+  T extends { date: string; amount: number; outingId: number | null; categoryId: number | null },
 >(
   spendings: T[],
   lookups: {

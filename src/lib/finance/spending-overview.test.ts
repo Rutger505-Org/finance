@@ -65,7 +65,7 @@ describe("spending overview", () => {
     expect(overview.outings.map((o) => o.sharedName)).toEqual([false, false]);
   });
 
-  test("pot spendings and excluded categories, filtered out by counted, land in no bucket", () => {
+  test("excluded categories, filtered out by counted, land in no bucket; pot spendings count", () => {
     const categories = [
       { id: 1, excluded: false },
       { id: 2, excluded: true },
@@ -86,12 +86,9 @@ describe("spending overview", () => {
       categories,
     );
     const overview = spendingOverview(lines, outings);
-    expect(overview.total).toBe(600);
-    expect(overview.categories).toEqual([{ id: 1, amount: 600, count: 2 }]);
-    expect(overview.outingTotal).toBe(100);
-    expect(overview.outings).toEqual([
-      { id: 3, name: "Bowling", date: "2026-03-12", known: true, sharedName: false, amount: 100, count: 1 },
-    ]);
+    expect(overview.total).toBe(1800);
+    expect(overview.categories).toEqual([{ id: 1, amount: 1800, count: 4 }]);
+    expect(overview.outingTotal).toBe(400);
   });
 
   test("empty", () => {
@@ -139,23 +136,21 @@ describe("termijn spendings", () => {
       [6, 900, false],
       [2, 200, true],
     ]);
-    expect(result.fromPots).toEqual({ count: 0, amount: 0 });
   });
 
-  test("pot spendings out of the buckets and the excluded count, kept for the list", () => {
+  test("pot spendings count; one in an excluded category is excluded", () => {
     const result = termijnSpendings(
       [
         spending("2026-03-11", 5.5, 1, null),
         { ...spending("2026-03-12", 20, 1, null), potId: 1 },
-        { ...spending("2026-03-13", 4, 2, null), potId: 1 }, // pot spending in an excluded category: only a pot one
+        { ...spending("2026-03-13", 4, 2, null), potId: 1 },
         spending("2026-03-14", 8, 2, null),
       ],
       { outings, categories },
       { from: "2026-03-01", to: "2026-03-31" },
     );
     expect(result.spendings).toHaveLength(4);
-    expect(result.fromPots).toEqual({ count: 2, amount: 2400 });
-    expect(result.excluded).toEqual({ count: 1, amount: 800 });
-    expect(result.overview.total).toBe(550);
+    expect(result.excluded).toEqual({ count: 2, amount: 1200 });
+    expect(result.overview.total).toBe(2550);
   });
 });

@@ -12,17 +12,22 @@ import { cn } from "@/lib/utils";
 import { useState, useTransition } from "react";
 import { SpendingForm, type Lookups } from "./spending-form";
 
-/** "Alle uitgaven" card: spendings grouped per day (input newest first), add (like Posten), edit and delete. */
+/**
+ * "Alle uitgaven" card: spendings grouped per day (input newest first), add (like Posten), edit and delete.
+ * `editId` opens that spending's editor (links from elsewhere, `?bewerk=`).
+ */
 export function SpendingList({
   spendings,
   lookups,
   today,
+  editId,
 }: {
   spendings: SpendingDto[];
   lookups: Lookups;
   today: string;
+  editId?: number;
 }) {
-  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [editing, setEditing] = useState<number | "new" | null>(editId ?? null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
   const name = <T extends { id: number; name: string }>(list: T[], id: number | null) =>
@@ -64,7 +69,7 @@ export function SpendingList({
             </h3>
             <ul className="divide-y">
               {items.map((spending) => (
-                <li key={spending.id} className="py-2">
+                <li key={spending.id} id={`uitgave-${spending.id}`} className="scroll-mt-4 py-2">
                   {editing === spending.id ? (
                     <SpendingForm
                       spending={spending}
@@ -83,7 +88,7 @@ export function SpendingList({
                           {spending.potId !== null && (
                             <span
                               className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-normal text-emerald-800"
-                              title="Uit een potje: telt niet mee in de totalen"
+                              title="Uit dit potje"
                             >
                               {name(lookups.pots, spending.potId) ?? "potje"}
                             </span>

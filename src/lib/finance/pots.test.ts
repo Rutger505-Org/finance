@@ -1,7 +1,17 @@
 import { constantAmount as c } from "./amounts";
 import { describe, expect, test } from "bun:test";
 import { isoDay, parseDay } from "./dates";
-import { potBalance, potContributions, potsPerMonth, potsPerTerm, potSummary, termsBetween, termsPerYear, toWithdraw } from "./pots";
+import {
+  potBalance,
+  potContributions,
+  potsPerTerm,
+  potSummary,
+  savingPotIds,
+  termsBetween,
+  termsPerYear,
+  toWithdraw,
+  withoutPot,
+} from "./pots";
 import type { Cycle } from "./schemas";
 
 const d = parseDay;
@@ -92,7 +102,44 @@ describe("potSummary", () => {
 
   test("a future pot has no termijnen and no average", () => {
     const summary = potSummary({ ...kleding, from: d("2027-01-01") }, [], salary, d("2026-10-25"));
-    expect(summary).toEqual({ contributed: 0, spent: 0, balance: 0, perTerm: [], averageSpentPerTerm: null });
+    expect(summary).toMatchObject({ contributed: 0, toppedUp: 0, spent: 0, balance: 0, perTerm: [], averageSpentPerTerm: null });
+    expect(summary.current).toMatchObject({ contributed: 0, toppedUp: 0, spent: 0 });
+  });
+
+  test("saving: top-ups through today add to the balance, in their termijn", () => {
+    const topUps = [
+      { potId: 1, day: d("2026-09-01"), amount: 2500 },
+      { potId: 2, day: d("2026-09-01"), amount: 9999 },
+      { potId: 1, day: d("2026-10-26"), amount: 9999 },
+    ];
+    const summary = potSummary(kleding, spendings, salary, d("2026-10-25"), topUps);
+    expect(summary.toppedUp).toBe(2500);
+    expect(summary.balance).toBe(6500);
+    expect(summary.perTerm.map((t) => t.toppedUp)).toEqual([0, 2500, 0, 0]);
+    expect(potBalance(kleding, spendings, salary, d("2026-10-25"), topUps)).toBe(6500);
+  });
+
+  test("running: balance is this termijn's budget minus this termijn's spendings, nothing carries over", () => {
+    const running = { ...kleding, kind: "running" as const };
+    const thisTerm = [...spendings, { potId: 1, day: d("2026-10-25"), amount: 1200 }];
+    const summary = potSummary(running, thisTerm, salary, d("2026-10-25"), [{ potId: 1, day: d("2026-09-01"), amount: 2500 }]);
+    expect(summary.current).toMatchObject({ start: d("2026-10-25"), contributed: 2000, toppedUp: 0, spent: 1200 });
+    expect(summary.balance).toBe(800);
+    expect(summary.toppedUp).toBe(0);
+    expect(summary.contributed).toBe(8000);
+    expect(summary.spent).toBe(5200);
+    expect(potSummary(running, thisTerm, salary, d("2026-10-24")).balance).toBe(2000 - 500);
+  });
+
+  test("running: the budget is the amount valid on the termijn's first day; 0 after until", () => {
+    const running = {
+      ...kleding,
+      kind: "running" as const,
+      amounts: [{ from: null, amount: 2000 }, { from: d("2026-10-01"), amount: 3000 }],
+    };
+    expect(potSummary(running, [], salary, d("2026-10-24")).balance).toBe(2000);
+    expect(potSummary(running, [], salary, d("2026-10-25")).balance).toBe(3000);
+    expect(potSummary({ ...running, until: d("2026-10-24") }, [], salary, d("2026-10-25")).balance).toBe(0);
   });
 });
 
@@ -104,6 +151,9 @@ describe("potsPerTerm", () => {
     expect(potsPerTerm([{ ...kleding, until: d("2026-10-24") }], salary, d("2026-10-30"))).toBe(0);
     expect(potsPerTerm([{ ...kleding, until: d("2026-10-25") }], salary, d("2026-10-30"))).toBe(2000);
   });
+  test("running pots move no money: left out", () => {
+    expect(potsPerTerm([kleding, { id: 2, kind: "running", amounts: c(1500), from: d("2026-01-01") }], salary, d("2026-10-30"))).toBe(2000);
+  });
   test("termijnen per year follow the main income, else months", () => {
     expect(termsPerYear(salary)).toBe(12);
     expect(termsPerYear({ type: "interval", days: 14, anchor: "2026-01-02" })).toBeCloseTo(365.2425 / 14, 1);
@@ -112,39 +162,40 @@ describe("potsPerTerm", () => {
 });
 
 describe("toWithdraw", () => {
-  test("pot spendings minus withdrawals; spendings without a pot don't count", () => {
+  const saving = new Set([1, 2]);
+  test("saving-pot spendings minus withdrawals; spendings without a pot don't count", () => {
     const spendings = [
       { potId: 1, amount: 3500 },
       { potId: 2, amount: 1000 },
       { potId: null, amount: 9999 },
     ];
-    expect(toWithdraw(spendings, [])).toBe(4500);
-    expect(toWithdraw(spendings, [{ amount: 3500 }])).toBe(1000);
-    expect(toWithdraw(spendings, [{ amount: 5000 }])).toBe(-500);
+    expect(toWithdraw(spendings, [], saving)).toBe(4500);
+    expect(toWithdraw(spendings, [{ amount: 3500 }], saving)).toBe(1000);
+    expect(toWithdraw(spendings, [{ amount: 5000 }], saving)).toBe(-500);
+  });
+  test("running-pot spendings don't count", () => {
+    const pots = [
+      { id: 1, kind: "saving" as const },
+      { id: 2 },
+      { id: 3, kind: "running" as const },
+    ];
+    expect([...savingPotIds(pots)]).toEqual([1, 2]);
+    expect(toWithdraw([{ potId: 1, amount: 3500 }, { potId: 3, amount: 1000 }], [], savingPotIds(pots))).toBe(3500);
   });
 });
 
-describe("potsPerMonth", () => {
-  const today = d("2026-10-30");
-  test("empty: 0", () => {
-    expect(potsPerMonth([], salary, today)).toBe(0);
+describe("withoutPot", () => {
+  const spendings = [
+    { id: 1, potId: null, date: "2026-09-30" },
+    { id: 2, potId: null, date: "2026-10-01" },
+    { id: 3, potId: 4, date: "2026-10-02" },
+    { id: 4, potId: null, date: "2026-10-03" },
+  ];
+  test("no pot, paid on or after potsFrom", () => {
+    expect(withoutPot(spendings, "2026-10-01").map((s) => s.id)).toEqual([2, 4]);
   });
-  test("sums running pots; a future from already counts", () => {
-    const pots = [kleding, { id: 2, amounts: c(1500), from: d("2027-01-01") }];
-    expect(potsPerMonth(pots, salary, today)).toBe(3500);
-  });
-  test("until before today counts 0; until today or later counts", () => {
-    const pots = [
-      { ...kleding, until: d("2026-10-29") },
-      { id: 2, amounts: c(1500), from: d("2026-01-01"), until: today },
-      { id: 3, amounts: c(500), from: d("2026-01-01"), until: d("2027-06-30") },
-    ];
-    expect(potsPerMonth(pots, salary, today)).toBe(2000);
-  });
-  test("termijn to month via the cycle; calendar months without one", () => {
-    const fourWeekly: Cycle = { type: "interval", days: 28, anchor: "2026-10-23" };
-    expect(potsPerMonth([kleding], fourWeekly, today)).toBeCloseTo((2000 * 365.2425) / 28 / 12, 6);
-    expect(potsPerMonth([kleding], undefined, today)).toBe(2000);
+  test("none without potsFrom", () => {
+    expect(withoutPot(spendings, null)).toEqual([]);
   });
 });
 
@@ -163,9 +214,8 @@ describe("amount timeline", () => {
     expect(potSummary(raised, [], salary, before)).toEqual(potSummary(kleding, [], salary, before));
   });
 
-  test("per termijn and per month use the amount of the termijn of the day", () => {
+  test("per termijn uses the amount of the termijn of the day", () => {
     expect(potsPerTerm([raised], salary, d("2026-10-24"))).toBe(2000);
     expect(potsPerTerm([raised], salary, d("2026-10-25"))).toBe(3000);
-    expect(potsPerMonth([raised], salary, d("2026-10-25"))).toBe(3000);
   });
 });

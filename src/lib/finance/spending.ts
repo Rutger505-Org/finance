@@ -54,14 +54,8 @@ export function inCountingRange<T extends { date: string; outingId: number | nul
   });
 }
 
-/** Paid from a pot (buffer account): listed, but not counted in spending insights and totals. */
-export const fromPot = (line: { potId?: number | null }): boolean => line.potId != null;
-
-/**
- * Spendings in an excluded category or paid from a pot don't count in insights, charts and totals (balances keep
- * them).
- */
-export function counted<T extends { categoryId: number | null; potId?: number | null }>(
+/** Spendings in an excluded category don't count in insights, charts and totals (balances keep them). */
+export function counted<T extends { categoryId: number | null }>(
   lines: T[],
   categories: { id: number; excluded: boolean }[],
 ): T[] {
@@ -70,15 +64,7 @@ export function counted<T extends { categoryId: number | null; potId?: number | 
       .filter((category) => category.excluded)
       .map((category) => category.id),
   );
-  return lines.filter(
-    (line) => !fromPot(line) && (line.categoryId === null || !excluded.has(line.categoryId)),
-  );
-}
-
-/** The pot spendings among `lines`, for "N uit potjes, tellen niet mee". */
-export function potTotals(lines: { amount: number; potId?: number | null }[]): { count: number; amount: number } {
-  const own = lines.filter(fromPot);
-  return { count: own.length, amount: sum(own) };
+  return lines.filter((line) => line.categoryId === null || !excluded.has(line.categoryId));
 }
 
 export const sum = (lines: { amount: number }[]): number =>

@@ -156,7 +156,7 @@ export function outingKinds(
  * Every recurring night (`outingKinds`) with its own total (cents) on its date, one series per recurring name, sorted
  * by name, for the last `max` termijnen ending at `last` (`chartPeriods`: no leading termijnen without a night).
  * One-offs and trips are left out: their totals would flatten the nights. Refunded nights (total 0 or less) stay in:
- * the axis is linear. Pass `counted` spendings (euros) so excluded categories and pots stay out.
+ * the axis is linear. Pass `counted` spendings (euros) so excluded categories stay out.
  */
 export function outingNights(
   spendings: { date: string; amount: number; outingId: number | null }[],

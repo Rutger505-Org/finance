@@ -41,7 +41,7 @@ const spendings = [
   s(12, 25),
   s(5, 40),
   s(6, 100, "2026-05-15"), // paid after the termijn, counts on the trip's start
-  s(6, 50, "2026-05-11", { potId: 1 }), // from a pot
+  s(6, 50, "2026-05-11", { potId: 1 }), // from a pot: counts like any spending
   s(7, 12, "2026-04-20"), // undated: its payment date
   s(8, 20, "2026-04-18"),
   s(8, -20, "2026-04-25"), // fully refunded
@@ -56,7 +56,7 @@ describe("outing overview", () => {
   test("termijnen: selected first, buckets by the counting rule with their kind", () => {
     expect(termijnen).toHaveLength(3);
     expect(termijnen[0].map((b) => [b.id, b.amount, b.kind])).toEqual([
-      [6, 10000, "trip"],
+      [6, 15000, "trip"],
       [5, 4000, "oneOff"],
       [2, 3000, "recurring"],
       [1, 2000, "recurring"],
@@ -71,7 +71,7 @@ describe("outing overview", () => {
     expect(outingKindTotals(termijnen[0], termijnen[1])).toEqual([
       { kind: "recurring", total: 5000, count: 2, change: { diff: 3500, direction: "up" } },
       { kind: "oneOff", total: 5200, count: 3, change: { diff: -800, direction: "down" } },
-      { kind: "trip", total: 10000, count: 1, change: null },
+      { kind: "trip", total: 15000, count: 1, change: null },
     ]);
     expect(outingKindTotals([], [])).toEqual([
       { kind: "recurring", total: 0, count: 0, change: null },

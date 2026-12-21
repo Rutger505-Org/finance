@@ -49,7 +49,7 @@ export function FreeToSpendCard({ current, today }: { current: Overview["current
           <p>
             {current.toWithdraw > 0 ? "+" : "−"} {money(Math.abs(current.toWithdraw))} nog uit buffer: aankopen uit{" "}
             <Link href="/potjes" className="underline">
-              potjes
+              spaarpotjes
             </Link>{" "}
             die nog niet zijn teruggeboekt naar de lopende rekening.
           </p>

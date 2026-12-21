@@ -10,14 +10,18 @@ import {
 import { assignColors } from "@/lib/colors";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { periodAt, periodHref } from "@/lib/finance/period";
-import type { PotSummaryDto, ScenarioDto } from "@/lib/finance/schemas";
-import { date, dateCompact, moneyEuros, periodLabel } from "@/lib/format";
+import type { PotSummaryDto, ScenarioDto, SpendingDto } from "@/lib/finance/schemas";
+import { countingDate, outingDates } from "@/lib/finance/spending";
+import { date, dateCompact, moneyEuros, periodLabel, potKindLabels } from "@/lib/format";
+import { EDIT_PARAM } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import { amountsHint } from "@/lib/amount-timeline";
 import Link from "next/link";
 import { NewPot, PotCard } from "./pot-card";
+import { PotsFromForm } from "./pots-from-form";
+import { PotTopUps } from "./top-ups";
 import { BufferWithdrawals } from "./withdrawals";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +41,7 @@ function pausedReason(pot: PotSummaryDto, real: ScenarioDto | undefined, today: 
   return null;
 }
 
-/** Contributed minus spent, in words. */
+/** A saving pot's balance in words. */
 function difference(balance: number): string {
   if (balance > 0) return `${moneyEuros(balance)} meer op het potje dan uitgegeven`;
   if (balance < 0) return `${moneyEuros(-balance)} te veel uitgegeven`;
@@ -54,7 +58,16 @@ export default function PotsPage() {
   const cycle = repository.periodCycle();
   const current = periodAt(cycle, todayDay);
   const spendingHref = (day: Day) => periodHref("/uitgaven", periodAt(cycle, day), current);
-  const positive = pots.filter((pot) => pot.balance > 0);
+  const dates = outingDates(repository.listOutings());
+  /** Opens the spending's editor on Uitgaven, in the termijn it counts in. */
+  const editHref = (spending: SpendingDto) => {
+    const base = spendingHref(parseDay(countingDate(spending, dates)));
+    return `${base}${base.includes("?") ? "&" : "?"}${EDIT_PARAM}=${spending.id}#uitgave-${spending.id}`;
+  };
+  const { potsFrom = null } = repository.getSettings();
+  const withoutPot = repository.listSpendings({ withoutPot: true });
+  const savingPots = pots.filter((pot) => pot.kind === "saving");
+  const positive = savingPots.filter((pot) => pot.balance > 0);
   // One color per pot, the same in the pie on every visit (by pot order, not by balance).
   const potColors = assignColors(pots.map((pot) => String(pot.id)));
   const charted = pots
@@ -62,7 +75,8 @@ export default function PotsPage() {
       const terms = pot.perTerm.map((term) => ({
         start: parseDay(term.start),
         end: parseDay(term.end),
-        contributed: cents(term.contributed),
+        // Top-ups are money in too; running pots have none.
+        contributed: cents(term.contributed + term.toppedUp),
         spent: cents(term.spent),
       }));
       let contributed = 0;
@@ -84,16 +98,16 @@ export default function PotsPage() {
     <>
       <h1 className="text-2xl font-semibold">Potjes</h1>
 
-      {pots.length > 0 && (
+      {savingPots.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Verdeling</CardTitle>
-            <CardDescription>Saldo per potje, alleen potjes met een positief saldo.</CardDescription>
+            <CardDescription>Saldo per spaarpotje (de verdeling van de buffer), alleen met een positief saldo.</CardDescription>
           </CardHeader>
           <CardContent>
             {positive.length > 0 ? (
               <PieChart
-                title="Saldo per potje"
+                title="Saldo per spaarpotje"
                 slices={positive.map((pot) => ({
                   key: String(pot.id),
                   label: pot.name,
@@ -112,7 +126,9 @@ export default function PotsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Opgeteld per termijn</CardTitle>
-            <CardDescription>Per potje: ingelegd en uitgegeven, opgeteld over de termijnen.</CardDescription>
+            <CardDescription>
+              Per potje: ingelegd (met bijstortingen) en uitgegeven, opgeteld over de termijnen.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             {charted.length === 0 && <p className="text-muted-foreground text-sm">{noChartData}</p>}
@@ -147,9 +163,10 @@ export default function PotsPage() {
         <CardHeader>
           <CardTitle>Bufferrekening</CardTitle>
           <CardDescription>
-            Echte rekening voor onregelmatige aankopen, verdeeld over potjes die
-            alleen hier bestaan. Een aankoop uit een potje betaal je van de
-            lopende rekening; daarna boek je het terug van de buffer.
+            Echte rekening voor onregelmatige aankopen, verdeeld over spaarpotjes
+            die alleen hier bestaan. Een aankoop uit een spaarpotje betaal je van
+            de lopende rekening; daarna boek je het terug van de buffer. Lopende
+            potjes blijven op de lopende rekening.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-1 text-sm tabular-nums">
@@ -168,7 +185,7 @@ export default function PotsPage() {
             </p>
           )}
           <p className="flex justify-between">
-            <span>Potjes samen</span>
+            <span>Spaarpotjes samen</span>
             <span className={cn(buffer.pots < 0 && "text-red-700")}>{moneyEuros(buffer.pots)}</span>
           </p>
           <p className="flex justify-between">
@@ -181,7 +198,7 @@ export default function PotsPage() {
           </p>
           {buffer.toWithdraw < 0 && (
             <p className="text-muted-foreground text-xs">
-              Negatief: er is meer teruggeboekt dan er uit potjes is uitgegeven.
+              Negatief: er is meer teruggeboekt dan er uit spaarpotjes is uitgegeven.
             </p>
           )}
           <BufferWithdrawals transfers={withdrawals} today={today} />
@@ -191,16 +208,27 @@ export default function PotsPage() {
       {pots.map((pot) => {
         const paused = pausedReason(pot, real, today);
         const amountHint = amountsHint(pot.amounts, todayDay);
-        const recent = repository.listSpendings({ potId: pot.id }).slice(0, RECENT);
+        const spendings = repository.listSpendings({ potId: pot.id });
+        const topUps = pot.kind === "saving" ? repository.listPotTopUps({ potId: pot.id }) : [];
+        const recent = spendings.slice(0, RECENT);
         return (
           <PotCard
             key={pot.id}
             pot={pot}
+            kindLocked={spendings.length > 0 || topUps.length > 0}
             scenarios={scenarios}
             today={today}
             title={
               <>
                 {pot.name}
+                <span
+                  className={cn(
+                    "ml-2 rounded px-1.5 py-0.5 text-xs font-normal",
+                    pot.kind === "running" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800",
+                  )}
+                >
+                  {potKindLabels[pot.kind]}
+                </span>
                 {paused && (
                   <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800">
                     {paused}
@@ -211,28 +239,63 @@ export default function PotsPage() {
           >
             <div className="space-y-1 text-sm tabular-nums">
               {pot.note && <p className="text-muted-foreground">{pot.note}</p>}
-              <p className="flex justify-between text-base font-medium">
-                <span>Saldo</span>
-                <span className={cn(pot.balance < 0 && "text-red-700")}>{moneyEuros(pot.balance)}</span>
-              </p>
-              <p className="flex justify-between">
-                <span>Per termijn</span>
-                <span className="text-right">
-                  {moneyEuros(pot.amountPerTerm)}
-                  {amountHint && <span className="text-muted-foreground block text-xs">{amountHint}</span>}
-                </span>
-              </p>
-              <p className="flex justify-between">
-                <span>Ingelegd sinds {fullDate(pot.from)}</span>
-                <span>{moneyEuros(pot.contributed)}</span>
-              </p>
-              <p className="flex justify-between">
-                <span>Uitgegeven</span>
-                <span>{moneyEuros(pot.spent)}</span>
-              </p>
-              <p className={cn("text-muted-foreground", pot.balance < 0 && "text-red-700")}>
-                {difference(pot.balance)}
-              </p>
+              {pot.kind === "running" ? (
+                <>
+                  <p className="flex justify-between text-base font-medium">
+                    <span>Nog deze termijn</span>
+                    <span className={cn(pot.balance < 0 && "text-red-700")}>{moneyEuros(pot.balance)}</span>
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {periodLabel({ start: parseDay(pot.current.start), end: parseDay(pot.current.end) }, todayDay)};
+                    wat over is, vervalt aan het eind van de termijn.
+                  </p>
+                  <p className="flex justify-between">
+                    <span>Budget deze termijn</span>
+                    <span className="text-right">
+                      {moneyEuros(pot.current.contributed)}
+                      {amountHint && <span className="text-muted-foreground block text-xs">{amountHint}</span>}
+                    </span>
+                  </p>
+                  <p className="flex justify-between">
+                    <span>Uitgegeven deze termijn</span>
+                    <span>{moneyEuros(pot.current.spent)}</span>
+                  </p>
+                  {pot.balance < 0 && (
+                    <p className="text-red-700">{moneyEuros(-pot.balance)} over het budget van deze termijn</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="flex justify-between text-base font-medium">
+                    <span>Saldo</span>
+                    <span className={cn(pot.balance < 0 && "text-red-700")}>{moneyEuros(pot.balance)}</span>
+                  </p>
+                  <p className="flex justify-between">
+                    <span>Per termijn</span>
+                    <span className="text-right">
+                      {moneyEuros(pot.amountPerTerm)}
+                      {amountHint && <span className="text-muted-foreground block text-xs">{amountHint}</span>}
+                    </span>
+                  </p>
+                  <p className="flex justify-between">
+                    <span>Ingelegd sinds {fullDate(pot.from)}</span>
+                    <span>{moneyEuros(pot.contributed)}</span>
+                  </p>
+                  {pot.toppedUp > 0 && (
+                    <p className="flex justify-between">
+                      <span>Bijgestort</span>
+                      <span>{moneyEuros(pot.toppedUp)}</span>
+                    </p>
+                  )}
+                  <p className="flex justify-between">
+                    <span>Uitgegeven</span>
+                    <span>{moneyEuros(pot.spent)}</span>
+                  </p>
+                  <p className={cn("text-muted-foreground", pot.balance < 0 && "text-red-700")}>
+                    {difference(pot.balance)}
+                  </p>
+                </>
+              )}
               {pot.averageSpentPerTerm !== null && (
                 <p className="flex justify-between">
                   <span>
@@ -274,11 +337,44 @@ export default function PotsPage() {
               )}
             </div>
 
+            {pot.kind === "saving" && <PotTopUps potId={pot.id} topUps={topUps} today={today} />}
           </PotCard>
         );
       })}
 
       <NewPot scenarios={scenarios} today={today} />
+
+      <Card id="zonder-potje">
+        <CardHeader>
+          <CardTitle>Zonder potje{withoutPot.length > 0 && `: ${withoutPot.length}`}</CardTitle>
+          <CardDescription>
+            {potsFrom
+              ? `Uitgaven vanaf ${fullDate(potsFrom)} zonder potje. Geef ze er een op Uitgaven.`
+              : "Kies een datum: daarna hoort elke uitgave bij een potje en staan uitgaven zonder potje hier."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {potsFrom &&
+            (withoutPot.length === 0 ? (
+              <p className="text-muted-foreground text-sm">Alles heeft een potje.</p>
+            ) : (
+              <ul className="space-y-1 text-sm tabular-nums">
+                {withoutPot.map((spending) => (
+                  <li key={spending.id} className="flex items-center gap-2">
+                    <span className="text-muted-foreground w-24 shrink-0">{fullDate(spending.date)}</span>
+                    <span className="min-w-0 flex-1 truncate">{spending.description}</span>
+                    {spending.cash && <CashMarker />}
+                    <span className={cn(spending.amount < 0 && "text-green-700")}>{moneyEuros(spending.amount)}</span>
+                    <Link href={editHref(spending)} className="underline">
+                      Bewerken
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ))}
+          <PotsFromForm potsFrom={potsFrom} />
+        </CardContent>
+      </Card>
     </>
   );
 }

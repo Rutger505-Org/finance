@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+import { constantAmount as c } from "./amounts";
+import { termBudget } from "./budget";
+import { parseDay } from "./dates";
+import type { Cycle } from "./schemas";
+
+const d = parseDay;
+const today = d("2026-10-30");
+const monthly = (day: number): Cycle => ({ type: "monthly", day });
+const salary = monthly(25);
+const incomes = [{ amounts: c(500), cycle: salary }];
+const expenses = [
+  { amounts: c(20), cycle: monthly(5) },
+  { amounts: c(120), cycle: { type: "yearly", month: 1, day: 1 } as Cycle },
+];
+
+describe("termBudget", () => {
+  test("incomes − fixed costs − pots = to divide; running and saving pots apart", () => {
+    const budget = termBudget(
+      {
+        incomes,
+        expenses,
+        pots: [
+          { kind: "running", amounts: c(200) },
+          { kind: "saving", amounts: c(30) },
+          { amounts: c(20) },
+        ],
+        savingsPerMonth: null,
+      },
+      salary,
+      today,
+    );
+    expect(budget).toEqual({
+      incomes: 500,
+      fixedCosts: 30,
+      pots: { running: 200, saving: 50, total: 250 },
+      toDivide: 220,
+      savings: null,
+      spendable: 220,
+    });
+  });
+
+  test("more divided than comes in: negative", () => {
+    const budget = termBudget({ incomes, expenses: [], pots: [{ kind: "running", amounts: c(600) }], savingsPerMonth: null }, salary, today);
+    expect(budget.toDivide).toBe(-100);
+  });
+
+  test("savings are added per termijn", () => {
+    const budget = termBudget({ incomes, expenses: [], pots: [], savingsPerMonth: 50 }, salary, today);
+    expect(budget.savings).toBe(50);
+    expect(budget.spendable).toBe(550);
+  });
+
+  test("a four-weekly main income: monthly amounts scaled to its termijn", () => {
+    const fourWeekly: Cycle = { type: "interval", days: 28, anchor: "2026-10-23" };
+    const terms = 365.2425 / 28;
+    const budget = termBudget(
+      { incomes: [{ amounts: c(500), cycle: fourWeekly }], expenses: [{ amounts: c(20), cycle: monthly(5) }], pots: [], savingsPerMonth: 13 },
+      fourWeekly,
+      today,
+    );
+    expect(budget.incomes).toBeCloseTo(500, 6);
+    expect(budget.fixedCosts).toBeCloseTo((20 * 12) / terms, 6);
+    expect(budget.savings).toBeCloseTo((13 * 12) / terms, 6);
+  });
+
+  test("pots at the amount of the termijn's first day; ended items count 0, future ones already count", () => {
+    const raised = [{ from: null, amount: 200 }, { from: d("2026-10-26"), amount: 250 }];
+    const budget = termBudget(
+      {
+        incomes,
+        expenses: [
+          { amounts: c(20), cycle: monthly(5), until: d("2026-10-29") },
+          { amounts: c(10), cycle: monthly(5), from: d("2027-01-01") },
+        ],
+        pots: [
+          { kind: "running", amounts: raised },
+          { kind: "saving", amounts: c(40), until: d("2026-10-29") },
+        ],
+        savingsPerMonth: null,
+      },
+      salary,
+      today,
+    );
+    expect(budget.fixedCosts).toBe(10);
+    expect(budget.pots).toEqual({ running: 200, saving: 0, total: 200 });
+    expect(termBudget({ incomes, expenses: [], pots: [{ amounts: raised }], savingsPerMonth: null }, salary, d("2026-11-25")).pots.total).toBe(250);
+  });
+});

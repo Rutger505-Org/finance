@@ -1,5 +1,5 @@
 import { outingKey } from "./outing-trend";
-import { counted, inCountingRange, potTotals, sum, totalsBy, type SpendingLine, type Total } from "./spending";
+import { counted, inCountingRange, sum, totalsBy, type SpendingLine, type Total } from "./spending";
 
 /** One outing (by id, so same-named outings on different dates stay apart) in a termijn; cents. */
 export interface OutingBucket {
@@ -81,21 +81,19 @@ export function spendingOverview(
 export interface TermijnSpendings<T> {
   /** Spendings (euros, as given) whose counting date lies in the termijn, excluded categories included: for lists. */
   spendings: T[];
-  /** The counted ones (no excluded category, not from a pot), in cents. */
+  /** The counted ones (no excluded category), in cents. */
   lines: (T & SpendingLine)[];
-  /** What the excluded categories left out (a pot spending in one only counts under `fromPots`). */
+  /** What the excluded categories left out. */
   excluded: { count: number; amount: number };
-  /** What the pot spendings left out. */
-  fromPots: { count: number; amount: number };
   overview: SpendingOverview;
 }
 
 /**
  * Everything Uitgaven shows for one termijn (`range`, inclusive YYYY-MM-DD) from all spendings (euros): the counting
- * rule (`inCountingRange`), excluded categories and pot spendings out (`counted`), then the buckets.
+ * rule (`inCountingRange`), excluded categories out (`counted`), then the buckets.
  */
 export function termijnSpendings<
-  T extends { date: string; amount: number; outingId: number | null; categoryId: number | null; potId?: number | null },
+  T extends { date: string; amount: number; outingId: number | null; categoryId: number | null },
 >(
   all: T[],
   lookups: { outings: { id: number; name: string; date: string | null }[]; categories: { id: number; excluded: boolean }[] },
@@ -104,15 +102,10 @@ export function termijnSpendings<
   const spendings = inCountingRange(all, lookups.outings, range);
   const inCents = spendings.map((s) => ({ ...s, amount: Math.round(s.amount * 100) }));
   const lines = counted(inCents, lookups.categories);
-  const fromPots = potTotals(inCents);
   return {
     spendings,
     lines,
-    excluded: {
-      count: inCents.length - lines.length - fromPots.count,
-      amount: sum(inCents) - sum(lines) - fromPots.amount,
-    },
-    fromPots,
+    excluded: { count: inCents.length - lines.length, amount: sum(inCents) - sum(lines) },
     overview: spendingOverview(lines, lookups.outings),
   };
 }

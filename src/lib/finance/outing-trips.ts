@@ -28,7 +28,7 @@ const cents = (euros: number) => Math.round(euros * 100);
 
 /**
  * Every trip (`isTrip`, dated), newest first (start, then id, descending), not limited to any termijn; a trip without
- * spendings has total 0 and no categories. Pass `counted` spendings (euros) so excluded categories and pots stay out,
+ * spendings has total 0 and no categories. Pass `counted` spendings (euros) so excluded categories stay out,
  * like the outing charts next to it.
  */
 export function outingTrips(

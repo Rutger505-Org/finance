@@ -11,12 +11,15 @@ import { PotForm } from "./pot-form";
 /** A pot's card: the server-rendered body, swapped for the form while editing. */
 export function PotCard({
   pot,
+  kindLocked,
   title,
   scenarios,
   today,
   children,
 }: {
   pot: PotDto;
+  /** Spendings or top-ups are linked: its kind can't change. */
+  kindLocked: boolean;
   /** Name plus badges. */
   title: ReactNode;
   scenarios: ScenarioDto[];
@@ -57,6 +60,7 @@ export function PotCard({
         {editing ? (
           <PotForm
             pot={pot}
+            kindLocked={kindLocked}
             scenarios={scenarios}
             today={today}
             onDone={() => setEditing(false)}

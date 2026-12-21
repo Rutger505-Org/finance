@@ -40,10 +40,6 @@ export function itemRow(item: RowItem, today: Day) {
   };
 }
 
-/** Active items as average monthly euros; an item whose `until` is before today counts as 0. */
-export const perMonth = (items: (RowItem & { active: boolean })[], today: Day) =>
-  items.filter((item) => item.active).reduce((total, item) => total + monthlyOf(item, today), 0);
-
 /** Active, not ended items as average monthly cents. */
 export const monthlySlices = (
   items: (RowItem & { id: number; name: string; active: boolean })[],

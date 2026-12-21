@@ -6,24 +6,34 @@ import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { PotDto, ScenarioDto } from "@/lib/finance/schemas";
+import { Select } from "@/components/ui/select";
+import type { PotDto, PotKind, ScenarioDto } from "@/lib/finance/schemas";
+import { potKindLabels } from "@/lib/format";
 import { amountRows, emptyAmountRows, parseAmountRows } from "@/lib/amount-timeline";
 import { useId, useState, useTransition } from "react";
 
-/** Create or edit a pot. */
+const KIND_HINTS: Record<PotKind, string> = {
+  running: "Budget per termijn van de lopende rekening; wat over is, vervalt.",
+  saving: "Deel van de bufferrekening; het saldo blijft staan en je kunt bijstorten.",
+};
+
+/** Create or edit a pot; `kindLocked`: spendings or top-ups are linked, so its kind can't change. */
 export function PotForm({
   pot,
+  kindLocked = false,
   scenarios,
   today,
   onDone,
 }: {
   pot?: PotDto;
+  kindLocked?: boolean;
   scenarios: ScenarioDto[];
   today: string;
   onDone: () => void;
 }) {
   const id = useId();
   const [name, setName] = useState(pot?.name ?? "");
+  const [kind, setKind] = useState<PotKind>(pot?.kind ?? "saving");
   const [amounts, setAmounts] = useState(() => (pot ? amountRows(pot.amounts) : emptyAmountRows()));
   const [from, setFrom] = useState(pot?.from ?? today);
   const [until, setUntil] = useState(pot?.until ?? "");
@@ -52,6 +62,7 @@ export function PotForm({
     startTransition(async () => {
       const response = await savePot(pot?.id ?? null, {
         name,
+        kind,
         amounts: parsed.amounts,
         from,
         until: until || null,
@@ -77,6 +88,28 @@ export function PotForm({
           onChange={(event) => setName(event.target.value)}
           required
         />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-kind`}>Soort</Label>
+          <Select
+            id={`${id}-kind`}
+            value={kind}
+            onChange={(event) => setKind(event.target.value as PotKind)}
+            disabled={kindLocked}
+          >
+            {(Object.entries(potKindLabels) as [PotKind, string][]).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <p className="text-muted-foreground self-end text-xs sm:pb-2">
+          {kindLocked
+            ? "Heeft al uitgaven of bijstortingen, dus de soort ligt vast."
+            : KIND_HINTS[kind]}
+        </p>
       </div>
       <AmountTimeline
         value={amounts}

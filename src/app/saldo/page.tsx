@@ -47,6 +47,7 @@ const kindLabels: Record<
     fromBuffer: "Van bufferrekening",
     toCash: "Naar contant",
     fromCash: "Van contant",
+    toPot: "Bijgestort in potjes",
     unplannedTransfer: "Vaste lastenrekening, buiten het plan",
   },
   fixed: {
@@ -58,6 +59,7 @@ const kindLabels: Record<
   buffer: {
     fromCurrent: "Van lopende rekening",
     toCurrent: "Naar lopende rekening",
+    potTopUp: "Bijstortingen potjes",
   },
   savings: {
     toCurrent: "Naar lopende rekening",
