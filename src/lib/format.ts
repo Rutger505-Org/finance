@@ -33,6 +33,9 @@ export const date = (day: Day): string => shortDate.format(toDate(day));
 /** "16 nov 26": short, with year, for chart axes. */
 export const dateCompact = (day: Day): string => compactDate.format(toDate(day));
 export const dateLong = (day: Day): string => longDate.format(toDate(day));
+const yearDate = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** "1 feb 2027". */
+export const dateYear = (day: Day): string => yearDate.format(toDate(day));
 
 /**
  * An outing's name for a chart slice/row; with its date ("16 nov 26") when another one shown has the same name, so

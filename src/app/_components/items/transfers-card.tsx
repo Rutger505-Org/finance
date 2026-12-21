@@ -1,4 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { isoDay } from "@/lib/finance/dates";
 import { money } from "@/lib/format";
 import { repository } from "@/server/finance";
 import Link from "next/link";
@@ -45,7 +46,7 @@ export function TransfersCard({ today }: { today: number }) {
             </>
           )}
         </div>
-        <SettingsForm settings={repository.getSettings()} incomes={repository.listIncomes()} amounts={amounts} />
+        <SettingsForm settings={repository.getSettings()} incomes={repository.listIncomes()} amounts={amounts} today={isoDay(today)} />
       </CardContent>
     </Card>
   );

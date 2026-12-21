@@ -15,6 +15,7 @@ import { date, dateCompact, moneyEuros, periodLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
+import { amountsHint } from "@/lib/amount-timeline";
 import Link from "next/link";
 import { NewPot, PotCard } from "./pot-card";
 import { BufferWithdrawals } from "./withdrawals";
@@ -189,6 +190,7 @@ export default function PotsPage() {
 
       {pots.map((pot) => {
         const paused = pausedReason(pot, real, today);
+        const amountHint = amountsHint(pot.amounts, todayDay);
         const recent = repository.listSpendings({ potId: pot.id }).slice(0, RECENT);
         return (
           <PotCard
@@ -215,7 +217,10 @@ export default function PotsPage() {
               </p>
               <p className="flex justify-between">
                 <span>Per termijn</span>
-                <span>{moneyEuros(pot.amountPerTerm)}</span>
+                <span className="text-right">
+                  {moneyEuros(pot.amountPerTerm)}
+                  {amountHint && <span className="text-muted-foreground block text-xs">{amountHint}</span>}
+                </span>
               </p>
               <p className="flex justify-between">
                 <span>Ingelegd sinds {fullDate(pot.from)}</span>

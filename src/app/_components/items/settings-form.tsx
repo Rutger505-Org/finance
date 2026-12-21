@@ -1,13 +1,14 @@
 "use client";
 
 import { saveSettings, type ActionResult } from "@/app/actions";
+import { AmountTimeline } from "@/components/amount-timeline";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { transferAccount, type Settings, type TransferAccount } from "@/lib/finance/schemas";
-import { amountText, parseAmount } from "@/lib/format";
+import { amountRows, emptyAmountRows, parseAmountRows, type AmountRow } from "@/lib/amount-timeline";
+import { linkedIncome, transferAccount, type Settings, type TransferAccount } from "@/lib/finance/schemas";
 import { useId, useState, useTransition } from "react";
 import { CycleFields, cycleState, cycleValue, type CycleState } from "./cycle-fields";
 
@@ -16,7 +17,7 @@ interface TransferState {
   name: string;
   cycle: CycleState;
   mode: "auto" | "fixed" | "income";
-  amount: string;
+  amounts: AmountRow[];
   income: string;
   account: TransferAccount;
 }
@@ -25,13 +26,15 @@ let nextKey = 0;
 
 function transferState(transfer?: Settings["transfers"][number]): TransferState {
   const amount = transfer?.amount ?? "auto";
+  const income = linkedIncome(amount);
+  const fixed = typeof amount === "number" ? [{ from: null, amount }] : Array.isArray(amount) ? amount : null;
   return {
     key: nextKey++,
     name: transfer?.name ?? "",
     cycle: cycleState(transfer?.cycle),
-    mode: amount === "auto" ? "auto" : typeof amount === "number" ? "fixed" : "income",
-    amount: typeof amount === "number" ? amountText(amount) : "",
-    income: typeof amount === "object" ? String(amount.income) : "",
+    mode: fixed ? "fixed" : income !== null ? "income" : "auto",
+    amounts: fixed ? amountRows(fixed) : emptyAmountRows(),
+    income: income === null ? "" : String(income),
     account: transfer ? transferAccount(transfer) : "fixed",
   };
 }
@@ -40,11 +43,14 @@ export function SettingsForm({
   settings,
   incomes,
   amounts,
+  today,
 }: {
   settings: Settings;
   incomes: { id: number; name: string; active: boolean }[];
   /** Current amount per saved transfer, same order as `settings.transfers`. */
   amounts: string[];
+  /** ISO date. */
+  today: string;
 }) {
   const formId = useId();
   const [transfers, setTransfers] = useState(() => settings.transfers.map((t) => transferState(t)));
@@ -62,11 +68,12 @@ export function SettingsForm({
     for (const [index, t] of transfers.entries()) {
       let amount: unknown = "auto";
       if (t.mode === "fixed") {
-        amount = parseAmount(t.amount);
-        if (amount === null) {
-          setResult({ ok: false, error: `Overboeking ${index + 1}: vul een geldig bedrag in` });
+        const parsed = parseAmountRows(t.amounts);
+        if (!parsed.ok) {
+          setResult({ ok: false, error: `Overboeking ${index + 1}: ${parsed.error}` });
           return;
         }
+        amount = parsed.amounts.length === 1 ? parsed.amounts[0].amount : parsed.amounts;
       } else if (t.mode === "income") {
         if (!t.income) {
           setResult({ ok: false, error: `Overboeking ${index + 1}: kies een inkomen` });
@@ -143,18 +150,6 @@ export function SettingsForm({
                   <option value="income">Heel inkomen</option>
                 </Select>
               </div>
-              {t.mode === "fixed" && (
-                <div className="space-y-1">
-                  <Label htmlFor={`${id}-amount`}>Vast bedrag (€)</Label>
-                  <Input
-                    id={`${id}-amount`}
-                    inputMode="decimal"
-                    value={t.amount}
-                    onChange={(event) => update(t.key, { amount: event.target.value })}
-                    className="w-40"
-                  />
-                </div>
-              )}
               {t.mode === "income" && (
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-income`}>Inkomen</Label>
@@ -175,6 +170,14 @@ export function SettingsForm({
                 </div>
               )}
             </div>
+            {t.mode === "fixed" && (
+              <AmountTimeline
+                value={t.amounts}
+                onChange={(rows) => update(t.key, { amounts: rows })}
+                today={today}
+                label="Vast bedrag (€)"
+              />
+            )}
           </fieldset>
         );
       })}

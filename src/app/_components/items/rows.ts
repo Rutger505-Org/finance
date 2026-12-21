@@ -1,11 +1,12 @@
 import type { PieSlice } from "@/components/charts";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { cyclesPerYear, endedBefore, nextOccurrenceWithin } from "@/lib/finance/schedule";
-import type { Cycle } from "@/lib/finance/schemas";
+import { amountsHint, currentAmount } from "@/lib/amount-timeline";
+import type { AmountsInput, Cycle } from "@/lib/finance/schemas";
 import { cycleLabel, dateCompact, moneyEuros, relativeDate } from "@/lib/format";
 
 /** An income or expense; only expenses have bounds (ISO dates, inclusive). */
-type RowItem = { amount: number; cycle: Cycle; from?: string | null; until?: string | null };
+type RowItem = { amounts: AmountsInput; cycle: Cycle; from?: string | null; until?: string | null };
 
 const boundsOf = (item: RowItem) => ({
   from: item.from ? parseDay(item.from) : null,
@@ -14,7 +15,7 @@ const boundsOf = (item: RowItem) => ({
 
 /** Average per month in the item's unit; 0 once its `until` is before today. */
 const monthlyOf = (item: RowItem, today: Day) =>
-  endedBefore(boundsOf(item), today) ? 0 : (item.amount * cyclesPerYear(item.cycle)) / 12;
+  endedBefore(boundsOf(item), today) ? 0 : (currentAmount(item.amounts, today) * cyclesPerYear(item.cycle)) / 12;
 
 /** "vanaf 1 jan 26 · t/m 31 dec 26", the set sides only. */
 const boundsLabel = (item: RowItem) => {
@@ -28,7 +29,8 @@ export function itemRow(item: RowItem, today: Day) {
   const nextDue = nextOccurrenceWithin(item.cycle, today - 1, boundsOf(item));
   const monthlyEuros = monthlyOf(item, today);
   return {
-    amount: moneyEuros(item.amount),
+    amount: moneyEuros(currentAmount(item.amounts, today)),
+    amountHint: amountsHint(item.amounts, today),
     cycle: cycleLabel(item.cycle),
     next: nextDue === null ? "gestopt" : relativeDate(nextDue, today),
     nextDue: nextDue === null ? null : isoDay(nextDue),

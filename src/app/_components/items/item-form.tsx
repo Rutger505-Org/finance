@@ -1,13 +1,14 @@
 "use client";
 
 import { saveExpense, saveIncome, type ActionResult } from "@/app/actions";
+import { AmountTimeline } from "@/components/amount-timeline";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { Account, ExpenseDto, IncomeDto, ScenarioDto } from "@/lib/finance/schemas";
-import { amountText, parseAmount } from "@/lib/format";
+import { amountRows, emptyAmountRows, parseAmountRows } from "@/lib/amount-timeline";
 import { useId, useState, useTransition } from "react";
 import { CycleFields, cycleState, cycleValue } from "./cycle-fields";
 
@@ -19,6 +20,7 @@ export function ItemForm({
   item,
   scenarios,
   newIn,
+  today,
   onDone,
 }: {
   kind: ItemKind;
@@ -26,11 +28,13 @@ export function ItemForm({
   scenarios: ScenarioDto[];
   /** A new item in a comparison scenario starts out only there. */
   newIn: ScenarioDto;
+  /** ISO date. */
+  today: string;
   onDone: () => void;
 }) {
   const id = useId();
   const [name, setName] = useState(item?.name ?? "");
-  const [amount, setAmount] = useState(item ? amountText(item.amount) : "");
+  const [amounts, setAmounts] = useState(() => (item ? amountRows(item.amounts) : emptyAmountRows()));
   const [cycle, setCycle] = useState(cycleState(item?.cycle));
   const [account, setAccount] = useState<Account>(item && "account" in item ? item.account : "fixed");
   const [from, setFrom] = useState(item && "from" in item ? (item.from ?? "") : "");
@@ -46,9 +50,9 @@ export function ItemForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const value = parseAmount(amount);
-    if (value === null) {
-      setResult({ ok: false, error: "Vul een geldig bedrag in, bijv. 19,49" });
+    const parsed = parseAmountRows(amounts);
+    if (!parsed.ok) {
+      setResult({ ok: false, error: parsed.error });
       return;
     }
     if (inScenarios.length === 0) {
@@ -56,7 +60,7 @@ export function ItemForm({
       return;
     }
     const scenarioIds = scenarios.every((s) => inScenarios.includes(s.id)) ? null : inScenarios;
-    const common = { name, amount: value, cycle: cycleValue(cycle), active, scenarioIds, note: note.trim() || null };
+    const common = { name, amounts: parsed.amounts, cycle: cycleValue(cycle), active, scenarioIds, note: note.trim() || null };
     startTransition(async () => {
       const response =
         kind === "income"
@@ -69,23 +73,11 @@ export function ItemForm({
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-md border bg-muted/30 p-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor={`${id}-name`}>Naam</Label>
-          <Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} required />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-amount`}>Bedrag (€)</Label>
-          <Input
-            id={`${id}-amount`}
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="0,00"
-            required
-          />
-        </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-name`}>Naam</Label>
+        <Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} required />
       </div>
+      <AmountTimeline value={amounts} onChange={setAmounts} today={today} label="Bedrag (€)" />
       <CycleFields value={cycle} onChange={setCycle} idPrefix={id} />
       {kind === "expense" && (
         <div className="grid gap-3 sm:grid-cols-3">
