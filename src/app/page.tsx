@@ -6,6 +6,7 @@ import { OutingsCard } from "@/app/_components/overview/outings-card";
 import { PeriodCard } from "@/app/_components/overview/period-card";
 import { WeeklyCard } from "@/app/_components/overview/weekly-card";
 import { WhereCard } from "@/app/_components/overview/where-card";
+import { WithoutPotWarning } from "@/app/_components/without-pot-warning";
 import { accountLabel } from "@/lib/finance/balances";
 import { dayFromYMD, isoDay, parseDay, toYMD, type Day } from "@/lib/finance/dates";
 import {
@@ -74,6 +75,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <>
       <h1 className="text-2xl font-semibold">Overzicht</h1>
       <TermijnHeader cycle={cycle} period={period} current={current} today={today} />
+      <WithoutPotWarning />
       <FreeToSpendCard current={repository.overview(today).current} today={today} />
       <div className="grid gap-6 md:grid-cols-2">
         <PeriodCard

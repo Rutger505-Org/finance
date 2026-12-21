@@ -132,7 +132,7 @@ export function SettingsForm({
                   className="w-48"
                 >
                   <option value="fixed">Vaste lasten</option>
-                  <option value="buffer">Buffer (potjes)</option>
+                  <option value="buffer">Buffer (spaarpotjes)</option>
                 </Select>
               </div>
               <div className="space-y-1">
@@ -144,7 +144,7 @@ export function SettingsForm({
                   className="w-56"
                 >
                   <option value="auto">
-                    {t.account === "buffer" ? "Automatisch (inleg potjes)" : "Automatisch (de rest)"}
+                    {t.account === "buffer" ? "Automatisch (inleg spaarpotjes)" : "Automatisch (de rest)"}
                   </option>
                   <option value="fixed">Vast bedrag</option>
                   <option value="income">Heel inkomen</option>

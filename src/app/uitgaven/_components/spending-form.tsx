@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import type { CategoryDto, CounterpartyDto, OutingDto, PotDto, SpendingDto } from "@/lib/finance/schemas";
-import { amountText, parseAmount } from "@/lib/format";
+import type { CategoryDto, CounterpartyDto, OutingDto, PotDto, PotKind, SpendingDto } from "@/lib/finance/schemas";
+import { amountText, parseAmount, potKindLabels } from "@/lib/format";
 import { useId, useState, useTransition } from "react";
 
 export interface Lookups {
@@ -165,19 +165,26 @@ export function SpendingForm({
             ))}
           </Select>
         </div>
-        {(lookups.pots.length > 0 || potId !== "") && (
-          <div className="space-y-1">
-            <Label htmlFor={`${id}-pot`}>Potje</Label>
-            <Select id={`${id}-pot`} value={potId} onChange={(event) => setPotId(event.target.value)}>
-              <option value="">Geen</option>
-              {lookups.pots.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-pot`}>Potje</Label>
+          <Select id={`${id}-pot`} value={potId} onChange={(event) => setPotId(event.target.value)}>
+            <option value="">Geen</option>
+            {(Object.entries(potKindLabels) as [PotKind, string][]).map(([kind, label]) => {
+              const pots = lookups.pots.filter((p) => p.kind === kind);
+              return (
+                pots.length > 0 && (
+                  <optgroup key={kind} label={label}>
+                    {pots.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )
+              );
+            })}
+          </Select>
+        </div>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" checked={cash} onChange={(event) => setCash(event.target.checked)} />
           Contant betaald

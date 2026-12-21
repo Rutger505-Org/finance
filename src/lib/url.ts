@@ -1,6 +1,9 @@
 /** Search params as pages get them from Next. */
 export type SearchParams = Record<string, string | string[] | undefined>;
 
+/** Opens the editor of the item with this id (e.g. a spending on Uitgaven). */
+export const EDIT_PARAM = "bewerk";
+
 /** A single search param value; repeated or missing → undefined. */
 export const param = (params: SearchParams, name: string): string | undefined => {
   const value = params[name];

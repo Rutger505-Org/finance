@@ -9,12 +9,13 @@ import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/fi
 import { sum } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
 import { money, outingLabel } from "@/lib/format";
-import { param, type SearchParams } from "@/lib/url";
+import { EDIT_PARAM, param, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import { logger } from "@/server/log";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { WithoutPotWarning } from "@/app/_components/without-pot-warning";
 import { OutingKindsCard } from "./_components/outing-kinds-card";
 import { SpendingList } from "./_components/spending-list";
 import { OneOffIncomeList } from "./losse-inkomsten/_components/one-off-income-list";
@@ -54,12 +55,13 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     pots: repository.listPots(),
   };
   const allSpendings = repository.listSpendings();
-  // The counting rule (outing spendings in the termijn of the outing's date); excluded categories and pot spendings
-  // out of the buckets, so they add up to the total; the list shows the same spendings as the totals, by payment date.
+  // The counting rule (outing spendings in the termijn of the outing's date); excluded categories out of the buckets,
+  // so they add up to the total; the list shows the same spendings as the totals, by payment date.
   const { spendings, lines, excluded, overview } = termijnSpendings(allSpendings, lookups, range);
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const { total, outingTotal } = overview;
+  const editId = Number(param(params, EDIT_PARAM)) || undefined;
 
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
@@ -96,6 +98,8 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <TermijnHeader cycle={cycle} period={period} current={current} today={todayDay} />
+
+      <WithoutPotWarning />
 
       <Card>
         <CardHeader>
@@ -149,7 +153,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         </CardContent>
       </Card>
 
-      <SpendingList spendings={spendings} lookups={lookups} today={today} />
+      <SpendingList spendings={spendings} lookups={lookups} today={today} editId={editId} />
     </>
   );
 }

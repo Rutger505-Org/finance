@@ -1,6 +1,6 @@
 import { parseDay, toYMD, type Day } from "@/lib/finance/dates";
 import type { Period } from "@/lib/finance/period";
-import type { Cycle } from "@/lib/finance/schemas";
+import type { Cycle, PotKind } from "@/lib/finance/schemas";
 
 const euro = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" });
 export const money = (cents: number): string => euro.format(Math.round(cents) / 100);
@@ -97,6 +97,9 @@ export const monthNames = [
   "januari", "februari", "maart", "april", "mei", "juni",
   "juli", "augustus", "september", "oktober", "november", "december",
 ];
+
+/** In UI order: running pots first. */
+export const potKindLabels: Record<PotKind, string> = { running: "Lopend", saving: "Sparen" };
 
 export function cycleLabel(cycle: Cycle): string {
   switch (cycle.type) {
