@@ -37,7 +37,7 @@ export function PotForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const parsed = parseAmountRows(amounts, { allowNegative: false });
+    const parsed = parseAmountRows(amounts);
     if (!parsed.ok) {
       setResult({ ok: false, error: parsed.error });
       return;

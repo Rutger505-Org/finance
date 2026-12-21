@@ -27,7 +27,7 @@ describe("parseAmountRows", () => {
       ok: false,
       error: "Vul een geldig bedrag in (wijziging 1), bijv. 19,49",
     });
-    expect(parseAmountRows([{ from: "", amount: "-5" }], { allowNegative: false }).ok).toBe(false);
+    expect(parseAmountRows([{ from: "", amount: "-5" }]).ok).toBe(false);
   });
 
   test("missing date", () => {

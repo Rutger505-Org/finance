@@ -17,12 +17,12 @@ export const emptyAmountRows = (): AmountRow[] => [{ from: "", amount: "" }];
 export type ParsedAmounts = { ok: true; amounts: AmountsInput } | { ok: false; error: string };
 
 /** Form rows as an API timeline, later rows sorted by date; a Dutch error for the first invalid row. */
-export function parseAmountRows(rows: AmountRow[], { allowNegative = true } = {}): ParsedAmounts {
+export function parseAmountRows(rows: AmountRow[]): ParsedAmounts {
   if (rows.length === 0) return { ok: false, error: "Vul een bedrag in" };
   const parsed: { from: string | null; amount: number }[] = [];
   for (const [index, row] of rows.entries()) {
     const amount = parseAmount(row.amount);
-    if (amount === null || (!allowNegative && amount < 0)) {
+    if (amount === null || amount < 0) {
       const where = index === 0 ? "" : ` (wijziging ${index})`;
       return { ok: false, error: `Vul een geldig bedrag in${where}, bijv. 19,49` };
     }
