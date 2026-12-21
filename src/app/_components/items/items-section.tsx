@@ -22,6 +22,8 @@ export interface ItemRow {
   monthly: string;
   monthlyEuros: number;
   detail?: string;
+  /** Next or latest amount change, when the amount has more than one. */
+  amountHint?: string;
 }
 
 type Sort = "next" | "monthly-desc" | "monthly-asc" | "name";
@@ -108,7 +110,7 @@ export function ItemsSection({
       </CardHeader>
       <CardContent className="space-y-3">
         {editing === "new" && (
-          <ItemForm kind={kind} scenarios={scenarios} newIn={selected} onDone={() => setEditing(null)} />
+          <ItemForm kind={kind} scenarios={scenarios} newIn={selected} today={today} onDone={() => setEditing(null)} />
         )}
         <ResultMessage result={result} />
         {rows.length > 0 && (
@@ -189,6 +191,7 @@ export function ItemsSection({
                   item={row.item}
                   scenarios={scenarios}
                   newIn={selected}
+                  today={today}
                   onDone={() => setEditing(null)}
                 />
               ) : (
@@ -225,6 +228,7 @@ export function ItemsSection({
                   </div>
                   <div className="text-right text-sm tabular-nums">
                     <p className="font-medium">{row.amount}</p>
+                    {row.amountHint && <p className="text-muted-foreground text-xs">{row.amountHint}</p>}
                     <p className="text-muted-foreground">{row.monthly} p/m</p>
                   </div>
                   <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  amountsSchema,
   balanceCreate,
   bookings,
   cashMovementCreate,
@@ -11,11 +12,13 @@ import {
   expensePatch,
   formatIssues,
   oneOffIncomeCreate,
+  incomeCreate,
   potCreate,
   potPatch,
   rebook,
   settingsSchema,
   spendingCreate,
+  transferSchema,
 } from "./schemas";
 
 describe("schemas", () => {
@@ -192,5 +195,45 @@ describe("cash movements", () => {
       expect(cashMovementCreate.safeParse({ kind, amount: 20, description: "x" }).success).toBe(true);
     }
     expect(cashMovementCreate.safeParse({ kind: "set", amount: 0, description: "Geteld" }).success).toBe(true);
+  });
+});
+
+describe("amount timelines", () => {
+  const cycle = { type: "monthly", day: 1 };
+  test("first entry without a date, later ones in order", () => {
+    expect(amountsSchema.safeParse([{ from: null, amount: 20 }, { from: "2027-01-01", amount: 25 }]).success).toBe(true);
+    expect(amountsSchema.safeParse([{ from: "2026-01-01", amount: 20 }]).success).toBe(false);
+    expect(amountsSchema.safeParse([{ from: null, amount: 20 }, { from: null, amount: 25 }]).success).toBe(false);
+    expect(
+      amountsSchema.safeParse([
+        { from: null, amount: 20 },
+        { from: "2027-02-01", amount: 25 },
+        { from: "2027-01-01", amount: 30 },
+      ]).success,
+    ).toBe(false);
+    expect(amountsSchema.safeParse([]).success).toBe(false);
+  });
+
+  test("create takes amounts or the plain amount, not both or neither", () => {
+    expect(incomeCreate.safeParse({ name: "Salaris", amount: 500, cycle }).success).toBe(true);
+    expect(incomeCreate.safeParse({ name: "Salaris", amounts: [{ from: null, amount: 500 }], cycle }).success).toBe(true);
+    expect(incomeCreate.safeParse({ name: "Salaris", cycle }).success).toBe(false);
+    expect(
+      incomeCreate.safeParse({ name: "Salaris", amount: 500, amounts: [{ from: null, amount: 500 }], cycle }).success,
+    ).toBe(false);
+    expect(potCreate.safeParse({ name: "Kleding", amounts: [{ from: null, amount: 20 }] }).success).toBe(true);
+  });
+
+  test("patch: amountFrom needs the amount; amount and amounts don't mix", () => {
+    expect(expensePatch.safeParse({ amount: 25, amountFrom: "2027-01-01" }).success).toBe(true);
+    expect(expensePatch.safeParse({ amountFrom: "2027-01-01" }).success).toBe(false);
+    expect(potPatch.safeParse({ amountPerTerm: 25, amounts: [{ from: null, amount: 25 }] }).success).toBe(false);
+  });
+
+  test("a fixed transfer amount can be a timeline", () => {
+    expect(
+      transferSchema.safeParse({ name: "T", cycle, amount: [{ from: null, amount: 50 }, { from: "2027-01-01", amount: 60 }] })
+        .success,
+    ).toBe(true);
   });
 });

@@ -77,9 +77,63 @@ export const scenarioIdsSchema = z
   .refine((ids) => new Set(ids).size === ids.length, { message: "Dubbele situatie" })
   .nullable();
 
+/**
+ * Amount timeline: the amount changes from a date, never retroactively. The first entry has `from` null (from the
+ * beginning), later ones strictly later dates. Each occurrence takes the amount valid on its own day.
+ */
+export const amountsSchema = z
+  .array(
+    z.strictObject({
+      from: isoDate.nullable().describe("First day this amount is valid; null on the first entry only."),
+      amount: euros,
+    }),
+  )
+  .min(1)
+  .max(100)
+  .superRefine((entries, ctx) =>
+    entries.forEach((entry, index) => {
+      if (index === 0 ? entry.from !== null : entry.from === null) {
+        ctx.addIssue({
+          code: "custom",
+          message: index === 0 ? "De eerste wijziging heeft geen datum" : "Wijziging zonder datum",
+          path: [index, "from"],
+        });
+      } else if (index > 1 && entry.from! <= entries[index - 1].from!) {
+        ctx.addIssue({ code: "custom", message: "Wijzigingen op volgorde van datum, elke datum één keer", path: [index, "from"] });
+      }
+    }),
+  );
+export type AmountsInput = z.infer<typeof amountsSchema>;
+
+const amountShortcut = euros.describe("Shortcut for `amounts` with one entry: this amount from the beginning.");
+const amountChange = euros.describe(
+  "Shortcut: change the amount from `amountFrom` (default today) on; earlier occurrences keep their amount. An entry on that exact date is replaced, later entries stay.",
+);
+const amountFrom = isoDate.describe("Day the changed `amount` takes effect; default today.");
+
+/** Create: `amounts`, or the one-amount shortcut under `key`; exactly one of them. */
+const oneAmount =
+  (key: "amount" | "amountPerTerm") => (value: { amounts?: unknown } & Record<string, unknown>, ctx: z.RefinementCtx) => {
+    if ((value.amounts === undefined) === (value[key] === undefined)) {
+      ctx.addIssue({ code: "custom", message: `Give either \`amounts\` or \`${key}\``, path: ["amounts"] });
+    }
+  };
+
+/** Patch: `amounts` replaces the timeline, the shortcut under `key` (with `amountFrom`) adds a change; not both. */
+const amountPatch =
+  (key: "amount" | "amountPerTerm") =>
+  (value: { amounts?: unknown; amountFrom?: unknown } & Record<string, unknown>, ctx: z.RefinementCtx) => {
+    if (value.amounts !== undefined && value[key] !== undefined) {
+      ctx.addIssue({ code: "custom", message: `Give either \`amounts\` or \`${key}\``, path: ["amounts"] });
+    }
+    if (value.amountFrom !== undefined && value[key] === undefined) {
+      ctx.addIssue({ code: "custom", message: `\`amountFrom\` needs \`${key}\``, path: ["amountFrom"] });
+    }
+  };
+
 const incomeFields = {
   name,
-  amount: euros,
+  amounts: amountsSchema,
   cycle: cycleSchema,
   /** The main income sets the spending period: until its next payment. */
   main: z.boolean(),
@@ -90,7 +144,7 @@ const incomeFields = {
 
 const expenseFields = {
   name,
-  amount: euros,
+  amounts: amountsSchema,
   cycle: cycleSchema,
   account: accountSchema,
   from: isoDate
@@ -108,14 +162,20 @@ const expenseFields = {
   note,
 };
 
-export const incomeCreate = z.strictObject({
+const incomeCreateFields = {
   ...incomeFields,
+  amounts: amountsSchema.optional(),
+  amount: amountShortcut.optional(),
   main: incomeFields.main.optional(),
   active: incomeFields.active.optional(),
   scenarioIds: scenarioIdsSchema.optional(),
   note: note.optional(),
-});
-export const incomePatch = z.strictObject(incomeFields).partial();
+};
+export const incomeCreate = z.strictObject(incomeCreateFields).superRefine(oneAmount("amount"));
+export const incomePatch = z
+  .strictObject({ ...incomeFields, amount: amountChange, amountFrom })
+  .partial()
+  .superRefine(amountPatch("amount"));
 export const incomeDto = z.strictObject({ id, ...incomeFields });
 export type IncomeCreate = z.infer<typeof incomeCreate>;
 export type IncomePatch = z.infer<typeof incomePatch>;
@@ -130,14 +190,23 @@ const boundsInOrder = (value: { from?: string | null; until?: string | null }, c
 
 const expenseCreateFields = {
   ...expenseFields,
+  amounts: amountsSchema.optional(),
+  amount: amountShortcut.optional(),
   from: expenseFields.from.optional(),
   until: expenseFields.until.optional(),
   active: expenseFields.active.optional(),
   scenarioIds: scenarioIdsSchema.optional(),
   note: note.optional(),
 };
-export const expenseCreate = z.strictObject(expenseCreateFields).superRefine(boundsInOrder);
-export const expensePatch = z.strictObject(expenseFields).partial().superRefine(boundsInOrder);
+export const expenseCreate = z
+  .strictObject(expenseCreateFields)
+  .superRefine(boundsInOrder)
+  .superRefine(oneAmount("amount"));
+export const expensePatch = z
+  .strictObject({ ...expenseFields, amount: amountChange, amountFrom })
+  .partial()
+  .superRefine(boundsInOrder)
+  .superRefine(amountPatch("amount"));
 export const expenseDto = z.strictObject({ id, ...expenseFields });
 export type ExpenseCreate = z.infer<typeof expenseCreate>;
 export type ExpensePatch = z.infer<typeof expensePatch>;
@@ -258,10 +327,20 @@ export interface Savings {
  * - "auto": what the fixed amounts and incomes don't cover yet, spread over
  *   the auto transfers, rounded up to the cent per transfer.
  * - euros: always this amount.
- * - { income }: the whole amount of that income, e.g. the day after it arrives.
+ * - amount timeline (`[{ from, amount }]`): a fixed amount that changes from a date; one entry is stored as euros.
+ * - { income }: the whole amount of that income, e.g. the day after it arrives (its own timeline applies).
  */
-export const transferAmountSchema = z.union([z.literal("auto"), euros, z.strictObject({ income: id })]);
+export const transferAmountSchema = z.union([
+  z.literal("auto"),
+  euros,
+  amountsSchema,
+  z.strictObject({ income: id }),
+]);
 export type TransferAmount = z.infer<typeof transferAmountSchema>;
+
+/** The income a transfer takes its amount from, if any. */
+export const linkedIncome = (amount: TransferAmount): number | null =>
+  typeof amount === "object" && !Array.isArray(amount) ? amount.income : null;
 
 /** Where a transfer from the current account goes: the fixed-costs account or the buffer account (pots). */
 export const transferAccountSchema = z.enum(["fixed", "buffer"]);
@@ -304,9 +383,7 @@ export const defaultSettings: Settings = {
 
 /** Income ids the transfers take their amount from. */
 export function linkedIncomeIds(settings: Settings): number[] {
-  return settings.transfers.flatMap((transfer) =>
-    typeof transfer.amount === "object" ? [transfer.amount.income] : [],
-  );
+  return settings.transfers.flatMap((transfer) => linkedIncome(transfer.amount) ?? []);
 }
 
 /** Accounts with checkpoints: the two of `accountSchema`, the buffer account (pots) and the savings accounts. */
@@ -352,12 +429,15 @@ export type SavingsAccountDto = z.infer<typeof savingsAccountDto>;
 
 /**
  * A pot: a virtual part of the buffer account for irregular purchases (clothes, a bike). Every termijn from `from`
- * on it gets `amountPerTerm`; spendings linked to it (`potId`) come off it. No cap.
+ * on it gets the amount of `amounts` valid on the termijn's first day; spendings linked to it (`potId`) come off it.
+ * No cap.
  */
 const potFields = {
   name,
-  /** Contribution per termijn (pay period of the main income). */
-  amountPerTerm: euros,
+  /** Contribution per termijn (pay period of the main income), valid on the termijn's first day. */
+  amounts: amountsSchema.describe(
+    "Contribution per termijn as an amount timeline; a termijn takes the amount valid on its first day, so a change counts from the first termijn starting on or after its date.",
+  ),
   from: isoDate.describe(
     "First day it gets contributions: the termijn containing it counts in full, then one per termijn.",
   ),
@@ -372,6 +452,8 @@ const potFields = {
 };
 const potCreateFields = {
   ...potFields,
+  amounts: potFields.amounts.optional(),
+  amountPerTerm: amountShortcut.optional(),
   /** Defaults to today. */
   from: potFields.from.optional(),
   until: potFields.until.optional(),
@@ -379,8 +461,15 @@ const potCreateFields = {
   scenarioIds: scenarioIdsSchema.optional(),
   note: note.optional(),
 };
-export const potCreate = z.strictObject(potCreateFields).superRefine(boundsInOrder);
-export const potPatch = z.strictObject(potFields).partial().superRefine(boundsInOrder);
+export const potCreate = z
+  .strictObject(potCreateFields)
+  .superRefine(boundsInOrder)
+  .superRefine(oneAmount("amountPerTerm"));
+export const potPatch = z
+  .strictObject({ ...potFields, amountPerTerm: amountChange, amountFrom })
+  .partial()
+  .superRefine(boundsInOrder)
+  .superRefine(amountPatch("amountPerTerm"));
 export const potDto = z.strictObject({ id, ...potFields });
 export type PotCreate = z.infer<typeof potCreate>;
 export type PotPatch = z.infer<typeof potPatch>;
@@ -396,6 +485,8 @@ export const potTermDto = z.strictObject({
 });
 export const potSummaryDto = z.strictObject({
   ...potDto.shape,
+  /** Contribution in the current termijn: the amount of `amounts` valid on its first day. */
+  amountPerTerm: euros,
   /** Contributions from `from` through the current termijn (or `until`'s); 0 when inactive or not in the real scenario. */
   contributed: euros,
   /** Linked spendings through today (negative ones, money back, lower it). */
@@ -832,12 +923,22 @@ function uniqueIds(items: { id?: number }[], ctx: z.RefinementCtx, key: string) 
 export const configSchema = z
   .strictObject({
     settings: settingsSchema,
-    incomes: z.array(z.strictObject({ id: id.optional(), ...incomeCreate.shape })),
+    incomes: z.array(z.strictObject({ id: id.optional(), ...incomeCreateFields }).superRefine(oneAmount("amount"))),
     expenses: z.array(
-      z.strictObject({ id: id.optional(), ...expenseCreateFields }).superRefine(boundsInOrder),
+      z
+        .strictObject({ id: id.optional(), ...expenseCreateFields })
+        .superRefine(boundsInOrder)
+        .superRefine(oneAmount("amount")),
     ),
     /** Omitted: the pots stay as they are. */
-    pots: z.array(z.strictObject({ id: id.optional(), ...potCreateFields }).superRefine(boundsInOrder)).optional(),
+    pots: z
+      .array(
+        z
+          .strictObject({ id: id.optional(), ...potCreateFields })
+          .superRefine(boundsInOrder)
+          .superRefine(oneAmount("amountPerTerm")),
+      )
+      .optional(),
   })
   .superRefine((config, ctx) => {
     uniqueIds(config.incomes, ctx, "incomes");
@@ -845,10 +946,11 @@ export const configSchema = z
     if (config.pots) uniqueIds(config.pots, ctx, "pots");
     const incomeIds = new Set(config.incomes.flatMap((income) => income.id ?? []));
     config.settings.transfers.forEach((transfer, index) => {
-      if (typeof transfer.amount === "object" && !incomeIds.has(transfer.amount.income)) {
+      const income = linkedIncome(transfer.amount);
+      if (income !== null && !incomeIds.has(income)) {
         ctx.addIssue({
           code: "custom",
-          message: `Income ${transfer.amount.income} is not in this config`,
+          message: `Income ${income} is not in this config`,
           path: ["settings", "transfers", index, "amount", "income"],
         });
       }

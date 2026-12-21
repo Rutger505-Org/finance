@@ -1,12 +1,13 @@
 "use client";
 
 import { savePot, type ActionResult } from "@/app/actions";
+import { AmountTimeline } from "@/components/amount-timeline";
 import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { PotDto, ScenarioDto } from "@/lib/finance/schemas";
-import { amountText, parseAmount } from "@/lib/format";
+import { amountRows, emptyAmountRows, parseAmountRows } from "@/lib/amount-timeline";
 import { useId, useState, useTransition } from "react";
 
 /** Create or edit a pot. */
@@ -23,7 +24,7 @@ export function PotForm({
 }) {
   const id = useId();
   const [name, setName] = useState(pot?.name ?? "");
-  const [amount, setAmount] = useState(pot ? amountText(pot.amountPerTerm) : "");
+  const [amounts, setAmounts] = useState(() => (pot ? amountRows(pot.amounts) : emptyAmountRows()));
   const [from, setFrom] = useState(pot?.from ?? today);
   const [until, setUntil] = useState(pot?.until ?? "");
   const [active, setActive] = useState(pot?.active ?? true);
@@ -36,9 +37,9 @@ export function PotForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const value = parseAmount(amount);
-    if (value === null || value < 0) {
-      setResult({ ok: false, error: "Vul een geldig bedrag in, bijv. 25,00" });
+    const parsed = parseAmountRows(amounts);
+    if (!parsed.ok) {
+      setResult({ ok: false, error: parsed.error });
       return;
     }
     if (inScenarios.length === 0) {
@@ -51,7 +52,7 @@ export function PotForm({
     startTransition(async () => {
       const response = await savePot(pot?.id ?? null, {
         name,
-        amountPerTerm: value,
+        amounts: parsed.amounts,
         from,
         until: until || null,
         active,
@@ -68,28 +69,22 @@ export function PotForm({
       onSubmit={submit}
       className="bg-muted/30 space-y-3 rounded-md border p-4"
     >
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor={`${id}-name`}>Naam</Label>
-          <Input
-            id={`${id}-name`}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-amount`}>Per termijn (€)</Label>
-          <Input
-            id={`${id}-amount`}
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="0,00"
-            required
-          />
-        </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-name`}>Naam</Label>
+        <Input
+          id={`${id}-name`}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          required
+        />
       </div>
+      <AmountTimeline
+        value={amounts}
+        onChange={setAmounts}
+        today={today}
+        label="Per termijn (€)"
+        hint="Een wijziging geldt vanaf de eerste termijn die op of na die datum begint."
+      />
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor={`${id}-from`}>Vanaf</Label>

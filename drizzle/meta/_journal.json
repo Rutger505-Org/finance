@@ -141,6 +141,20 @@
       "when": 1797682979677,
       "tag": "0019_cash",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797886281596,
+      "tag": "0020_amount_timelines",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797886293037,
+      "tag": "0021_drop_single_amounts",
+      "breakpoints": true
     }
   ]
 }

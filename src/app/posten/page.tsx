@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { parseAmounts } from "@/lib/finance/amounts";
 import { isValidIsoDate, isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { mainIncome } from "@/lib/finance/period";
 import { potsPerMonth } from "@/lib/finance/pots";
@@ -151,7 +152,7 @@ function MonthlyCard({
       count: own.length,
       perMonth: potsPerMonth(
         own.map((pot) => ({
-          amountPerTerm: pot.amountPerTerm,
+          amounts: parseAmounts(pot.amounts),
           from: parseDay(pot.from),
           until: pot.until === null ? null : parseDay(pot.until),
         })),

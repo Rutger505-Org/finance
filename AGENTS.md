@@ -22,11 +22,12 @@ docker compose up -d --build                    # prod image + migrate service, 
 
 ## Map
 
-- `src/server/db/schema.ts`: all drizzle tables (`scenario`, `income`, `expense`, `savingsAccount`, `savingsTransfer`, `pot`, `bufferWithdrawal`, `cashMovement`, `balance` (checkpoints), `settings` (single row id 1), `category`, `outing`, `counterparty`, `counterpartyAlias`, `spending`, `oneOffIncome`, `bookedLine`). Amounts in cents, cycles JSON. `src/server/db/index.ts` `db` (bun:sqlite, WAL).
+- `src/server/db/schema.ts`: all drizzle tables (`scenario`, `income`, `expense`, `savingsAccount`, `savingsTransfer`, `pot`, `bufferWithdrawal`, `cashMovement`, `balance` (checkpoints), `settings` (single row id 1), `category`, `outing`, `counterparty`, `counterpartyAlias`, `spending`, `oneOffIncome`, `bookedLine`). Amounts in cents, cycles JSON; income/expense/pot amounts are a JSON timeline `amounts` (`StoredAmounts`, cents, ISO `from`). `src/server/db/index.ts` `db` (bun:sqlite, WAL).
 - `drizzle/NNNN_*.sql` + `drizzle/meta/`: generated migrations; run on every start (compose `migrate` service, k8s init container in `deploy/main.tf`).
 - `src/lib/finance/schemas.ts`: zod for every input/output: `xCreate`, `xPatch` (partial), `xDto`, `xFilter`, `booking`/`bookings`/`rebook`, `configSchema`, `settingsSchema`, `formatIssues`. All `strictObject`; euros, `YYYY-MM-DD`, `HH:MM`.
 - `src/server/finance/repository.ts` `createRepository(db)`: all DB access + DB-bound rules; `xDto(row)` / `xValues(input)` convert cents↔euros; `list/get/create/update/deleteX`, `book`/`rebook`/`prepareBooking`, `reconcile` (= inner `reconcileAccount`: builds `changes` per account → lib `reconcile`), `planInput` → `overview`, `getConfig`/`replaceConfig`, `potsSummary`, `cashSummary`. Throws `HttpError` (404 `notFound`, 409 `conflict`, 400). `src/server/finance/index.ts`: app-wide `repository`, `today()` (TIME_ZONE), `hasBufferAccount`.
 - `src/lib/finance/` pure calculations (no DB, "today" passed in, `Day` = day number from `dates.ts` `parseDay`/`isoDay`), each with `*.test.ts`:
+  - `amounts.ts` amount timelines (`amountAt`, `highestFrom`, `changeFrom`, `parseAmounts`): every amount of an income/expense/fixed transfer/pot goes through it.
   - `plan.ts` reserve/required balance, `resolveTransfers` (auto/fixed/income), `buildOverview`; `schedule.ts` cycles (`occurrencesBetween`, `withinBounds`); `serialize.ts` overview → API JSON.
   - `balances.ts` `reconcile`, `planChanges`, `ChangeKind`, `accountLabel`; `period.ts` termijn (`selectedPeriod`, `periodRange`, `mainIncome`, `TERMIJN_PARAM`).
   - `spending.ts` counting rule (`countingDate`, `inCountingRange`, `counted`, `fromPot`, `sum`); `spending-overview.ts` `termijnSpendings`; `insights.ts` dashboard stats.
@@ -39,7 +40,7 @@ docker compose up -d --build                    # prod image + migrate service, 
   - `/` `page.tsx` dashboard, cards in `src/app/_components/overview/`; `/posten` incomes/expenses/transfers/scenarios, components in `src/app/_components/items/` (`item-form`, `items-section`, `transfers-card`, `settings-form`, `scenario-bar`, `fixed-account-card`).
   - `/saldo` (`_components/saldo-view`, checkpoint form/list; cash as `?rekening=contant`: `cash-section`, `cash`), `/spaargeld`, `/potjes`: page-local components next to `page.tsx`. `/contant` redirects (`next.config.ts`).
   - `/uitgaven` overview + `_components/` (spending form/list, outing kinds); subpages `losse-inkomsten`, `uitjes` (+ `[id]`, `verloop`, `_components/` calendar, recurring table, loose outings), `tegenrekeningen`, `categorieen`.
-- `src/components/charts` (`PieChart`, `LineChart`, `MultiLineChart`, `EventLineChart`, `TermijnChart`, `BalanceChart`, `XYChart`, `ChartEmpty`), `src/components/pickers` (`TermijnPicker`, `TermijnHeader`, `ScenarioPicker`, `ParamPicker`, `Segmented`), `src/components/ui` shadcn, `add-toggle.tsx` (Toevoegen collapse).
+- `src/components/charts` (`PieChart`, `LineChart`, `MultiLineChart`, `EventLineChart`, `TermijnChart`, `BalanceChart`, `XYChart`, `ChartEmpty`), `src/components/pickers` (`TermijnPicker`, `TermijnHeader`, `ScenarioPicker`, `ParamPicker`, `Segmented`), `src/components/ui` shadcn, `add-toggle.tsx` (Toevoegen collapse), `amount-timeline.tsx` (timeline editor for item/pot/transfer forms; pure row parsing + hints in `src/lib/amount-timeline.ts`).
 - `src/server/log.ts` `logger(scope)`; `src/env.ts` env (`DATABASE_SQLITE_PATH`, `TIME_ZONE`, `LOG_LEVEL`); `deploy/` OpenTofu (MetalLB, PVC, migrate init container); `Dockerfile` + `compose.yaml`.
 
 ## Data flow
@@ -81,6 +82,7 @@ docker compose up -d --build                    # prod image + migrate service, 
 ## Pitfalls
 
 - Cents vs euros: schema columns are cents, everything else euros. Convert only in repository `xDto`/`xValues` (`toCents`/`toEuros`).
+- Amount timelines: never read "the" amount of an income/expense/transfer/pot; take `amountAt` on the occurrence's day (pots: termijn start), `highestFrom` for forward-looking needs. Changes from a date must leave earlier numbers unchanged (tests in `plan`/`pots`/`repository`). API: `amounts`, shortcuts `amount`/`amountPerTerm` (+ `amountFrom` on PATCH) resolved in the repository (`createdAmounts`/`patchedAmounts`).
 - zod `strictObject`: an unknown key is a 400, so a new field missing from the schema breaks the API and `PUT /config`.
 - Parallel branches can both generate `NNNN_*.sql` with the same number (happened: pots vs scenario start date). After merging main: drop your migration + its snapshot/journal entry, `bun db:generate` again. Never edit a migration already on main.
 - Prod SQLite (`local-path` PVC) has no backups: migrations must not lose data; check drizzle's table-rebuild SQL for column changes.

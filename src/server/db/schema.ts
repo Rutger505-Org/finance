@@ -11,6 +11,10 @@ import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqli
 
 /** Amounts are cents. Cycles are JSON, validated by `cycleSchema` on the way in. */
 
+/** Amount timeline in cents: `from` YYYY-MM-DD, null on the first entry only (see `amountsSchema`). */
+export type StoredAmounts = { from: string | null; amount: number }[];
+const amounts = () => text("amounts", { mode: "json" }).$type<StoredAmounts>().notNull();
+
 const timestamps = {
   createdAt: integer("created_at", { mode: "timestamp" })
     .$defaultFn(() => new Date())
@@ -40,7 +44,7 @@ const scenarioIds = () => text("scenario_ids", { mode: "json" }).$type<number[] 
 export const income = sqliteTable("income", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
-  amount: integer("amount").notNull(),
+  amounts: amounts(),
   cycle: text("cycle", { mode: "json" }).$type<Cycle>().notNull(),
   main: integer("main", { mode: "boolean" }).notNull().default(false),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
@@ -52,7 +56,7 @@ export const income = sqliteTable("income", {
 export const expense = sqliteTable("expense", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
-  amount: integer("amount").notNull(),
+  amounts: amounts(),
   cycle: text("cycle", { mode: "json" }).$type<Cycle>().notNull(),
   account: text("account").$type<Account>().notNull(),
   /** YYYY-MM-DD, inclusive; null = unbounded. Planned movements on days outside are left out. */
@@ -107,13 +111,13 @@ export const savingsTransfer = sqliteTable(
 );
 
 /**
- * A pot: a virtual part of the buffer account for irregular purchases. Every termijn from `from` on it gets
- * `amountPerTerm`; spendings with its `potId` come off it.
+ * A pot: a virtual part of the buffer account for irregular purchases. Every termijn from `from` on it gets the
+ * amount of `amounts` valid on the termijn's first day; spendings with its `potId` come off it.
  */
 export const pot = sqliteTable("pot", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
-  amountPerTerm: integer("amount_per_term").notNull(),
+  amounts: amounts(),
   /** YYYY-MM-DD: the termijn containing it is the first to contribute. */
   from: text("from_date").notNull(),
   /** YYYY-MM-DD: the termijn containing it is the last to contribute; null = no end. */
