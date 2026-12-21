@@ -91,8 +91,17 @@ import {
 import { parseDay } from "@/lib/finance/dates";
 import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash";
 import { mainIncome, periodAt } from "@/lib/finance/period";
-import { potsPerTerm, potSummary, savingPotIds, toWithdraw, withoutPot, type PotTerm } from "@/lib/finance/pots";
+import {
+  potsPerTerm,
+  potSummary,
+  potTerm,
+  savingPotIds,
+  toWithdraw,
+  withoutPot,
+  type PotTerm,
+} from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
+import { countingDate, outingDates } from "@/lib/finance/spending";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
 import * as schema from "@/server/db/schema";
@@ -2106,19 +2115,34 @@ export function createRepository(db: Db) {
     /**
      * Every pot with what it has had and spent through `today`, and the buffer account: the saving pots together,
      * what is still to be withdrawn, its expected balance and the contribution per termijn of the real scenario's
-     * active saving pots.
+     * active saving pots. Pot spendings count in the termijn and week of their `countingDate`; `selected` is the
+     * termijn containing `day` (default today).
      */
-    potsSummary(today: Day): PotsSummaryDto {
+    potsSummary(today: Day, day: Day = today): PotsSummaryDto {
       const cycle = mainIncome(planInput().incomes)?.cycle;
       const termStart = periodAt(cycle, today).start;
+      const selectedTerm = periodAt(cycle, day);
       const active = activePots();
       const contributing = new Set(active.map((row) => row.id));
+      const dates = outingDates(db.select({ id: outing.id, date: outing.date }).from(outing).all());
       const spendings = db
-        .select({ potId: spending.potId, date: spending.date, amount: spending.amount, cash: spending.cash })
+        .select({
+          potId: spending.potId,
+          date: spending.date,
+          outingId: spending.outingId,
+          amount: spending.amount,
+          cash: spending.cash,
+        })
         .from(spending)
         .where(isNotNull(spending.potId))
         .all()
-        .map((row) => ({ potId: row.potId, day: parseDay(row.date), amount: row.amount, cash: row.cash }));
+        .map((row) => ({
+          potId: row.potId,
+          day: parseDay(countingDate(row, dates)),
+          paid: parseDay(row.date),
+          amount: row.amount,
+          cash: row.cash,
+        }));
       const topUps = db
         .select({ potId: potTopUp.potId, date: potTopUp.date, amount: potTopUp.amount })
         .from(potTopUp)
@@ -2130,18 +2154,31 @@ export function createRepository(db: Db) {
         contributed: toEuros(t.contributed),
         toppedUp: toEuros(t.toppedUp),
         spent: toEuros(t.spent),
+        difference: toEuros(t.difference),
+        balance: toEuros(t.balance),
+        weeks: t.weeks.map((week) => ({
+          start: isoDay(week.start),
+          end: isoDay(week.end),
+          budget: toEuros(week.budget),
+          spent: toEuros(week.spent),
+          difference: toEuros(week.difference),
+          available: toEuros(week.available),
+        })),
       });
       const rows = db.select().from(pot).orderBy(sql`${pot.name} collate nocase`, asc(pot.id)).all();
       const pots = rows.map((row) => {
-        const summary = potSummary(potInput(row, contributing.has(row.id)), spendings, cycle, today, topUps);
+        const input = potInput(row, contributing.has(row.id));
+        const summary = potSummary(input, spendings, cycle, today, topUps);
         return {
           ...potDto(row),
           amountPerTerm: toEuros(amountAt(planAmounts(row.amounts), termStart)),
           contributed: toEuros(summary.contributed),
           toppedUp: toEuros(summary.toppedUp),
           spent: toEuros(summary.spent),
+          prepaid: toEuros(summary.prepaid),
           balance: toEuros(summary.balance),
           current: term(summary.current),
+          selected: term(potTerm(input, spendings, cycle, today, selectedTerm, topUps)),
           perTerm: summary.perTerm.map(term),
           averageSpentPerTerm:
             summary.averageSpentPerTerm === null ? null : Math.round(summary.averageSpentPerTerm) / 100,
@@ -2163,7 +2200,7 @@ export function createRepository(db: Db) {
             ) / 100,
           // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
           toWithdraw: toEuros(
-            toWithdraw(spendings.filter((row) => row.day <= today && !row.cash), withdrawals, savingPotIds(rows)),
+            toWithdraw(spendings.filter((row) => row.paid <= today && !row.cash), withdrawals, savingPotIds(rows)),
           ),
           expected: expected === null ? null : toEuros(expected),
           balance: latest ? { amount: toEuros(latest.amount), date: latest.date, time: latest.time } : null,

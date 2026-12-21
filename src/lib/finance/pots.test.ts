@@ -6,9 +6,12 @@ import {
   potContributions,
   potsPerTerm,
   potSummary,
+  potTerm,
+  potWeeks,
   savingPotIds,
   termsBetween,
   termsPerYear,
+  termWeeks,
   toWithdraw,
   withoutPot,
 } from "./pots";
@@ -217,5 +220,129 @@ describe("amount timeline", () => {
   test("per termijn uses the amount of the termijn of the day", () => {
     expect(potsPerTerm([raised], salary, d("2026-10-24"))).toBe(2000);
     expect(potsPerTerm([raised], salary, d("2026-10-25"))).toBe(3000);
+  });
+});
+
+/** 2026-10-25 (a Sunday) through 2026-11-24 (a Tuesday): 31 days. */
+const term = { start: d("2026-10-25"), end: d("2026-11-24") };
+const uitgaan = { id: 2, kind: "running" as const, amounts: c(31000), from: d("2026-08-01") };
+const weekRows = (weeks: { start: number; end: number; budget: number; spent: number; available: number }[]) =>
+  weeks.map((w) => [isoDay(w.start), isoDay(w.end), w.budget, w.spent, w.available]);
+
+describe("termWeeks", () => {
+  test("Monday–Sunday weeks cut to the termijn: the edge weeks are partial", () => {
+    expect(termWeeks(term).map((w) => [isoDay(w.start), isoDay(w.end)])).toEqual([
+      ["2026-10-25", "2026-10-25"],
+      ["2026-10-26", "2026-11-01"],
+      ["2026-11-02", "2026-11-08"],
+      ["2026-11-09", "2026-11-15"],
+      ["2026-11-16", "2026-11-22"],
+      ["2026-11-23", "2026-11-24"],
+    ]);
+  });
+  test("a termijn starting on a Monday has no partial first week", () => {
+    const weeks = termWeeks({ start: d("2026-11-02"), end: d("2026-11-15") });
+    expect(weeks.map((w) => [isoDay(w.start), isoDay(w.end)])).toEqual([
+      ["2026-11-02", "2026-11-08"],
+      ["2026-11-09", "2026-11-15"],
+    ]);
+  });
+});
+
+describe("potWeeks", () => {
+  test("budget pro rata by days inside the termijn; rounded weeks add up to the termijn budget", () => {
+    const weeks = potWeeks(term, 10000, []);
+    expect(weeks.map((w) => w.budget)).toEqual([323, 2258, 2258, 2258, 2258, 645]);
+    expect(weeks.reduce((sum, w) => sum + w.budget, 0)).toBe(10000);
+  });
+  test("rolls over: a skipped week leaves room for two nights out the next", () => {
+    const weeks = potWeeks(term, 31000, [
+      { day: d("2026-10-27"), amount: 5000 },
+      { day: d("2026-11-12"), amount: 6000 },
+      { day: d("2026-11-14"), amount: 6000 },
+    ]);
+    expect(weeks.map((w) => [w.budget, w.spent, w.difference, w.available])).toEqual([
+      [1000, 0, 1000, 1000],
+      [7000, 5000, 2000, 3000],
+      [7000, 0, 7000, 10000],
+      [7000, 12000, -5000, 5000],
+      [7000, 0, 7000, 12000],
+      [2000, 0, 2000, 14000],
+    ]);
+  });
+  test("overspending shows as negative available", () => {
+    expect(potWeeks(term, 31000, [{ day: d("2026-10-25"), amount: 2500 }])[0]).toMatchObject({ available: -1500 });
+  });
+});
+
+describe("planned vs actual per termijn", () => {
+  const today = d("2026-11-10");
+  const outingSpending = { potId: 2, day: d("2026-10-30"), paid: d("2026-10-20"), amount: 4000 };
+
+  test("running: spendings count on their counting day, not on the payment date", () => {
+    const summary = potSummary(uitgaan, [outingSpending], salary, today);
+    expect(summary.current).toMatchObject({ contributed: 31000, spent: 4000, difference: 27000, balance: 27000 });
+    expect(summary.perTerm.find((t) => t.start === d("2026-09-25"))).toMatchObject({ spent: 0 });
+    expect(summary.balance).toBe(27000);
+    expect(weekRows(summary.current.weeks)[1]).toEqual(["2026-10-26", "2026-11-01", 7000, 4000, 4000]);
+  });
+
+  test("running: resets every termijn; an overspent termijn carries nothing over", () => {
+    const summary = potSummary(uitgaan, [{ potId: 2, day: d("2026-10-10"), amount: 40000 }], salary, today);
+    expect(summary.perTerm.find((t) => t.start === d("2026-09-25"))).toMatchObject({ difference: -9000, balance: -9000 });
+    expect(summary.current).toMatchObject({ spent: 0, balance: 31000 });
+    expect(summary.current.weeks[0]).toMatchObject({ available: 1000 });
+  });
+
+  test("a spending paid already for an outing in a later termijn is prepaid, not spent this termijn", () => {
+    const ticket = { potId: 2, day: d("2026-12-05"), paid: d("2026-11-01"), amount: 3500 };
+    const summary = potSummary(uitgaan, [ticket], salary, today);
+    expect(summary).toMatchObject({ spent: 3500, prepaid: 3500, balance: 31000 });
+    const later = potTerm(uitgaan, [ticket], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
+    expect(later).toMatchObject({ contributed: 31000, spent: 3500, balance: 27500 });
+    expect(later.weeks.find((w) => w.start === d("2026-11-30"))).toMatchObject({ spent: 3500 });
+  });
+
+  test("spendings not paid yet by today don't count", () => {
+    const future = { potId: 2, day: d("2026-11-12"), paid: d("2026-11-12"), amount: 1000 };
+    expect(potSummary(uitgaan, [future], salary, today).current.spent).toBe(0);
+  });
+
+  test("a mid-termijn amount change counts from the next termijn; this termijn's weeks stay", () => {
+    const changed = { ...uitgaan, amounts: [{ from: null, amount: 31000 }, { from: d("2026-11-01"), amount: 15000 }] };
+    const now = potSummary(changed, [], salary, today).current;
+    expect(now).toEqual(potSummary(uitgaan, [], salary, today).current);
+    const next = potTerm(changed, [], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
+    expect(next.contributed).toBe(15000);
+    expect(next.weeks.reduce((sum, w) => sum + w.budget, 0)).toBe(15000);
+  });
+
+  test("saving: contributed, topped up, spent and the balance carried per termijn; a shortage stays below zero", () => {
+    const vakantie = { id: 3, amounts: c(5000), from: d("2026-08-25") };
+    const summary = potSummary(
+      vakantie,
+      [{ potId: 3, day: d("2026-09-30"), amount: 18000 }],
+      salary,
+      today,
+      [{ potId: 3, day: d("2026-10-26"), amount: 2000 }],
+    );
+    expect(summary.perTerm.map((t) => [isoDay(t.start), t.contributed, t.toppedUp, t.spent, t.difference, t.balance])).toEqual([
+      ["2026-08-25", 5000, 0, 0, 5000, 5000],
+      ["2026-09-25", 5000, 0, 18000, -13000, -8000],
+      ["2026-10-25", 5000, 2000, 0, 7000, -1000],
+    ]);
+    expect(summary.balance).toBe(-1000);
+    expect(summary.current.weeks).toEqual([]);
+  });
+
+  test("a later termijn of a saving pot projects its planned contribution", () => {
+    const vakantie = { id: 3, amounts: c(5000), from: d("2026-10-25") };
+    const next = potTerm(vakantie, [], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
+    expect(next).toMatchObject({ contributed: 5000, balance: 10000 });
+  });
+
+  test("a pot starting later in the current termijn has no budget there yet", () => {
+    const starting = { ...uitgaan, from: d("2026-11-20") };
+    expect(potSummary(starting, [], salary, today).current).toMatchObject({ contributed: 0, balance: 0 });
   });
 });

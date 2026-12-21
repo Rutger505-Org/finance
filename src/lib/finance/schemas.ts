@@ -491,16 +491,38 @@ export type PotCreate = z.infer<typeof potCreate>;
 export type PotPatch = z.infer<typeof potPatch>;
 export type PotDto = z.infer<typeof potDto>;
 
-/** What a pot has had and spent per termijn. */
+/**
+ * A calendar week (Monday–Sunday) of a running pot, cut to its termijn (edge weeks partial). `budget` = termijn budget
+ * × days of the week inside the termijn ÷ days in the termijn.
+ */
+export const potWeekDto = z.strictObject({
+  start: isoDate,
+  end: isoDate,
+  budget: euros,
+  /** Spendings counting in the week (counting day). */
+  spent: signedEuros,
+  /** budget − spent of this week alone. */
+  difference: signedEuros,
+  /** Rolls over within the termijn: budgets of weeks 1..N − spent in weeks 1..N. */
+  available: signedEuros,
+});
+/** What a pot was planned to get, had and spent in a termijn. */
 export const potTermDto = z.strictObject({
   /** First and last day of the termijn, inclusive. */
   start: isoDate,
   end: isoDate,
-  /** Plan contribution; for a running pot its budget for the termijn. */
+  /** Planned: the amount valid on the termijn's first day; for a running pot its budget for the termijn. */
   contributed: euros,
   /** Manual top-ups (saving pots only). */
   toppedUp: euros,
+  /** Spendings counting in the termijn (by `countingDate`), paid through today. */
   spent: signedEuros,
+  /** contributed + toppedUp − spent. */
+  difference: signedEuros,
+  /** Saving: the pot's balance at the termijn's end (carried over, may be negative). Running: `difference`. */
+  balance: signedEuros,
+  /** Running pots: the calendar weeks of the termijn, with rollover; saving pots: empty. */
+  weeks: z.array(potWeekDto),
 });
 export const potSummaryDto = z.strictObject({
   ...potDto.shape,
@@ -510,15 +532,19 @@ export const potSummaryDto = z.strictObject({
   contributed: euros,
   /** Manual top-ups through today (saving pots only). */
   toppedUp: euros,
-  /** Linked spendings through today (negative ones, money back, lower it). */
+  /** Linked spendings paid through today (negative ones, money back, lower it), also those counting in a later termijn. */
   spent: signedEuros,
-  /** Saving: contributed + toppedUp − spent. Running: what is left this termijn, `current.contributed − current.spent`. */
+  /** Part of `spent` that counts after the current termijn (paid already for a later outing). */
+  prepaid: signedEuros,
+  /** Saving: contributed + toppedUp − spent. Running: what is left this termijn, `current.balance`. */
   balance: signedEuros,
-  /** The current termijn: budget (`contributed`), top-ups and spendings through today. */
+  /** The current termijn. */
   current: potTermDto,
+  /** The termijn picked by `?date=` (default the current one); a later termijn shows its plan and what is paid for it. */
+  selected: potTermDto,
   /** Oldest first, from the termijn of `from` (or the first spending, if earlier) through the current one. */
   perTerm: z.array(potTermDto),
-  /** spent / number of termijnen in `perTerm`; null without any. */
+  /** Spent per termijn in `perTerm` on average; null without any. */
   averageSpentPerTerm: signedEuros.nullable(),
 });
 export const potsSummaryDto = z.strictObject({
@@ -539,7 +565,13 @@ export const potsSummaryDto = z.strictObject({
     perTerm: euros,
   }),
 });
+export const potsSummaryFilter = z.strictObject({
+  /** Any day in the termijn for `selected`; default today. */
+  date: isoDate.optional(),
+});
+export type PotWeekDto = z.infer<typeof potWeekDto>;
 export type PotTermDto = z.infer<typeof potTermDto>;
+export type PotsSummaryFilter = z.infer<typeof potsSummaryFilter>;
 export type PotSummaryDto = z.infer<typeof potSummaryDto>;
 export type PotsSummaryDto = z.infer<typeof potsSummaryDto>;
 

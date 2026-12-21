@@ -1,4 +1,5 @@
 import { MultiLineChart, PieChart } from "@/components/charts";
+import { TermijnHeader } from "@/components/pickers";
 import { CashMarker } from "@/app/_components/cash-marker";
 import {
   Card,
@@ -9,17 +10,18 @@ import {
 } from "@/components/ui/card";
 import { assignColors } from "@/lib/colors";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
-import { periodAt, periodHref } from "@/lib/finance/period";
-import type { PotSummaryDto, ScenarioDto, SpendingDto } from "@/lib/finance/schemas";
+import { periodAt, periodHref, selectedPeriod, shiftPeriod, TERMIJN_PARAM, type Period } from "@/lib/finance/period";
+import type { Cycle, PotSummaryDto, ScenarioDto, SpendingDto } from "@/lib/finance/schemas";
 import { countingDate, outingDates } from "@/lib/finance/spending";
 import { date, dateCompact, moneyEuros, periodLabel, potKindLabels } from "@/lib/format";
-import { EDIT_PARAM } from "@/lib/url";
+import { EDIT_PARAM, param, type SearchParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
-import { amountsHint } from "@/lib/amount-timeline";
+import { amountsHint, currentAmount } from "@/lib/amount-timeline";
 import Link from "next/link";
 import { NewPot, PotCard } from "./pot-card";
+import { PlannedActualCard, PotWeeks, weekOf } from "./planned-actual";
 import { PotsFromForm } from "./pots-from-form";
 import { PotTopUps } from "./top-ups";
 import { BufferWithdrawals } from "./withdrawals";
@@ -41,6 +43,18 @@ function pausedReason(pot: PotSummaryDto, real: ScenarioDto | undefined, today: 
   return null;
 }
 
+/**
+ * "volgende termijn € 150,00" when the termijn after `term` gets another amount (a pot's amount changes per termijn,
+ * the amount valid on its first day, so a date inside a termijn would mislead), else a later change, if any.
+ */
+function nextTermHint(pot: PotSummaryDto, cycle: Cycle | undefined, term: Period, amount: number) {
+  const nextStart = shiftPeriod(cycle, term, 1).start;
+  const next = currentAmount(pot.amounts, nextStart);
+  if (next !== amount) return `volgende termijn ${moneyEuros(next)}`;
+  const later = amountsHint(pot.amounts, nextStart);
+  return later?.startsWith("→") ? later : undefined;
+}
+
 /** A saving pot's balance in words. */
 function difference(balance: number): string {
   if (balance > 0) return `${moneyEuros(balance)} meer op het potje dan uitgegeven`;
@@ -48,15 +62,19 @@ function difference(balance: number): string {
   return "Precies uitgegeven wat erop kwam";
 }
 
-export default function PotsPage() {
+export default async function PotsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
   const todayDay = getToday();
   const today = isoDay(todayDay);
-  const { pots, buffer } = repository.potsSummary(todayDay);
+  const cycle = repository.periodCycle();
+  const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), todayDay);
+  const isCurrent = period.start === current.start;
+  const isLater = period.start > current.start;
+  const termLabel = isCurrent ? "deze termijn" : periodLabel(period, todayDay);
+  const { pots, buffer } = repository.potsSummary(todayDay, period.start);
   const scenarios = repository.listScenarios();
   const real = scenarios.find((s) => s.real);
   const withdrawals = repository.listBufferWithdrawals();
-  const cycle = repository.periodCycle();
-  const current = periodAt(cycle, todayDay);
   const spendingHref = (day: Day) => periodHref("/uitgaven", periodAt(cycle, day), current);
   const dates = outingDates(repository.listOutings());
   /** Opens the spending's editor on Uitgaven, in the termijn it counts in. */
@@ -97,6 +115,7 @@ export default function PotsPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold">Potjes</h1>
+      <TermijnHeader cycle={cycle} period={period} current={current} today={todayDay} />
 
       {savingPots.length > 0 && (
         <Card>
@@ -159,6 +178,8 @@ export default function PotsPage() {
         </Card>
       )}
 
+      {pots.length > 0 && <PlannedActualCard pots={pots} label={termLabel} />}
+
       <Card>
         <CardHeader>
           <CardTitle>Bufferrekening</CardTitle>
@@ -207,13 +228,19 @@ export default function PotsPage() {
 
       {pots.map((pot) => {
         const paused = pausedReason(pot, real, today);
-        const amountHint = amountsHint(pot.amounts, todayDay);
+        const amountHint = (term: Period, amount: number) => {
+          const hint = nextTermHint(pot, cycle, term, amount);
+          return hint && <span className="text-muted-foreground block text-xs">{hint}</span>;
+        };
         const spendings = repository.listSpendings({ potId: pot.id });
         const topUps = pot.kind === "saving" ? repository.listPotTopUps({ potId: pot.id }) : [];
         const recent = spendings.slice(0, RECENT);
+        const selected = pot.selected;
+        const thisWeek = isCurrent ? weekOf(selected.weeks, todayDay) : undefined;
         return (
           <PotCard
             key={pot.id}
+            id={`potje-${pot.id}`}
             pot={pot}
             kindLocked={spendings.length > 0 || topUps.length > 0}
             scenarios={scenarios}
@@ -242,26 +269,38 @@ export default function PotsPage() {
               {pot.kind === "running" ? (
                 <>
                   <p className="flex justify-between text-base font-medium">
-                    <span>Nog deze termijn</span>
-                    <span className={cn(pot.balance < 0 && "text-red-700")}>{moneyEuros(pot.balance)}</span>
+                    <span>{isCurrent ? "Nog deze termijn" : `Over in ${termLabel}`}</span>
+                    <span className={cn(selected.balance < 0 && "text-red-700")}>{moneyEuros(selected.balance)}</span>
                   </p>
+                  {thisWeek && (
+                    <p className="flex justify-between font-medium">
+                      <span>Nog deze week</span>
+                      <span className={cn(thisWeek.available < 0 && "text-red-700")}>
+                        {moneyEuros(thisWeek.available)}
+                      </span>
+                    </p>
+                  )}
                   <p className="text-muted-foreground text-xs">
-                    {periodLabel({ start: parseDay(pot.current.start), end: parseDay(pot.current.end) }, todayDay)};
-                    wat over is, vervalt aan het eind van de termijn.
+                    Wat een week over is, schuift door naar de volgende; aan het eind van de termijn vervalt het.
                   </p>
                   <p className="flex justify-between">
-                    <span>Budget deze termijn</span>
+                    <span>Budget {termLabel}</span>
                     <span className="text-right">
-                      {moneyEuros(pot.current.contributed)}
-                      {amountHint && <span className="text-muted-foreground block text-xs">{amountHint}</span>}
+                      {moneyEuros(selected.contributed)}
+                      {selected.contributed > 0 && amountHint(period, selected.contributed)}
                     </span>
                   </p>
                   <p className="flex justify-between">
-                    <span>Uitgegeven deze termijn</span>
-                    <span>{moneyEuros(pot.current.spent)}</span>
+                    <span>Uitgegeven {termLabel}</span>
+                    <span>{moneyEuros(selected.spent)}</span>
                   </p>
-                  {pot.balance < 0 && (
-                    <p className="text-red-700">{moneyEuros(-pot.balance)} over het budget van deze termijn</p>
+                  {selected.balance < 0 && (
+                    <p className="text-red-700">{moneyEuros(-selected.balance)} over het budget van {termLabel}</p>
+                  )}
+                  {selected.weeks.length > 0 && (
+                    <div className="pt-2">
+                      <PotWeeks weeks={selected.weeks} today={todayDay} />
+                    </div>
                   )}
                 </>
               ) : (
@@ -274,7 +313,7 @@ export default function PotsPage() {
                     <span>Per termijn</span>
                     <span className="text-right">
                       {moneyEuros(pot.amountPerTerm)}
-                      {amountHint && <span className="text-muted-foreground block text-xs">{amountHint}</span>}
+                      {amountHint(current, pot.amountPerTerm)}
                     </span>
                   </p>
                   <p className="flex justify-between">
@@ -291,16 +330,42 @@ export default function PotsPage() {
                     <span>Uitgegeven</span>
                     <span>{moneyEuros(pot.spent)}</span>
                   </p>
+                  {pot.prepaid !== 0 && (
+                    <p className="text-muted-foreground flex justify-between text-xs">
+                      <span>Waarvan voor een uitje in een latere termijn</span>
+                      <span>{moneyEuros(pot.prepaid)}</span>
+                    </p>
+                  )}
                   <p className={cn("text-muted-foreground", pot.balance < 0 && "text-red-700")}>
                     {difference(pot.balance)}
                   </p>
+                  <div className="space-y-1 border-t pt-2">
+                    <p className="font-medium first-letter:uppercase">{termLabel}</p>
+                    <p className="flex justify-between">
+                      <span>Ingelegd</span>
+                      <span>{moneyEuros(selected.contributed)}</span>
+                    </p>
+                    {selected.toppedUp > 0 && (
+                      <p className="flex justify-between">
+                        <span>Bijgestort</span>
+                        <span>{moneyEuros(selected.toppedUp)}</span>
+                      </p>
+                    )}
+                    <p className="flex justify-between">
+                      <span>Uitgegeven</span>
+                      <span>{moneyEuros(selected.spent)}</span>
+                    </p>
+                    <p className="flex justify-between">
+                      <span>{isLater ? "Verwacht saldo aan het eind" : isCurrent ? "Saldo deze termijn" : "Saldo aan het eind"}</span>
+                      <span className={cn(selected.balance < 0 && "text-red-700")}>{moneyEuros(selected.balance)}</span>
+                    </p>
+                  </div>
                 </>
               )}
               {pot.averageSpentPerTerm !== null && (
                 <p className="flex justify-between">
                   <span>
-                    Gemiddeld uitgegeven per termijn ({pot.perTerm.length}{" "}
-                    {pot.perTerm.length === 1 ? "termijn" : "termijnen"})
+                    Gemiddeld per termijn ({pot.perTerm.length})
                   </span>
                   <span
                     className={cn(pot.averageSpentPerTerm > pot.amountPerTerm && "text-red-700")}
@@ -321,7 +386,7 @@ export default function PotsPage() {
                   {recent.map((spending) => (
                     <li key={spending.id} className="flex items-center gap-2">
                       <Link
-                        href={spendingHref(parseDay(spending.date))}
+                        href={spendingHref(parseDay(countingDate(spending, dates)))}
                         className="text-muted-foreground w-24 shrink-0 underline"
                       >
                         {fullDate(spending.date)}

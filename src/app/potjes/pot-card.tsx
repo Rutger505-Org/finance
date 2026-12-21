@@ -10,6 +10,7 @@ import { PotForm } from "./pot-form";
 
 /** A pot's card: the server-rendered body, swapped for the form while editing. */
 export function PotCard({
+  id,
   pot,
   kindLocked,
   title,
@@ -17,6 +18,8 @@ export function PotCard({
   today,
   children,
 }: {
+  /** Anchor for links to the card. */
+  id?: string;
   pot: PotDto;
   /** Spendings or top-ups are linked: its kind can't change. */
   kindLocked: boolean;
@@ -41,7 +44,7 @@ export function PotCard({
   }
 
   return (
-    <Card>
+    <Card id={id} className="scroll-mt-4">
       <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
         <CardTitle>{title}</CardTitle>
         {!editing && (
