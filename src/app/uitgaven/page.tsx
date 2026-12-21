@@ -56,7 +56,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const allSpendings = repository.listSpendings();
   // The counting rule (outing spendings in the termijn of the outing's date); excluded categories and pot spendings
   // out of the buckets, so they add up to the total; the list shows the same spendings as the totals, by payment date.
-  const { spendings, lines, excluded, fromPots, overview } = termijnSpendings(allSpendings, lookups, range);
+  const { spendings, lines, excluded, overview } = termijnSpendings(allSpendings, lookups, range);
   const incomes = repository.listOneOffIncomes(range);
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const { total, outingTotal } = overview;
@@ -105,8 +105,6 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
             daarvan naar uitjes ging; uitjes tellen in de termijn van hun datum
             {excluded.count > 0 &&
               `; ${excluded.count} in uitgesloten categorieën (${money(excluded.amount)}) ${excluded.count === 1 ? "telt" : "tellen"} niet mee`}
-            {fromPots.count > 0 &&
-              `; ${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee`}
             .
           </CardDescription>
         </CardHeader>

@@ -26,7 +26,7 @@ import {
 import { periodHref, periodRange, selectedPeriod, shiftPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
 import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { counted, inCountingRange, outingDates, potTotals, sum } from "@/lib/finance/spending";
+import { counted, outingDates, sum } from "@/lib/finance/spending";
 import { dateLong, money, periodLabel } from "@/lib/format";
 import { TermijnHeader } from "@/components/pickers";
 import { param, type SearchParams } from "@/lib/url";
@@ -67,8 +67,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const range = periodRange({ start: period.start, end: asOf });
   const received = sum(repository.listOneOffIncomes(range).map((income) => ({ amount: Math.round(income.amount * 100) })));
   const thisPeriod = spendings.filter((s) => s.day >= period.start && s.day <= asOf);
-  // Pot spendings don't count; the note says how many fell in the same days (by the same counting rule).
-  const fromPots = potTotals(inCountingRange(raw, dates, range).map((s) => ({ ...s, amount: cents(s.amount) })));
   const categoryName = nameOf(categories, "Geen categorie");
   const counterpartyName = nameOf(repository.listCounterparties(), "Onbekend");
 
@@ -84,11 +82,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           isCurrent={isCurrent}
           received={received}
           href={periodHref("/uitgaven", period, current)}
-          note={
-            fromPots.count > 0
-              ? `${fromPots.count} uit potjes (${money(fromPots.amount)}) ${fromPots.count === 1 ? "telt" : "tellen"} niet mee.`
-              : undefined
-          }
         />
         <CategoryPeriodCard
           isCurrent={isCurrent}
