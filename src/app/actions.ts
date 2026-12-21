@@ -60,7 +60,7 @@ export async function saveIncome(id: number | null, input: unknown) {
   return run(() =>
     id === null
       ? repository.createIncome(incomeCreate.parse(input))
-      : repository.updateIncome(id, incomePatch.parse(input)),
+      : repository.updateIncome(id, incomePatch.parse(input), today()),
   );
 }
 
@@ -72,7 +72,7 @@ export async function saveExpense(id: number | null, input: unknown) {
   return run(() =>
     id === null
       ? repository.createExpense(expenseCreate.parse(input))
-      : repository.updateExpense(id, expensePatch.parse(input)),
+      : repository.updateExpense(id, expensePatch.parse(input), today()),
   );
 }
 
@@ -224,7 +224,7 @@ export async function deleteSavingsTransfer(id: number) {
 
 export async function savePot(id: number | null, input: unknown) {
   return run(
-    () => (id === null ? repository.createPot(potCreate.parse(input), today()) : repository.updatePot(id, potPatch.parse(input))),
+    () => (id === null ? repository.createPot(potCreate.parse(input), today()) : repository.updatePot(id, potPatch.parse(input), today())),
     "Opgeslagen",
   );
 }

@@ -1,3 +1,4 @@
+import { amountAt } from "./amounts";
 import type { Day } from "./dates";
 import { dueDays, movementsBetween, resolveTransfers, type PlanInput } from "./plan";
 import { withinBounds } from "./schedule";
@@ -188,7 +189,7 @@ export function planChanges(
           expense.id === undefined ? null : `expense:${expense.id}:${day}`,
           day,
           expense.name,
-          -expense.amount,
+          -amountAt(expense.amounts, day),
           "expense",
         );
       }
@@ -252,7 +253,7 @@ function plannedAmount(
   switch (link.kind) {
     case "income": {
       const income = input.incomes.find((item) => item.id === link.incomeId);
-      return income ? income.amount : null;
+      return income ? amountAt(income.amounts, link.day) : null;
     }
     case "expense":
     case "refund": {
@@ -263,7 +264,9 @@ function plannedAmount(
           withinBounds(link.day, item),
       );
       if (!expense) return null;
-      return link.kind === "expense" ? -expense.amount : sign * expense.amount;
+      // A refund's day is the day before its due day.
+      const amount = amountAt(expense.amounts, link.kind === "refund" ? link.day + 1 : link.day);
+      return link.kind === "expense" ? -amount : sign * amount;
     }
     case "transfer": {
       const transfer = resolveTransfers(input, link.day).find(

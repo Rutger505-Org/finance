@@ -1,3 +1,4 @@
+import { constantAmount as c } from "./amounts";
 import { describe, expect, test } from "bun:test";
 import { planChanges, reconcile, type Change, type PlanLine } from "./balances";
 import { parseDay } from "./dates";
@@ -128,9 +129,9 @@ describe("reconcile", () => {
 
 describe("planChanges", () => {
   const input: PlanInput = {
-    incomes: [{ id: 1, name: "Salaris", amount: 50000, cycle: { type: "monthly", day: 25 }, main: true }],
-    expenses: [{ id: 1, name: "Telefoon", amount: 2000, cycle: { type: "monthly", day: 10 }, account: "current" }],
-    transfers: [{ name: "Naar vaste lasten", cycle: { type: "monthly", day: 26 }, amount: 2000 }],
+    incomes: [{ id: 1, name: "Salaris", amounts: c(50000), cycle: { type: "monthly", day: 25 }, main: true }],
+    expenses: [{ id: 1, name: "Telefoon", amounts: c(2000), cycle: { type: "monthly", day: 10 }, account: "current" }],
+    transfers: [{ name: "Naar vaste lasten", cycle: { type: "monthly", day: 26 }, amount: c(2000) }],
   };
   const after = d("2026-10-01");
   const until = d("2026-10-31");
@@ -261,7 +262,7 @@ describe("planChanges", () => {
       ...input,
       transfers: [
         ...input.transfers,
-        { name: "Naar buffer", cycle: { type: "monthly", day: 26 }, amount: 3500, account: "buffer" },
+        { name: "Naar buffer", cycle: { type: "monthly", day: 26 }, amount: c(3500), account: "buffer" },
       ],
     };
     expect(planChanges(bufferInput, "buffer", after, until).map((c) => [c.kind, c.name, c.amount, c.planned])).toEqual([
@@ -309,7 +310,7 @@ describe("planChanges", () => {
         {
           id: 2,
           name: "Verzekering",
-          amount: 3000,
+          amounts: c(3000),
           cycle: { type: "monthly", day: 5 },
           account: "fixed",
         },

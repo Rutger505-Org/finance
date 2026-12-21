@@ -1,3 +1,4 @@
+import { amountAt, highestFrom, type Amounts } from "./amounts";
 import type { Day } from "./dates";
 import { mainIncome } from "./period";
 import { potsPerTerm, termsPerYear, type PotInput } from "./pots";
@@ -14,11 +15,11 @@ import type { Account, Cycle, TransferAccount } from "./schemas";
 /** Look this far ahead so every yearly expense is covered at least once. */
 const HORIZON_DAYS = 2 * 366;
 
-/** All amounts in this module are cents. */
+/** All amounts in this module are cents. Item amounts are timelines: each occurrence takes the amount valid on its day. */
 export interface PlanIncome {
   id?: number;
   name: string;
-  amount: number;
+  amounts: Amounts;
   cycle: Cycle;
   main: boolean;
 }
@@ -26,7 +27,7 @@ export interface PlanIncome {
 export interface PlanExpense {
   id?: number;
   name: string;
-  amount: number;
+  amounts: Amounts;
   cycle: Cycle;
   account: Account;
   /** Inclusive bounds; every movement whose own day falls outside is left out. Null = unbounded. */
@@ -37,8 +38,8 @@ export interface PlanExpense {
 export interface PlanTransfer {
   name: string;
   cycle: Cycle;
-  /** Cents, "auto", or the whole amount of the income with that id. */
-  amount: number | "auto" | { income: number };
+  /** A timeline in cents, "auto", or the whole amount of the income with that id. */
+  amount: Amounts | "auto" | { income: number };
   /** Omitted: the fixed-costs account. */
   account?: TransferAccount;
 }
@@ -54,8 +55,10 @@ export interface PlanInput {
 export interface TransferLine {
   name: string;
   cycle: Cycle;
-  /** Per transfer, resolved. */
+  /** Per transfer, resolved for its next occurrence. */
   amount: number;
+  /** Fixed and income transfers: the timeline each occurrence takes its amount from. Auto: one amount for all. */
+  amounts?: Amounts;
   source: "auto" | "fixed" | "income";
   /** Where it goes: the fixed-costs or the buffer account. */
   account: TransferAccount;
@@ -73,10 +76,11 @@ export interface ExpenseLine {
   id?: number;
   name: string;
   account: Account;
+  /** Valid on the next due day (today when none is left). */
   amount: number;
   /** Money that should be in the fixed-costs account for this expense at the end of today. */
   reserved: number;
-  /** Average per month. */
+  /** Average per month, at the highest amount from today on (a known rise is saved up for). */
   monthly: number;
   /** Null when no due day is left before `until`. */
   nextDue: Day | null;
@@ -153,12 +157,11 @@ export interface OverviewOptions {
  * is counted before the transfer arrives.
  */
 export function reserveNeeded(
-  charges: Day[],
+  charges: { day: Day; amount: number }[],
   transfers: { day: Day; share: number }[],
-  amount: number,
 ): number {
   const events = [
-    ...charges.map((day) => ({ day, delta: amount, order: 0 })),
+    ...charges.map(({ day, amount }) => ({ day, delta: amount, order: 0 })),
     ...transfers.map(({ day, share }) => ({ day, delta: -share, order: 1 })),
   ].sort((a, b) => a.day - b.day || a.order - b.order);
 
@@ -173,16 +176,20 @@ export function reserveNeeded(
 
 const perYear = (amount: number, cycle: Cycle) => amount * cyclesPerYear(cycle);
 
+/** Yearly need of an expense looking forward: its highest amount from `today` through `until`. */
+const expensePerYear = (expense: PlanExpense, today: Day) =>
+  perYear(highestFrom(expense.amounts, today, expense.until), expense.cycle);
+
 /** Expenses that still count in averages and transfers on `today`: not ended (a future `from` still counts). */
 export const runningExpenses = (expenses: PlanExpense[], today: Day) =>
   expenses.filter((expense) => !endedBefore(expense, today));
 
-/** What the transfers must cover per year: every active expense that hasn't ended before `today`. */
+/**
+ * What the transfers must cover per year: every active expense that hasn't ended before `today`, each at its
+ * highest amount from today on, so a known rise is saved up for.
+ */
 export function neededPerYear(input: Pick<PlanInput, "expenses">, today: Day): number {
-  return runningExpenses(input.expenses, today).reduce(
-    (total, expense) => total + perYear(expense.amount, expense.cycle),
-    0,
-  );
+  return runningExpenses(input.expenses, today).reduce((total, expense) => total + expensePerYear(expense, today), 0);
 }
 
 /** What the buffer transfers must move per year: the pots' contributions per termijn times termijnen per year. */
@@ -204,9 +211,13 @@ export function resolveTransfers(input: PlanInput, today: Day): TransferLine[] {
     const next = nextOccurrence(transfer.cycle, today - 1);
     const base = { name: transfer.name, cycle: transfer.cycle, account: transfer.account ?? "fixed", next };
     if (transfer.amount === "auto") return { ...base, amount: 0, source: "auto" };
-    if (typeof transfer.amount === "number") return { ...base, amount: transfer.amount, source: "fixed" };
+    if (Array.isArray(transfer.amount)) {
+      const amounts = transfer.amount;
+      return { ...base, amount: amountAt(amounts, next), amounts, source: "fixed" };
+    }
     const income = incomes.get(transfer.amount.income);
-    return { ...base, amount: income?.amount ?? 0, source: "income", income: income?.name };
+    const amounts = income?.amounts ?? [{ from: null, amount: 0 }];
+    return { ...base, amount: amountAt(amounts, next), amounts, source: "income", income: income?.name };
   });
 
   const needed: Record<TransferAccount, () => number> = {
@@ -240,38 +251,47 @@ export function outflowDays(expense: PlanExpense, after: Day, until: Day): Day[]
   return filterBounds(days, expense);
 }
 
+/** Like {@link outflowDays}, each with the amount valid on its due day. */
+export const outflows = (expense: PlanExpense, after: Day, until: Day): { day: Day; amount: number }[] =>
+  outflowDays(expense, after, until).map((day) => ({
+    day,
+    amount: amountAt(expense.amounts, expense.account === "fixed" ? day : day + 1),
+  }));
+
 /** Due days of an expense in (after, until] within its bounds. */
 export const dueDays = (expense: PlanExpense, after: Day, until: Day): Day[] =>
   filterBounds(occurrencesBetween(expense.cycle, after, until), expense);
 
 /** Every planned movement in (after, until], sorted by day. */
 export function movementsBetween(input: PlanInput, after: Day, until: Day): Movement[] {
-  const transfers = resolveTransfers(input, after + 1).filter((transfer) => transfer.amount > 0);
+  const transfers = resolveTransfers(input, after + 1);
   const movements: Movement[] = [
     ...input.incomes.flatMap((income) =>
       occurrencesBetween(income.cycle, after, until).map((day): Movement => ({
         day,
         name: income.name,
-        amount: income.amount,
+        amount: amountAt(income.amounts, day),
         kind: "income",
         itemId: income.id,
       })),
     ),
     ...transfers.flatMap((transfer) =>
-      occurrencesBetween(transfer.cycle, after, until).map(
-        (day): Movement => ({
-          day,
-          name: transfer.name,
-          amount: transfer.amount,
-          kind: transfer.account === "buffer" ? "buffer" : "transfer",
-        }),
-      ),
+      occurrencesBetween(transfer.cycle, after, until)
+        .map(
+          (day): Movement => ({
+            day,
+            name: transfer.name,
+            amount: transfer.amounts ? amountAt(transfer.amounts, day) : transfer.amount,
+            kind: transfer.account === "buffer" ? "buffer" : "transfer",
+          }),
+        )
+        .filter((movement) => movement.amount > 0),
     ),
     ...input.expenses.flatMap((expense) =>
-      outflowDays(expense, after, until).map((day): Movement => ({
+      outflows(expense, after, until).map(({ day, amount }): Movement => ({
         day,
         name: expense.name,
-        amount: expense.amount,
+        amount,
         kind: expense.account === "fixed" ? "charge" : "refund",
         itemId: expense.id,
       })),
@@ -305,17 +325,17 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
 
   // An expense that ended before today has nothing left to reserve or average.
   const expenses = runningExpenses(input.expenses, today).map((expense): ExpenseLine => {
-    const yearly = perYear(expense.amount, expense.cycle);
-    const charges = outflowDays(expense, today, horizon);
+    const yearly = expensePerYear(expense, today);
     const shares = transferDays.map(({ day, fraction }) => ({ day, share: yearly * fraction }));
+    const nextDue = nextOccurrenceWithin(expense.cycle, today - 1, expense);
     return {
       id: expense.id,
       name: expense.name,
       account: expense.account,
-      amount: expense.amount,
+      amount: amountAt(expense.amounts, nextDue ?? today),
       monthly: yearly / 12,
-      reserved: Math.round(reserveNeeded(charges, shares, expense.amount)),
-      nextDue: nextOccurrenceWithin(expense.cycle, today - 1, expense),
+      reserved: Math.round(reserveNeeded(outflows(expense, today, horizon), shares)),
+      nextDue,
     };
   });
 
@@ -346,18 +366,14 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
     upcoming: movementsBetween(input, today - 1, today + options.window),
     window: options.window,
     nextIncomes: input.incomes
-      .map(
-        (income): Movement => ({
-          day: nextOccurrence(income.cycle, today - 1),
-          name: income.name,
-          amount: income.amount,
-          kind: "income",
-        }),
-      )
+      .map((income): Movement => {
+        const day = nextOccurrence(income.cycle, today - 1);
+        return { day, name: income.name, amount: amountAt(income.amounts, day), kind: "income" };
+      })
       .sort((a, b) => a.day - b.day),
     monthly: {
       income: input.incomes.reduce(
-        (total, income) => total + (income.amount * cyclesPerYear(income.cycle)) / 12,
+        (total, income) => total + (amountAt(income.amounts, today) * cyclesPerYear(income.cycle)) / 12,
         0,
       ),
       costs: expenses.reduce((total, line) => total + line.monthly, 0),

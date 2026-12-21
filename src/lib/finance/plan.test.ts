@@ -1,29 +1,30 @@
+import { constantAmount as c } from "./amounts";
 import { describe, expect, test } from "bun:test";
-import { parseDay } from "./dates";
+import { isoDay, parseDay } from "./dates";
 import { buildOverview, movementsBetween, neededPerYear, outflowDays, reserveNeeded, resolveTransfers, type PlanInput } from "./plan";
 
 describe("reserveNeeded", () => {
   test("nothing needed when the next transfer comes before the charge", () => {
-    expect(reserveNeeded([30], [{ day: 10, share: 100 }], 100)).toBe(0);
+    expect(reserveNeeded([{ day: 30, amount: 100 }], [{ day: 10, share: 100 }])).toBe(0);
   });
   test("full amount needed when the charge comes before the next transfer", () => {
-    expect(reserveNeeded([10, 40], [{ day: 30, share: 100 }], 100)).toBe(100);
+    expect(reserveNeeded([{ day: 10, amount: 100 }, { day: 40, amount: 100 }], [{ day: 30, share: 100 }])).toBe(100);
   });
   test("a charge on a transfer day is paid before the transfer arrives", () => {
-    expect(reserveNeeded([10], [{ day: 10, share: 100 }], 100)).toBe(100);
+    expect(reserveNeeded([{ day: 10, amount: 100 }], [{ day: 10, share: 100 }])).toBe(100);
   });
 });
 
 const input: PlanInput = {
   incomes: [
-    { id: 1, name: "Bijbaan", amount: 10000, cycle: { type: "monthly", day: 20 }, main: false },
-    { name: "Salaris", amount: 50000, cycle: { type: "monthly", day: 24 }, main: true },
+    { id: 1, name: "Bijbaan", amounts: c(10000), cycle: { type: "monthly", day: 20 }, main: false },
+    { name: "Salaris", amounts: c(50000), cycle: { type: "monthly", day: 24 }, main: true },
   ],
   transfers: [{ name: "Overboeking", cycle: { type: "monthly", day: 24 }, amount: "auto" }],
   expenses: [
-    { name: "Telefoon", amount: 2000, cycle: { type: "monthly", day: 16 }, account: "fixed" },
-    { name: "Domein", amount: 12000, cycle: { type: "yearly", month: 7, day: 1 }, account: "fixed" },
-    { name: "Kapper", amount: 1000, cycle: { type: "monthly", day: 1 }, account: "current" },
+    { name: "Telefoon", amounts: c(2000), cycle: { type: "monthly", day: 16 }, account: "fixed" },
+    { name: "Domein", amounts: c(12000), cycle: { type: "yearly", month: 7, day: 1 }, account: "fixed" },
+    { name: "Kapper", amounts: c(1000), cycle: { type: "monthly", day: 1 }, account: "current" },
   ],
 };
 
@@ -76,7 +77,7 @@ describe("buildOverview", () => {
 
   test("a fixed transfer below the need warns", () => {
     const o = buildOverview(
-      { ...input, transfers: [{ name: "Vast", cycle: { type: "monthly", day: 24 }, amount: 1000 }] },
+      { ...input, transfers: [{ name: "Vast", cycle: { type: "monthly", day: 24 }, amount: c(1000) }] },
       today,
       { window: 0 },
     );
@@ -105,7 +106,7 @@ describe("several transfers", () => {
       { name: "Na salaris", cycle: { type: "monthly", day: 25 }, amount: "auto" },
     ],
     // 160 euro per month: more than the side job alone.
-    expenses: [{ name: "Huur", amount: 16000, cycle: { type: "monthly", day: 28 }, account: "current" }],
+    expenses: [{ name: "Huur", amounts: c(16000), cycle: { type: "monthly", day: 28 }, account: "current" }],
   };
 
   test("a linked income counts first, auto covers the rest", () => {
@@ -123,7 +124,7 @@ describe("several transfers", () => {
           transfers: [
             { name: "A", cycle: { type: "monthly", day: 5 }, amount: "auto" },
             { name: "B", cycle: { type: "monthly", day: 25 }, amount: "auto" },
-            { name: "C", cycle: { type: "monthly", day: 15 }, amount: fixed },
+            { name: "C", cycle: { type: "monthly", day: 15 }, amount: c(fixed) },
           ],
         },
         today,
@@ -182,7 +183,7 @@ describe("expense bounds", () => {
   const current = {
     id: 1,
     name: "Telefoon",
-    amount: 2000,
+    amounts: c(2000),
     cycle: { type: "monthly", day: 10 },
     account: "current",
   } as const;
@@ -208,7 +209,7 @@ describe("expense bounds", () => {
   test("an expense whose until is before today counts nowhere in the averages; a future from does", () => {
     const today = d("2026-10-25");
     const ended = { ...current, until: d("2026-10-24") };
-    const future = { ...current, id: 2, name: "Hosting", amount: 500, from: d("2027-03-01") };
+    const future = { ...current, id: 2, name: "Hosting", amounts: c(500), from: d("2027-03-01") };
     const plan: PlanInput = {
       incomes: [],
       transfers: [{ name: "Overboeking", cycle: { type: "monthly", day: 26 }, amount: "auto" }],
@@ -237,12 +238,12 @@ describe("expense bounds", () => {
 describe("buffer transfers", () => {
   const today = parseDay("2026-10-25");
   const pots = [
-    { id: 1, amountPerTerm: 2000, from: parseDay("2026-01-01") },
-    { id: 2, amountPerTerm: 1500, from: parseDay("2026-06-01") },
+    { id: 1, amounts: c(2000), from: parseDay("2026-01-01") },
+    { id: 2, amounts: c(1500), from: parseDay("2026-06-01") },
   ];
   const withBuffer: PlanInput = {
-    incomes: [{ id: 1, name: "Salaris", amount: 50000, cycle: { type: "monthly", day: 25 }, main: true }],
-    expenses: [{ name: "Telefoon", amount: 2000, cycle: { type: "monthly", day: 16 }, account: "fixed" }],
+    incomes: [{ id: 1, name: "Salaris", amounts: c(50000), cycle: { type: "monthly", day: 25 }, main: true }],
+    expenses: [{ name: "Telefoon", amounts: c(2000), cycle: { type: "monthly", day: 16 }, account: "fixed" }],
     transfers: [
       { name: "Vaste lasten", cycle: { type: "monthly", day: 25 }, amount: "auto" },
       { name: "Buffer", cycle: { type: "monthly", day: 26 }, amount: "auto", account: "buffer" },
@@ -271,7 +272,7 @@ describe("buffer transfers", () => {
       ...withBuffer,
       transfers: [
         ...withBuffer.transfers,
-        { name: "Extra buffer", cycle: { type: "monthly", day: 1 }, amount: 1000, account: "buffer" },
+        { name: "Extra buffer", cycle: { type: "monthly", day: 1 }, amount: c(1000), account: "buffer" },
       ],
     };
     expect(resolveTransfers(fixedFirst, today).map((line) => line.amount)).toEqual([2000, 2500, 1000]);
@@ -301,5 +302,75 @@ describe("buffer transfers", () => {
   test("pots without a buffer transfer warn", () => {
     const o = buildOverview({ ...withBuffer, transfers: [withBuffer.transfers[0]] }, today, { window: 31 });
     expect(o.warnings.some((warning) => warning.includes("buffer"))).toBe(true);
+  });
+});
+
+describe("amount timelines", () => {
+  const d = parseDay;
+  const today = d("2026-10-25");
+  const raise = (from: string, before: number, after: number) => [
+    { from: null, amount: before },
+    { from: d(from), amount: after },
+  ];
+  const plan: PlanInput = {
+    incomes: [{ id: 1, name: "Salaris", amounts: raise("2027-02-01", 50000, 55000), cycle: { type: "monthly", day: 24 }, main: true }],
+    transfers: [{ name: "Overboeking", cycle: { type: "monthly", day: 25 }, amount: "auto" }],
+    expenses: [{ name: "Telefoon", amounts: raise("2027-01-01", 2000, 2600), cycle: { type: "monthly", day: 16 }, account: "fixed" }],
+  };
+
+  test("every occurrence takes the amount valid on its day; earlier ones keep theirs", () => {
+    const movements = movementsBetween(plan, d("2026-12-01"), d("2027-02-28"));
+    const amounts = (kind: string) => movements.filter((m) => m.kind === kind).map((m) => [isoDay(m.day), m.amount]);
+    expect(amounts("income")).toEqual([
+      ["2026-12-24", 50000],
+      ["2027-01-24", 50000],
+      ["2027-02-24", 55000],
+    ]);
+    expect(amounts("charge")).toEqual([
+      ["2026-12-16", 2000],
+      ["2027-01-16", 2600],
+      ["2027-02-16", 2600],
+    ]);
+  });
+
+  test("a change from a date leaves every earlier movement exactly as before", () => {
+    const constant: PlanInput = {
+      ...plan,
+      incomes: [{ ...plan.incomes[0], amounts: c(50000) }],
+      expenses: [{ ...plan.expenses[0], amounts: c(2000) }],
+      transfers: [{ name: "Vast", cycle: { type: "monthly", day: 25 }, amount: c(2000) }],
+    };
+    const changed: PlanInput = {
+      ...plan,
+      transfers: [{ name: "Vast", cycle: { type: "monthly", day: 25 }, amount: raise("2027-01-01", 2000, 2600) }],
+    };
+    const before = (input: PlanInput) => movementsBetween(input, d("2026-01-01"), d("2026-12-31"));
+    expect(before(changed)).toEqual(before(constant));
+    // The checkpoint expectation only uses movements before the change; the required balance looks ahead.
+    const fixed = (input: PlanInput) =>
+      buildOverview(input, d("2026-12-31"), { window: 31, fixed: { amount: 5000, date: d("2026-11-01") } }).fixed;
+    expect(fixed(changed)?.expected).toBe(fixed(constant)!.expected);
+  });
+
+  test("a known rise is saved up for from today: the auto transfer and averages use the highest amount ahead", () => {
+    expect(neededPerYear(plan, today)).toBe(2600 * 12);
+    const o = buildOverview(plan, today, { window: 31 });
+    expect(o.transfers[0].amount).toBe(2600);
+    expect(o.expenses[0]).toMatchObject({ amount: 2000, monthly: 2600 });
+    expect(o.monthly.income).toBe(50000);
+    // A fall only counts from its date.
+    const lower = { ...plan, expenses: [{ ...plan.expenses[0], amounts: raise("2027-01-01", 2600, 2000) }] };
+    expect(neededPerYear(lower, today)).toBe(2600 * 12);
+    expect(neededPerYear(lower, d("2027-01-01"))).toBe(2000 * 12);
+  });
+
+  test("an income-linked transfer follows the income's timeline per occurrence", () => {
+    const linked: PlanInput = {
+      ...plan,
+      transfers: [{ name: "Alles", cycle: { type: "monthly", day: 25 }, amount: { income: 1 } }],
+    };
+    const transfers = movementsBetween(linked, d("2027-01-01"), d("2027-02-28")).filter((m) => m.kind === "transfer");
+    expect(transfers.map((m) => m.amount)).toEqual([50000, 55000]);
+    expect(resolveTransfers(linked, d("2027-02-01"))[0]).toMatchObject({ amount: 55000, source: "income" });
   });
 });

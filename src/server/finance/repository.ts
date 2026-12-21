@@ -1,3 +1,4 @@
+import { amountAt, changeFrom, constantAmount, type Amounts } from "@/lib/finance/amounts";
 import { isoDay, type Day } from "@/lib/finance/dates";
 import {
   planChanges,
@@ -19,8 +20,10 @@ import {
 import { occurrencesBetween, withinBounds, type Bounds } from "@/lib/finance/schedule";
 import {
   defaultSettings,
+  linkedIncome,
   linkedIncomeIds,
   type Account,
+  type AmountsInput,
   type BalanceAccount,
   type BalanceCreate,
   type BookedLineDto,
@@ -72,6 +75,7 @@ import {
   type ScenarioDto,
   type ScenarioPatch,
   type Settings,
+  type TransferAmount,
   type Cycle,
   type SpendingCreate,
   type SpendingDto,
@@ -80,7 +84,7 @@ import {
 } from "@/lib/finance/schemas";
 import { parseDay } from "@/lib/finance/dates";
 import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash";
-import { mainIncome } from "@/lib/finance/period";
+import { mainIncome, periodAt } from "@/lib/finance/period";
 import { potsPerTerm, potSummary, toWithdraw } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
 import { logger } from "@/server/log";
@@ -110,6 +114,7 @@ const {
 } = schema;
 
 type Db = BunSQLiteDatabase<typeof schema>;
+type StoredAmounts = schema.StoredAmounts;
 type IncomeRow = typeof income.$inferSelect;
 type ExpenseRow = typeof expense.$inferSelect;
 type BalanceRow = typeof balance.$inferSelect;
@@ -125,11 +130,55 @@ type CashMovementRow = typeof cashMovement.$inferSelect;
 const toCents = (euros: number) => Math.round(euros * 100);
 const toEuros = (cents: number) => cents / 100;
 
+const storedAmounts = (amounts: AmountsInput): StoredAmounts =>
+  amounts.map((entry) => ({ from: entry.from, amount: toCents(entry.amount) }));
+const amountsDto = (stored: StoredAmounts): AmountsInput =>
+  stored.map((entry) => ({ from: entry.from, amount: toEuros(entry.amount) }));
+/** A stored timeline (cents, ISO) as the plan's (cents, days). */
+const planAmounts = (stored: StoredAmounts): Amounts =>
+  stored.map((entry) => ({ from: entry.from === null ? null : parseDay(entry.from), amount: entry.amount }));
+const storedPlanAmounts = (amounts: Amounts): StoredAmounts =>
+  amounts.map((entry) => ({ from: entry.from === null ? null : isoDay(entry.from), amount: entry.amount }));
+
+/** On create: `amounts`, or the one-amount shortcut from the beginning (the schemas require exactly one). */
+const createdAmounts = (amounts: AmountsInput | undefined, amount: number | undefined): StoredAmounts =>
+  storedAmounts(amounts ?? [{ from: null, amount: amount ?? 0 }]);
+
+/**
+ * On patch: `amounts` replaces the timeline; the shortcut changes the amount from `amountFrom` (default today) on,
+ * so earlier occurrences keep theirs. Undefined: amounts unchanged.
+ */
+function patchedAmounts(
+  patch: { amounts?: AmountsInput; amountFrom?: string },
+  amount: number | undefined,
+  current: () => StoredAmounts,
+  today: Day,
+): StoredAmounts | undefined {
+  if (patch.amounts) return storedAmounts(patch.amounts);
+  if (amount === undefined) return undefined;
+  const from = patch.amountFrom ? parseDay(patch.amountFrom) : today;
+  return storedPlanAmounts(changeFrom(planAmounts(current()), from, toCents(amount)));
+}
+
+/** A transfer's fixed amount in the plan: euros or a euro timeline → a timeline in cents. */
+function planTransferAmount(amount: TransferAmount): PlanInput["transfers"][number]["amount"] {
+  if (typeof amount === "number") return constantAmount(toCents(amount));
+  if (Array.isArray(amount)) return planAmounts(storedAmounts(amount));
+  return amount;
+}
+
+/** A fixed timeline that never changes is saved as plain euros, as before timelines. */
+function normalizeTransferAmount(amount: TransferAmount): TransferAmount {
+  if (!Array.isArray(amount)) return amount;
+  const compact = amount.filter((entry, index) => index === 0 || entry.amount !== amount[index - 1].amount);
+  return compact.length === 1 ? compact[0].amount : compact;
+}
+
 function incomeDto(row: IncomeRow): IncomeDto {
   return {
     id: row.id,
     name: row.name,
-    amount: toEuros(row.amount),
+    amounts: amountsDto(row.amounts),
     cycle: row.cycle,
     main: row.main,
     active: row.active,
@@ -142,7 +191,7 @@ function expenseDto(row: ExpenseRow): ExpenseDto {
   return {
     id: row.id,
     name: row.name,
-    amount: toEuros(row.amount),
+    amounts: amountsDto(row.amounts),
     cycle: row.cycle,
     account: row.account,
     from: row.from,
@@ -167,7 +216,7 @@ function potDto(row: PotRow): PotDto {
   return {
     id: row.id,
     name: row.name,
-    amountPerTerm: toEuros(row.amountPerTerm),
+    amounts: amountsDto(row.amounts),
     from: row.from,
     until: row.until,
     active: row.active,
@@ -179,16 +228,16 @@ function potDto(row: PotRow): PotDto {
 /** A pot row as `PotInput`; `contributing` false (inactive, other scenario) gives no contributions. */
 const potInput = (row: PotRow, contributing = true) => ({
   id: row.id,
-  amountPerTerm: contributing ? row.amountPerTerm : 0,
+  amounts: contributing ? planAmounts(row.amounts) : constantAmount(0),
   from: parseDay(row.from),
   until: row.until === null ? null : parseDay(row.until),
 });
 
-function potValues(input: PotPatch) {
-  return {
-    ...input,
-    amountPerTerm: input.amountPerTerm === undefined ? undefined : toCents(input.amountPerTerm),
-  };
+function potValues(
+  { amountPerTerm: _amount, amountFrom: _from, amounts: _amounts, ...rest }: PotPatch,
+  amounts?: StoredAmounts,
+) {
+  return { ...rest, amounts };
 }
 
 function bufferWithdrawalDto(row: BufferWithdrawalRow): BufferWithdrawalDto {
@@ -228,6 +277,14 @@ function balanceDto(row: BalanceRow): BalanceDto {
 type SavingsAccountRow = typeof savingsAccount.$inferSelect;
 
 const log = logger("repository");
+
+/** Which way an item's amount timeline is being changed; never the amounts themselves. */
+function logAmountChange(kind: string, id: number, patch: { amounts?: unknown; amountFrom?: string } & object) {
+  if (patch.amounts !== undefined) log.info("amount timeline replaced", { kind, id });
+  else if ("amount" in patch || "amountPerTerm" in patch) {
+    log.info("amount changed from a date", { kind, id, from: patch.amountFrom ?? "today" });
+  }
+}
 
 const scenarioColumns = { id: scenario.id, name: scenario.name, real: scenario.real, startDate: scenario.startDate };
 
@@ -386,18 +443,18 @@ function spendingValues(input: SpendingPatch) {
   };
 }
 
-function incomeValues(input: IncomePatch) {
-  return {
-    ...input,
-    amount: input.amount === undefined ? undefined : toCents(input.amount),
-  };
+function incomeValues(
+  { amount: _amount, amountFrom: _from, amounts: _amounts, ...rest }: IncomePatch,
+  amounts?: StoredAmounts,
+) {
+  return { ...rest, amounts };
 }
 
-function expenseValues(input: ExpensePatch) {
-  return {
-    ...input,
-    amount: input.amount === undefined ? undefined : toCents(input.amount),
-  };
+function expenseValues(
+  { amount: _amount, amountFrom: _from, amounts: _amounts, ...rest }: ExpensePatch,
+  amounts?: StoredAmounts,
+) {
+  return { ...rest, amounts };
 }
 
 /** Newest first; a checkpoint without a time is the end of its day, so after the timed ones. */
@@ -431,7 +488,7 @@ function conflict(error: unknown, message: string): never {
 /** Upserts the settings row; `bufferIban` undefined keeps the saved one. */
 function writeSettings(db: Pick<Db, "insert">, value: Settings) {
   const set = {
-    transfers: value.transfers,
+    transfers: value.transfers.map((transfer) => ({ ...transfer, amount: normalizeTransferAmount(transfer.amount) })),
     ...(value.bufferIban === undefined ? {} : { bufferIban: value.bufferIban && normalizeIban(value.bufferIban) }),
   };
   db.insert(settings)
@@ -464,8 +521,9 @@ export function createRepository(db: Db) {
   /** A transfer may only take its amount from an income that exists. */
   function checkLinkedIncomes(value: Settings, known: Set<number>) {
     value.transfers.forEach((transfer, index) => {
-      if (typeof transfer.amount === "object" && !known.has(transfer.amount.income)) {
-        throw new HttpError(400, `transfers[${index}].amount.income: income ${transfer.amount.income} does not exist`);
+      const income = linkedIncome(transfer.amount);
+      if (income !== null && !known.has(income)) {
+        throw new HttpError(400, `transfers[${index}].amount.income: income ${income} does not exist`);
       }
     });
   }
@@ -504,14 +562,14 @@ export function createRepository(db: Db) {
       incomes: inScenario(
         db.select().from(income).where(eq(income.active, true)).orderBy(asc(income.id)).all(),
         real,
-      ),
+      ).map((row) => ({ ...row, amounts: planAmounts(row.amounts) })),
       expenses: inScenario(
         db.select().from(expense).where(eq(expense.active, true)).orderBy(asc(expense.id)).all(),
         real,
-      ).map((row) => ({ ...row, ...boundsOf(row) })),
+      ).map((row) => ({ ...row, amounts: planAmounts(row.amounts), ...boundsOf(row) })),
       transfers: getSettings().transfers.map((transfer) => ({
         ...transfer,
-        amount: typeof transfer.amount === "number" ? toCents(transfer.amount) : transfer.amount,
+        amount: planTransferAmount(transfer.amount),
       })),
       pots: activePots(real).map((row) => potInput(row)),
     };
@@ -1717,17 +1775,29 @@ export function createRepository(db: Db) {
       return db.transaction((tx) => {
         const row = tx
           .insert(income)
-          .values({ ...incomeValues(input), name: input.name, amount: toCents(input.amount), cycle: input.cycle })
+          .values({
+            ...incomeValues(input),
+            name: input.name,
+            amounts: createdAmounts(input.amounts, input.amount),
+            cycle: input.cycle,
+          })
           .returning()
           .get();
         if (row.main) tx.update(income).set({ main: false }).where(ne(income.id, row.id)).run();
         return incomeDto(row);
       });
     },
-    updateIncome(id: number, patch: IncomePatch): IncomeDto {
+    updateIncome(id: number, patch: IncomePatch, today: Day): IncomeDto {
       assertScenarios(patch.scenarioIds);
       return db.transaction((tx) => {
-        const row = tx.update(income).set(incomeValues(patch)).where(eq(income.id, id)).returning().get();
+        const amounts = patchedAmounts(
+          patch,
+          patch.amount,
+          () => tx.select({ amounts: income.amounts }).from(income).where(eq(income.id, id)).get()?.amounts ?? notFound("Income", id),
+          today,
+        );
+        logAmountChange("income", id, patch);
+        const row = tx.update(income).set(incomeValues(patch, amounts)).where(eq(income.id, id)).returning().get();
         if (!row) notFound("Income", id);
         if (patch.main) tx.update(income).set({ main: false }).where(ne(income.id, id)).run();
         return incomeDto(row);
@@ -1753,7 +1823,7 @@ export function createRepository(db: Db) {
         .values({
           ...expenseValues(input),
           name: input.name,
-          amount: toCents(input.amount),
+          amounts: createdAmounts(input.amounts, input.amount),
           cycle: input.cycle,
           account: input.account,
         })
@@ -1761,7 +1831,7 @@ export function createRepository(db: Db) {
         .get();
       return expenseDto(row);
     },
-    updateExpense(id: number, patch: ExpensePatch): ExpenseDto {
+    updateExpense(id: number, patch: ExpensePatch, today: Day): ExpenseDto {
       assertScenarios(patch.scenarioIds);
       if (patch.from !== undefined || patch.until !== undefined) {
         const current = getExpense(id);
@@ -1773,7 +1843,14 @@ export function createRepository(db: Db) {
         }
         assertBoundsKeepLinks(db, id, bounds);
       }
-      const row = db.update(expense).set(expenseValues(patch)).where(eq(expense.id, id)).returning().get();
+      const amounts = patchedAmounts(
+        patch,
+        patch.amount,
+        () => db.select({ amounts: expense.amounts }).from(expense).where(eq(expense.id, id)).get()?.amounts ?? notFound("Expense", id),
+        today,
+      );
+      logAmountChange("expense", id, patch);
+      const row = db.update(expense).set(expenseValues(patch, amounts)).where(eq(expense.id, id)).returning().get();
       return row ? expenseDto(row) : notFound("Expense", id);
     },
     deleteExpense(id: number): void {
@@ -1858,14 +1935,14 @@ export function createRepository(db: Db) {
         .values({
           ...potValues(input),
           name: input.name,
-          amountPerTerm: toCents(input.amountPerTerm),
+          amounts: createdAmounts(input.amounts, input.amountPerTerm),
           from: input.from ?? isoDay(today),
         })
         .returning()
         .get();
       return potDto(row);
     },
-    updatePot(id: number, patch: PotPatch): PotDto {
+    updatePot(id: number, patch: PotPatch, today: Day): PotDto {
       assertScenarios(patch.scenarioIds);
       if (patch.from !== undefined || patch.until !== undefined) {
         const current = getPot(id);
@@ -1873,7 +1950,14 @@ export function createRepository(db: Db) {
         const until = patch.until === undefined ? current.until : patch.until;
         if (until !== null && from > until) throw new HttpError(400, `until: ${until} is before from ${from}`);
       }
-      const row = db.update(pot).set(potValues(patch)).where(eq(pot.id, id)).returning().get();
+      const amounts = patchedAmounts(
+        patch,
+        patch.amountPerTerm,
+        () => db.select({ amounts: pot.amounts }).from(pot).where(eq(pot.id, id)).get()?.amounts ?? notFound("Pot", id),
+        today,
+      );
+      logAmountChange("pot", id, patch);
+      const row = db.update(pot).set(potValues(patch, amounts)).where(eq(pot.id, id)).returning().get();
       return row ? potDto(row) : notFound("Pot", id);
     },
     /** Its spendings stay, without pot: they count as normal spendings again. */
@@ -1890,6 +1974,7 @@ export function createRepository(db: Db) {
      */
     potsSummary(today: Day): PotsSummaryDto {
       const cycle = mainIncome(planInput().incomes)?.cycle;
+      const termStart = periodAt(cycle, today).start;
       const active = activePots();
       const contributing = new Set(active.map((row) => row.id));
       const spendings = db
@@ -1907,6 +1992,7 @@ export function createRepository(db: Db) {
           const summary = potSummary(potInput(row, contributing.has(row.id)), spendings, cycle, today);
           return {
             ...potDto(row),
+            amountPerTerm: toEuros(amountAt(planAmounts(row.amounts), termStart)),
             contributed: toEuros(summary.contributed),
             spent: toEuros(summary.spent),
             balance: toEuros(summary.balance),
@@ -2256,7 +2342,7 @@ export function createRepository(db: Db) {
         for (const { id, ...item } of config.incomes) {
           const values = {
             name: item.name,
-            amount: toCents(item.amount),
+            amounts: createdAmounts(item.amounts, item.amount),
             cycle: item.cycle,
             main: item.main ?? false,
             active: item.active ?? true,
@@ -2269,7 +2355,7 @@ export function createRepository(db: Db) {
         for (const { id, ...item } of config.expenses) {
           const values = {
             name: item.name,
-            amount: toCents(item.amount),
+            amounts: createdAmounts(item.amounts, item.amount),
             cycle: item.cycle,
             account: item.account,
             from: item.from ?? null,
@@ -2292,7 +2378,7 @@ export function createRepository(db: Db) {
           for (const { id, ...item } of config.pots) {
             const values = {
               name: item.name,
-              amountPerTerm: toCents(item.amountPerTerm),
+              amounts: createdAmounts(item.amounts, item.amountPerTerm),
               from: item.from ?? isoDay(today),
               until: item.until ?? null,
               active: item.active ?? true,

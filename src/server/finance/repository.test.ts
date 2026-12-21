@@ -44,7 +44,7 @@ describe("repository", () => {
     const b = repository.createIncome({ name: "Bijbaan", amount: 100, cycle: monthly(10), main: true });
     expect(repository.getIncome(a.id).main).toBe(false);
     expect(repository.getIncome(b.id).main).toBe(true);
-    repository.updateIncome(a.id, { main: true });
+    repository.updateIncome(a.id, { main: true }, today);
     expect(repository.getIncome(b.id).main).toBe(false);
   });
 
@@ -53,7 +53,7 @@ describe("repository", () => {
     expect(expense).toEqual({
       id: expense.id,
       name: "Telefoon",
-      amount: 12.34,
+      amounts: [{ from: null, amount: 12.34 }],
       cycle: monthly(5),
       account: "fixed",
       from: null,
@@ -443,7 +443,7 @@ describe("repository", () => {
     expect(() => repository.deleteExpense(phone.id)).toThrow(
       "has booked lines linked",
     );
-    repository.updateExpense(phone.id, { active: false });
+    repository.updateExpense(phone.id, { active: false }, today);
     expect(() =>
       repository.replaceConfig({ ...repository.getConfig(), expenses: [] }, today),
     ).toThrow("has booked lines linked");
@@ -494,13 +494,13 @@ describe("repository", () => {
     book("p", -20, { kind: "expense", expenseId: phone.id, date: "2026-10-10" });
     book("r", 20, { kind: "refund", expenseId: phone.id, date: "2026-11-09" });
 
-    expect(() => repository.updateExpense(phone.id, { from: "2026-11-01" })).toThrow(
+    expect(() => repository.updateExpense(phone.id, { from: "2026-11-01" }, today)).toThrow(
       `Expense ${phone.id} has booked lines linked to 2026-10-10 (expense), outside from 2026-11-01 until 2026-12-10`,
     );
-    expect(() => repository.updateExpense(phone.id, { until: "2026-11-08" })).toThrow(
+    expect(() => repository.updateExpense(phone.id, { until: "2026-11-08" }, today)).toThrow(
       "linked to 2026-11-09 (refund)",
     );
-    expect(() => repository.updateExpense(phone.id, { from: "2027-01-01" })).toThrow(
+    expect(() => repository.updateExpense(phone.id, { from: "2027-01-01" }, today)).toThrow(
       "until: 2026-12-10 is before from 2027-01-01",
     );
     const config = repository.getConfig();
@@ -513,7 +513,7 @@ describe("repository", () => {
     expect(repository.getExpense(phone.id).until).toBe("2026-12-10");
 
     // Widening or clearing is fine.
-    expect(repository.updateExpense(phone.id, { from: null, until: "2026-11-09" })).toMatchObject({
+    expect(repository.updateExpense(phone.id, { from: null, until: "2026-11-09" }, today)).toMatchObject({
       from: null,
       until: "2026-11-09",
     });
@@ -694,7 +694,7 @@ describe("repository", () => {
   });
 
   test("missing records give 404", () => {
-    expect(() => repository.updateExpense(42, { amount: 1 })).toThrow(HttpError);
+    expect(() => repository.updateExpense(42, { amount: 1 }, today)).toThrow(HttpError);
     expect(() => repository.deleteIncome(42)).toThrow(HttpError);
   });
 
@@ -1059,7 +1059,7 @@ describe("pots and the buffer account", () => {
     expect(kleding).toEqual({
       id: kleding.id,
       name: "Kleding",
-      amountPerTerm: 20,
+      amounts: [{ from: null, amount: 20 }],
       from: "2026-10-25",
       until: null,
       active: true,
@@ -1067,12 +1067,12 @@ describe("pots and the buffer account", () => {
       note: null,
     });
     expect(() => repository.createPot({ name: "Fiets", amountPerTerm: 15, scenarioIds: [99] }, today)).toThrow("scenario 99");
-    expect(repository.updatePot(kleding.id, { amountPerTerm: 12.5, from: "2026-09-01" })).toMatchObject({
-      amountPerTerm: 12.5,
+    expect(repository.updatePot(kleding.id, { amounts: [{ from: null, amount: 12.5 }], from: "2026-09-01" }, today)).toMatchObject({
+      amounts: [{ from: null, amount: 12.5 }],
       from: "2026-09-01",
     });
-    expect(() => repository.updatePot(999, { active: false })).toThrow("Pot 999 not found");
-    expect(() => repository.updatePot(kleding.id, { until: "2026-08-31" })).toThrow("until: 2026-08-31 is before from");
+    expect(() => repository.updatePot(999, { active: false }, today)).toThrow("Pot 999 not found");
+    expect(() => repository.updatePot(kleding.id, { until: "2026-08-31" }, today)).toThrow("until: 2026-08-31 is before from");
 
     const jas = repository.createSpending({ description: "Jas", amount: 50, potId: kleding.id }, today);
     const snack = repository.createSpending({ description: "Snack", amount: 2 }, today);
@@ -1216,9 +1216,9 @@ describe("pots and the buffer account", () => {
       },
       today,
     );
-    expect(repository.listPots().map((p) => [p.name, p.amountPerTerm, p.from])).toEqual([
-      ["Kleding", 25, "2026-09-01"],
-      ["Vakantie", 10, "2026-10-25"],
+    expect(repository.listPots().map((p) => [p.name, p.amounts, p.from])).toEqual([
+      ["Kleding", [{ from: null, amount: 25 }], "2026-09-01"],
+      ["Vakantie", [{ from: null, amount: 10 }], "2026-10-25"],
     ]);
     expect(repository.getSpending(jas.id).potId).toBeNull();
     expect(() => repository.replaceConfig({ ...config, pots: [{ id: 999, name: "x", amountPerTerm: 1 }] }, today)).toThrow(
@@ -1354,5 +1354,86 @@ describe("cash", () => {
     expect(summary.buffer.toWithdraw).toBe(50);
     repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
     expect(repository.overview(today).current?.toWithdraw).toBe(5000);
+  });
+});
+
+describe("amount timelines", () => {
+  test("changing an amount from a date keeps every earlier occurrence, checkpoint expectation and contribution", () => {
+    const salaris = repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const huur = repository.createExpense({ name: "Huur", amount: 150, cycle: monthly(28), account: "current" });
+    const kleding = repository.createPot({ name: "Kleding", amountPerTerm: 20, from: "2026-08-01" }, today);
+    repository.putSettings({ transfers: [{ name: "Vast", cycle: monthly(26), amount: 50 }] });
+    repository.createBalance({ account: "current", amount: 100, date: "2026-08-01" }, today);
+    const expected = () => repository.reconcile("current", null, parseDay("2026-08-01"), today, today).expected;
+    const contributed = () => repository.potsSummary(today).pots[0].perTerm.map((term) => term.contributed);
+    const before = { expected: expected(), contributed: contributed() };
+
+    repository.updateIncome(salaris.id, { amount: 550, amountFrom: "2026-11-01" }, today);
+    repository.updateExpense(huur.id, { amount: 175 }, today);
+    repository.updatePot(kleding.id, { amountPerTerm: 30, amountFrom: "2026-11-01" }, today);
+    repository.putSettings({
+      transfers: [{ name: "Vast", cycle: monthly(26), amount: [{ from: null, amount: 50 }, { from: "2026-11-01", amount: 60 }] }],
+    });
+
+    expect(expected()).toBe(before.expected);
+    expect(contributed()).toEqual(before.contributed);
+    expect(repository.getIncome(salaris.id).amounts).toEqual([
+      { from: null, amount: 500 },
+      { from: "2026-11-01", amount: 550 },
+    ]);
+    // Without amountFrom the change starts today.
+    expect(repository.getExpense(huur.id).amounts).toEqual([
+      { from: null, amount: 150 },
+      { from: "2026-10-25", amount: 175 },
+    ]);
+    expect(repository.potsSummary(parseDay("2026-11-25")).pots[0]).toMatchObject({ amountPerTerm: 30 });
+    const later = repository.overview(parseDay("2026-11-30"));
+    expect(later.nextIncomes[0]).toMatchObject({ amount: 55000 });
+    expect(later.transfers[0]).toMatchObject({ amount: 6000 });
+
+    // `amounts` replaces the whole timeline; a fixed transfer that never changes is stored as plain euros.
+    expect(repository.updateIncome(salaris.id, { amounts: [{ from: null, amount: 600 }] }, today).amounts).toEqual([
+      { from: null, amount: 600 },
+    ]);
+    repository.putSettings({
+      transfers: [{ name: "Vast", cycle: monthly(26), amount: [{ from: null, amount: 50 }, { from: "2026-11-01", amount: 50 }] }],
+    });
+    expect(repository.getSettings().transfers[0].amount).toBe(50);
+  });
+
+  test("config round trip keeps timelines; plain amounts still work", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const telefoon = repository.createExpense({ name: "Telefoon", amount: 20, cycle: monthly(5), account: "fixed" });
+    repository.updateExpense(telefoon.id, { amount: 25, amountFrom: "2027-01-01" }, today);
+    const config = repository.getConfig();
+    repository.replaceConfig(configSchema.parse(config), today);
+    expect(repository.getConfig()).toEqual(config);
+    expect(() =>
+      configSchema.parse({ ...config, incomes: [{ name: "X", amount: 1, amounts: [{ from: null, amount: 1 }], cycle: monthly(1) }] }),
+    ).toThrow("either");
+  });
+});
+
+describe("amount timeline migration", () => {
+  test("every existing item gets one entry with its current amount", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const sqlite = new Database(":memory:");
+    const files = readdirSync("./drizzle").filter((file) => file.endsWith(".sql")).sort();
+    const run = (file: string) =>
+      readFileSync(`./drizzle/${file}`, "utf8")
+        .split("--> statement-breakpoint")
+        .forEach((statement) => sqlite.run(statement));
+    const at = files.findIndex((file) => file.startsWith("0020_"));
+    files.slice(0, at).forEach(run);
+    sqlite.run(`INSERT INTO income (name, amount, cycle, created_at, updated_at) VALUES ('Salaris', 50000, '{"type":"monthly","day":25}', 0, 0)`);
+    sqlite.run(
+      `INSERT INTO expense (name, amount, cycle, account, from_date, created_at, updated_at) VALUES ('Telefoon', 2050, '{"type":"monthly","day":5}', 'fixed', '2026-01-01', 0, 0)`,
+    );
+    sqlite.run(`INSERT INTO pot (name, amount_per_term, from_date, created_at, updated_at) VALUES ('Kleding', 2000, '2026-08-01', 0, 0)`);
+    files.slice(at).forEach(run);
+    const amounts = (table: string) => (sqlite.query(`SELECT amounts FROM ${table}`).get() as { amounts: string }).amounts;
+    expect(JSON.parse(amounts("income"))).toEqual([{ from: null, amount: 50000 }]);
+    expect(JSON.parse(amounts("expense"))).toEqual([{ from: null, amount: 2050 }]);
+    expect(JSON.parse(amounts("pot"))).toEqual([{ from: null, amount: 2000 }]);
   });
 });

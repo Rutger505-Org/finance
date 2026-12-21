@@ -1,3 +1,4 @@
+import { amountAt, type Amounts } from "./amounts";
 import type { Day } from "./dates";
 import { periodAt, type Period } from "./period";
 import { cyclesPerYear } from "./schedule";
@@ -5,14 +6,16 @@ import type { Cycle } from "./schemas";
 
 /**
  * Pots: virtual parts of the buffer account. Every termijn (pay period of the main income; calendar months
- * without one) that overlaps [from, today] gives a pot one contribution of `amountPerTerm`: the termijn containing
- * `from` counts in full, as does the current one; with `until`, the last is the termijn containing it. Spendings
- * linked to a pot come off it. All amounts are cents.
+ * without one) that overlaps [from, today] gives a pot one contribution: the amount of its timeline valid on the
+ * termijn's first day (a change from a date counts from the first termijn starting on or after it). The termijn
+ * containing `from` counts in full, as does the current one; with `until`, the last is the termijn containing it.
+ * Spendings linked to a pot come off it. All amounts are cents.
  */
 
 export interface PotInput {
   id?: number;
-  amountPerTerm: number;
+  /** Contribution per termijn. */
+  amounts: Amounts;
   from: Day;
   /** Last day of contributions (its termijn counts); null/undefined = no end. */
   until?: Day | null;
@@ -57,7 +60,7 @@ export function potContributions(pot: PotInput, cycle: Cycle | undefined, until:
   const last = pot.until == null ? until : Math.min(until, pot.until);
   return termsBetween(cycle, pot.from, last).map((term) => ({
     day: Math.max(term.start, pot.from),
-    amount: pot.amountPerTerm,
+    amount: amountAt(pot.amounts, term.start),
   }));
 }
 
@@ -103,7 +106,7 @@ export function potsPerTerm(pots: PotInput[], cycle: Cycle | undefined, day: Day
   const term = periodAt(cycle, day);
   return pots
     .filter((pot) => pot.from <= term.end && (pot.until == null || pot.until >= term.start))
-    .reduce((total, pot) => total + pot.amountPerTerm, 0);
+    .reduce((total, pot) => total + amountAt(pot.amounts, term.start), 0);
 }
 
 /** Termijnen per year: the main income's cycle, else calendar months. */
@@ -111,12 +114,14 @@ export const termsPerYear = (cycle: Cycle | undefined): number => (cycle ? cycle
 
 /**
  * Average contribution per month of the pots, counted like expenses in monthly averages: a pot whose `until` is
- * before `today` counts 0, a future `from` already counts. In the unit of `amountPerTerm` (cents or euros).
+ * before `today` counts 0, a future `from` already counts. Each at its amount in the termijn of `today`. In the unit
+ * of `amounts` (cents or euros).
  */
 export function potsPerMonth(pots: PotInput[], cycle: Cycle | undefined, today: Day): number {
+  const start = periodAt(cycle, today).start;
   const perTerm = pots
     .filter((pot) => pot.until == null || pot.until >= today)
-    .reduce((total, pot) => total + pot.amountPerTerm, 0);
+    .reduce((total, pot) => total + amountAt(pot.amounts, start), 0);
   return (perTerm * termsPerYear(cycle)) / 12;
 }
 

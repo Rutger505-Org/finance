@@ -1,3 +1,4 @@
+import { constantAmount as c } from "./amounts";
 import { describe, expect, test } from "bun:test";
 import { isoDay, parseDay } from "./dates";
 import { potBalance, potContributions, potsPerMonth, potsPerTerm, potSummary, termsBetween, termsPerYear, toWithdraw } from "./pots";
@@ -6,7 +7,7 @@ import type { Cycle } from "./schemas";
 const d = parseDay;
 /** Termijnen from the 25th through the 24th. */
 const salary: Cycle = { type: "monthly", day: 25 };
-const kleding = { id: 1, amountPerTerm: 2000, from: d("2026-08-10") };
+const kleding = { id: 1, amounts: c(2000), from: d("2026-08-10") };
 
 describe("termsBetween", () => {
   test("every termijn overlapping the range, the first containing `from`", () => {
@@ -75,7 +76,7 @@ describe("potSummary", () => {
 
   test("a balance can go negative; a spending before `from` adds earlier termijnen", () => {
     const summary = potSummary(
-      { id: 1, amountPerTerm: 1000, from: d("2026-10-01") },
+      { id: 1, amounts: c(1000), from: d("2026-10-01") },
       [{ potId: 1, day: d("2026-09-01"), amount: 5000 }],
       salary,
       d("2026-10-25"),
@@ -97,7 +98,7 @@ describe("potSummary", () => {
 
 describe("potsPerTerm", () => {
   test("pots contributing in the termijn of the day: from on or before its last day", () => {
-    const pots = [kleding, { id: 2, amountPerTerm: 1500, from: d("2026-11-20") }, { id: 3, amountPerTerm: 500, from: d("2026-11-25") }];
+    const pots = [kleding, { id: 2, amounts: c(1500), from: d("2026-11-20") }, { id: 3, amounts: c(500), from: d("2026-11-25") }];
     expect(potsPerTerm(pots, salary, d("2026-10-30"))).toBe(3500);
     expect(potsPerTerm(pots, salary, d("2026-11-25"))).toBe(4000);
     expect(potsPerTerm([{ ...kleding, until: d("2026-10-24") }], salary, d("2026-10-30"))).toBe(0);
@@ -129,14 +130,14 @@ describe("potsPerMonth", () => {
     expect(potsPerMonth([], salary, today)).toBe(0);
   });
   test("sums running pots; a future from already counts", () => {
-    const pots = [kleding, { id: 2, amountPerTerm: 1500, from: d("2027-01-01") }];
+    const pots = [kleding, { id: 2, amounts: c(1500), from: d("2027-01-01") }];
     expect(potsPerMonth(pots, salary, today)).toBe(3500);
   });
   test("until before today counts 0; until today or later counts", () => {
     const pots = [
       { ...kleding, until: d("2026-10-29") },
-      { id: 2, amountPerTerm: 1500, from: d("2026-01-01"), until: today },
-      { id: 3, amountPerTerm: 500, from: d("2026-01-01"), until: d("2027-06-30") },
+      { id: 2, amounts: c(1500), from: d("2026-01-01"), until: today },
+      { id: 3, amounts: c(500), from: d("2026-01-01"), until: d("2027-06-30") },
     ];
     expect(potsPerMonth(pots, salary, today)).toBe(2000);
   });
@@ -144,5 +145,27 @@ describe("potsPerMonth", () => {
     const fourWeekly: Cycle = { type: "interval", days: 28, anchor: "2026-10-23" };
     expect(potsPerMonth([kleding], fourWeekly, today)).toBeCloseTo((2000 * 365.2425) / 28 / 12, 6);
     expect(potsPerMonth([kleding], undefined, today)).toBe(2000);
+  });
+});
+
+describe("amount timeline", () => {
+  const raised = { ...kleding, amounts: [{ from: null, amount: 2000 }, { from: d("2026-10-01"), amount: 3000 }] };
+
+  test("a change counts from the first termijn starting on or after its date; earlier contributions stay", () => {
+    expect(potContributions(raised, salary, d("2026-11-30")).map((c) => [isoDay(c.day), c.amount])).toEqual([
+      ["2026-08-10", 2000],
+      ["2026-08-25", 2000],
+      ["2026-09-25", 2000],
+      ["2026-10-25", 3000],
+      ["2026-11-25", 3000],
+    ]);
+    const before = d("2026-10-24");
+    expect(potSummary(raised, [], salary, before)).toEqual(potSummary(kleding, [], salary, before));
+  });
+
+  test("per termijn and per month use the amount of the termijn of the day", () => {
+    expect(potsPerTerm([raised], salary, d("2026-10-24"))).toBe(2000);
+    expect(potsPerTerm([raised], salary, d("2026-10-25"))).toBe(3000);
+    expect(potsPerMonth([raised], salary, d("2026-10-25"))).toBe(3000);
   });
 });
