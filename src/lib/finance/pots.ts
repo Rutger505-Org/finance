@@ -8,11 +8,13 @@ import type { Cycle, PotKind } from "./schemas";
  * Pots. Every termijn (pay period of the main income; calendar months without one) that overlaps [from, today] gives
  * a pot one contribution: the amount of its timeline valid on the termijn's first day (a change from a date counts
  * from the first termijn starting on or after it). The termijn containing `from` counts in full, as does the current
- * one; with `until`, the last is the termijn containing it. Spendings linked to a pot come off it.
+ * one; with `until`, the last is the termijn containing it. Spendings linked to a pot come off it in the termijn of
+ * their counting day (`countingDate`), once paid.
  * - `saving` (default): a virtual part of the buffer account. Its balance carries over (may go negative), manual
  *   top-ups add to it, the auto buffer transfers move its contributions and its spendings come back from the buffer.
  * - `running`: a budget per termijn paid from the current account; its balance is this termijn's budget minus this
- *   termijn's spendings, nothing carries over and no money moves.
+ *   termijn's spendings, nothing carries over and no money moves. Within a termijn it rolls over week to week
+ *   (`potWeeks`).
  * All amounts are cents.
  */
 
@@ -27,10 +29,14 @@ export interface PotInput {
   until?: Day | null;
 }
 
-/** A spending linked to a pot (or not: `potId` null). Negative is money back. */
+/**
+ * A spending linked to a pot (or not: `potId` null). Negative is money back. `day` is its counting day (`countingDate`:
+ * the outing's day for an outing spending), `paid` its payment date (default `day`): it exists from `paid` on.
+ */
 export interface PotSpending {
   potId: number | null;
   day: Day;
+  paid?: Day;
   amount: number;
 }
 
@@ -41,10 +47,31 @@ export interface PotTopUp {
   amount: number;
 }
 
+/**
+ * A calendar week (Monday–Sunday) of a running pot, cut to the termijn: the edge weeks of a termijn are partial.
+ * `budget` is the termijn budget pro rata by the week's days inside the termijn; `available` rolls over within the
+ * termijn: budgets of weeks 1..N − spent in weeks 1..N.
+ */
+export interface PotWeek extends Period {
+  budget: number;
+  spent: number;
+  /** budget − spent of this week alone. */
+  difference: number;
+  available: number;
+}
+
 export interface PotTerm extends Period {
+  /** Planned: the amount valid on the termijn's first day; 0 when the pot doesn't contribute in it. */
   contributed: number;
   toppedUp: number;
+  /** Spendings counting in the termijn (by counting day). */
   spent: number;
+  /** contributed + toppedUp − spent: what the termijn added to (positive) or took from the pot. */
+  difference: number;
+  /** Saving: the pot's balance at the termijn's end (carried over, may be negative). Running: `difference`. */
+  balance: number;
+  /** Running pots: the calendar weeks of the termijn; saving pots: none. */
+  weeks: PotWeek[];
 }
 
 export const isSaving = (pot: { kind?: PotKind }): boolean => (pot.kind ?? "saving") === "saving";
@@ -54,14 +81,17 @@ export interface PotSummary {
   contributed: number;
   /** Manual top-ups (saving pots). */
   toppedUp: number;
+  /** Every spending paid through today, also those counting in a later termijn. */
   spent: number;
-  /** Saving: contributed + toppedUp − spent. Running: `current.contributed − current.spent`. */
+  /** Part of `spent` paid already but counting after the current termijn (a ticket for a later outing). */
+  prepaid: number;
+  /** Saving: contributed + toppedUp − spent. Running: `current.balance`. */
   balance: number;
-  /** The termijn of `today`: its budget (`contributed`), top-ups and spendings through today. */
+  /** The termijn of `today`. */
   current: PotTerm;
   /** Oldest first: from the termijn of `from` (or of the first spending, if earlier) through the current one. */
   perTerm: PotTerm[];
-  /** spent / termijnen in `perTerm`; null when there are none. */
+  /** Spent per termijn in `perTerm` on average; null when there are none. */
   averageSpentPerTerm: number | null;
 }
 
@@ -73,6 +103,12 @@ export function termsBetween(cycle: Cycle | undefined, from: Day, until: Day): P
   return terms;
 }
 
+/** The pot's planned amount for `term`: the amount valid on its first day if the pot contributes in it, else 0. */
+export function termBudget(pot: PotInput, term: Period): number {
+  const contributes = pot.from <= term.end && (pot.until == null || pot.until >= term.start);
+  return contributes ? amountAt(pot.amounts, term.start) : 0;
+}
+
 /**
  * One contribution per termijn overlapping [from, until] (and the pot's own `until`), dated its first day (or `from`
  * in the first one).
@@ -81,7 +117,7 @@ export function potContributions(pot: PotInput, cycle: Cycle | undefined, until:
   const last = pot.until == null ? until : Math.min(until, pot.until);
   return termsBetween(cycle, pot.from, last).map((term) => ({
     day: Math.max(term.start, pot.from),
-    amount: amountAt(pot.amounts, term.start),
+    amount: termBudget(pot, term),
   }));
 }
 
@@ -99,6 +135,86 @@ export function potBalance(
 const total = (items: { amount: number }[]): number => items.reduce((sum, item) => sum + item.amount, 0);
 const within = (term: Period) => (item: { day: Day }) => item.day >= term.start && item.day <= term.end;
 
+/** Monday of the week containing `day` (day 0, 1970-01-01, was a Thursday). */
+const mondayOf = (day: Day): Day => day - ((((day + 3) % 7) + 7) % 7);
+
+/** The calendar weeks (Monday–Sunday) overlapping `term`, cut to it. */
+export function termWeeks(term: Period): Period[] {
+  const weeks: Period[] = [];
+  for (let monday = mondayOf(term.start); monday <= term.end; monday += 7) {
+    weeks.push({ start: Math.max(monday, term.start), end: Math.min(monday + 6, term.end) });
+  }
+  return weeks;
+}
+
+/**
+ * Week budgets and rollover of a running pot in `term`. Budgets are rounded on the running total, so the weeks add up
+ * to `budget` exactly.
+ */
+export function potWeeks(term: Period, budget: number, spendings: { day: Day; amount: number }[]): PotWeek[] {
+  const days = term.end - term.start + 1;
+  let budgeted = 0;
+  let spentSoFar = 0;
+  return termWeeks(term).map((week) => {
+    const through = Math.round((budget * (week.end - term.start + 1)) / days);
+    const weekBudget = through - budgeted;
+    budgeted = through;
+    const spent = total(spendings.filter(within(week)));
+    spentSoFar += spent;
+    return {
+      ...week,
+      budget: weekBudget,
+      spent,
+      difference: weekBudget - spent,
+      available: budgeted - spentSoFar,
+    };
+  });
+}
+
+interface PotRecords {
+  /** The pot's own spendings and top-ups that exist by today. */
+  spendings: PotSpending[];
+  topUps: PotTopUp[];
+}
+
+function ownRecords(pot: PotInput, spendings: PotSpending[], topUps: PotTopUp[], today: Day): PotRecords {
+  return {
+    spendings: spendings.filter((s) => s.potId !== null && s.potId === pot.id && (s.paid ?? s.day) <= today),
+    topUps: isSaving(pot) ? topUps.filter((t) => t.potId === pot.id && t.day <= today) : [],
+  };
+}
+
+function termOf(pot: PotInput, cycle: Cycle | undefined, today: Day, own: PotRecords, term: Period): PotTerm {
+  // A termijn under way counts the pot only once it has started; a later termijn shows what is planned for it.
+  const contributed = term.start <= today && pot.from > today ? 0 : termBudget(pot, term);
+  const toppedUp = total(own.topUps.filter(within(term)));
+  const termSpendings = own.spendings.filter(within(term));
+  const spent = total(termSpendings);
+  const difference = contributed + toppedUp - spent;
+  if (!isSaving(pot)) {
+    return { ...term, contributed, toppedUp, spent, difference, balance: difference, weeks: potWeeks(term, contributed, termSpendings) };
+  }
+  const before = (item: { day: Day }) => item.day < term.start;
+  const plannedBefore = total(potContributions(pot, cycle, term.start - 1));
+  const carried = plannedBefore + total(own.topUps.filter(before)) - total(own.spendings.filter(before));
+  return { ...term, contributed, toppedUp, spent, difference, balance: carried + difference, weeks: [] };
+}
+
+/**
+ * Planned vs actual of one pot in `term` (any termijn: past, current or later). Spendings count on their counting day
+ * and only once paid (by `today`); a later termijn shows its planned amount and what was paid for it already.
+ */
+export function potTerm(
+  pot: PotInput,
+  spendings: PotSpending[],
+  cycle: Cycle | undefined,
+  today: Day,
+  term: Period,
+  topUps: PotTopUp[] = [],
+): PotTerm {
+  return termOf(pot, cycle, today, ownRecords(pot, spendings, topUps, today), term);
+}
+
 export function potSummary(
   pot: PotInput,
   spendings: PotSpending[],
@@ -106,29 +222,24 @@ export function potSummary(
   today: Day,
   topUps: PotTopUp[] = [],
 ): PotSummary {
-  const own = spendings.filter((s) => s.potId !== null && s.potId === pot.id && s.day <= today);
-  const ownTopUps = isSaving(pot) ? topUps.filter((t) => t.potId === pot.id && t.day <= today) : [];
-  const contributions = potContributions(pot, cycle, today);
-  const termOf = (term: Period): PotTerm => ({
-    ...term,
-    contributed: total(contributions.filter(within(term))),
-    toppedUp: total(ownTopUps.filter(within(term))),
-    spent: total(own.filter(within(term))),
-  });
-  const first = Math.min(pot.from, ...own.map((s) => s.day), ...ownTopUps.map((t) => t.day));
-  const perTerm = termsBetween(cycle, first, today).map(termOf);
-  const current = termOf(periodAt(cycle, today));
-  const contributed = total(contributions);
-  const toppedUp = total(ownTopUps);
-  const spent = total(own);
+  const own = ownRecords(pot, spendings, topUps, today);
+  const currentTerm = periodAt(cycle, today);
+  const first = Math.min(pot.from, ...own.spendings.map((s) => s.day), ...own.topUps.map((t) => t.day));
+  const perTerm = termsBetween(cycle, first, today).map((term) => termOf(pot, cycle, today, own, term));
+  const current = termOf(pot, cycle, today, own, currentTerm);
+  const contributed = total(potContributions(pot, cycle, today));
+  const toppedUp = total(own.topUps);
+  const spent = total(own.spendings);
+  const prepaid = total(own.spendings.filter((s) => s.day > currentTerm.end));
   return {
     contributed,
     toppedUp,
     spent,
-    balance: isSaving(pot) ? contributed + toppedUp - spent : current.contributed - current.spent,
+    prepaid,
+    balance: isSaving(pot) ? contributed + toppedUp - spent : current.balance,
     current,
     perTerm,
-    averageSpentPerTerm: perTerm.length ? spent / perTerm.length : null,
+    averageSpentPerTerm: perTerm.length ? total(perTerm.map((t) => ({ amount: t.spent }))) / perTerm.length : null,
   };
 }
 
@@ -139,9 +250,7 @@ export function potSummary(
  */
 export function potsPerTerm(pots: PotInput[], cycle: Cycle | undefined, day: Day): number {
   const term = periodAt(cycle, day);
-  return pots
-    .filter((pot) => isSaving(pot) && pot.from <= term.end && (pot.until == null || pot.until >= term.start))
-    .reduce((sum, pot) => sum + amountAt(pot.amounts, term.start), 0);
+  return pots.filter(isSaving).reduce((sum, pot) => sum + termBudget(pot, term), 0);
 }
 
 /** Termijnen per year: the main income's cycle, else calendar months. */

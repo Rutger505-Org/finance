@@ -213,8 +213,16 @@ function potPaths() {
       get: {
         tags,
         summary:
-          "Every pot with contributed (plan contributions through the current termijn), toppedUp (top-ups through today), spent (linked spendings through today), balance (saving: contributed + toppedUp − spent; running: what is left this termijn), current (this termijn: budget as `contributed`, top-ups, spent), per termijn and average spent per termijn; and the buffer account: the saving pots together, `toWithdraw` (saving-pot spendings − buffer withdrawals, all time), its expected balance from the latest checkpoint and the contribution per termijn of the real scenario's active saving pots.",
-        responses: { "200": ok("PotsSummary") },
+          "Every pot with contributed (plan contributions through the current termijn), toppedUp (top-ups through today), spent (linked spendings paid through today), prepaid (part of spent counting in a later termijn), balance (saving: contributed + toppedUp − spent; running: what is left this termijn), planned vs actual per termijn (`current`, `selected`, `perTerm`: planned as `contributed`, top-ups, spent on `countingDate`, difference, balance at the termijn's end; running pots also per calendar week with rollover within the termijn) and average spent per termijn; and the buffer account: the saving pots together, `toWithdraw` (saving-pot spendings − buffer withdrawals, all time), its expected balance from the latest checkpoint and the contribution per termijn of the real scenario's active saving pots.",
+        parameters: [
+          {
+            name: "date",
+            in: "query",
+            schema: { type: "string", format: "date" },
+            description: "Any day in the termijn returned as `selected`; default today",
+          },
+        ],
+        responses: { "200": ok("PotsSummary"), ...errors },
       },
     },
     "/api/v1/pot-top-ups": {

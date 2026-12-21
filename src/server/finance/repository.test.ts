@@ -1164,10 +1164,10 @@ describe("pots and the buffer account", () => {
       // Inactive: paused, no contributions.
       ["Oud", 0, 0, 0, 0],
     ]);
-    expect(summary.pots[1].perTerm).toEqual([
-      { start: "2026-08-25", end: "2026-09-24", contributed: 20, toppedUp: 0, spent: 0 },
-      { start: "2026-09-25", end: "2026-10-24", contributed: 20, toppedUp: 0, spent: 60 },
-      { start: "2026-10-25", end: "2026-11-24", contributed: 20, toppedUp: 0, spent: 0 },
+    expect(summary.pots[1].perTerm).toMatchObject([
+      { start: "2026-08-25", end: "2026-09-24", contributed: 20, toppedUp: 0, spent: 0, balance: 20, weeks: [] },
+      { start: "2026-09-25", end: "2026-10-24", contributed: 20, toppedUp: 0, spent: 60, balance: -20, weeks: [] },
+      { start: "2026-10-25", end: "2026-11-24", contributed: 20, toppedUp: 0, spent: 0, balance: 0, weeks: [] },
     ]);
     expect(summary.buffer).toEqual({
       pots: 30,
@@ -1471,6 +1471,38 @@ describe("pot kinds", () => {
     expect(() => repository.updatePot(kleding.id, { kind: "running" }, today)).toThrow("1 top-ups");
   });
 
+  test("planned vs actual: counting date, weeks with rollover and a selected termijn", () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const uitgaan = repository.createPot(
+      { name: "Uitgaan", kind: "running", amountPerTerm: 310, from: "2026-09-01" },
+      today,
+    );
+    const feest = repository.createOuting({ name: "Feest", date: "2026-10-30" });
+    const later = repository.createOuting({ name: "Festival", date: "2026-12-05" });
+    // Ticket paid in the previous termijn for an outing in this one, and one for a later termijn.
+    repository.createSpending(
+      { description: "Ticket", amount: 40, date: "2026-10-20", potId: uitgaan.id, outingId: feest.id },
+      today,
+    );
+    repository.createSpending(
+      { description: "Ticket", amount: 35, date: "2026-10-22", potId: uitgaan.id, outingId: later.id },
+      today,
+    );
+
+    const pot = repository.potsSummary(today).pots[0];
+    expect(pot).toMatchObject({ spent: 75, prepaid: 35, balance: 270 });
+    expect(pot.perTerm.find((t) => t.start === "2026-09-25")).toMatchObject({ spent: 0 });
+    expect(pot.current).toMatchObject({ contributed: 310, spent: 40, difference: 270 });
+    expect(pot.current.weeks.slice(0, 2)).toEqual([
+      { start: "2026-10-25", end: "2026-10-25", budget: 10, spent: 0, difference: 10, available: 10 },
+      { start: "2026-10-26", end: "2026-11-01", budget: 70, spent: 40, difference: 30, available: 40 },
+    ]);
+    expect(pot.selected).toEqual(pot.current);
+
+    const next = repository.potsSummary(today, parseDay("2026-12-01")).pots[0].selected;
+    expect(next).toMatchObject({ start: "2026-11-25", end: "2026-12-24", contributed: 310, spent: 35, balance: 275 });
+  });
+
   test("running pots: no buffer transfer, nothing to withdraw, balance resets every termijn", () => {
     repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
     repository.putSettings(bufferSettings);
@@ -1489,7 +1521,7 @@ describe("pot kinds", () => {
     const summary = repository.potsSummary(today);
     const running = summary.pots.find((p) => p.id === boodschappen.id)!;
     expect(running).toMatchObject({ kind: "running", contributed: 600, spent: 180, toppedUp: 0, balance: 170 });
-    expect(running.current).toEqual({ start: "2026-10-25", end: "2026-11-24", contributed: 200, toppedUp: 0, spent: 30 });
+    expect(running.current).toMatchObject({ start: "2026-10-25", end: "2026-11-24", contributed: 200, toppedUp: 0, spent: 30 });
     expect(summary.buffer).toMatchObject({ pots: 10, toWithdraw: 50, perTerm: 20 });
 
     repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
