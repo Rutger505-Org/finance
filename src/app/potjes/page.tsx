@@ -271,7 +271,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
           )}
           <p className="flex justify-between">
             <span>Spaarpotjes samen</span>
-            <span className={cn(buffer.pots < 0 && "text-red-700")}>{moneyEuros(buffer.pots)}</span>
+            <span className={cn(buffer.pots < 0 && "text-red-400")}>{moneyEuros(buffer.pots)}</span>
           </p>
           <p className="flex justify-between">
             <span>Per termijn naar de buffer</span>
@@ -279,7 +279,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
           </p>
           <p className="flex justify-between border-t pt-1 text-base font-medium">
             <span>Nog over te boeken naar lopende rekening</span>
-            <span className={cn(buffer.toWithdraw < 0 && "text-red-700")}>{moneyEuros(buffer.toWithdraw)}</span>
+            <span className={cn(buffer.toWithdraw < 0 && "text-red-400")}>{moneyEuros(buffer.toWithdraw)}</span>
           </p>
           {buffer.toWithdraw < 0 && (
             <p className="text-muted-foreground text-xs">
@@ -317,13 +317,13 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                 <span
                   className={cn(
                     "ml-2 rounded px-1.5 py-0.5 text-xs font-normal",
-                    pot.kind === "running" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800",
+                    pot.kind === "running" ? "bg-sky-500/15 text-sky-400" : "bg-emerald-500/15 text-emerald-400",
                   )}
                 >
                   {potKindLabels[pot.kind]}
                 </span>
                 {paused && (
-                  <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800">
+                  <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-normal text-amber-400">
                     {paused}
                   </span>
                 )}
@@ -336,12 +336,12 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                 <>
                   <p className="flex justify-between text-base font-medium">
                     <span>{isCurrent ? "Nog deze termijn" : `Over in ${termLabel}`}</span>
-                    <span className={cn(selected.balance < 0 && "text-red-700")}>{moneyEuros(selected.balance)}</span>
+                    <span className={cn(selected.balance < 0 && "text-red-400")}>{moneyEuros(selected.balance)}</span>
                   </p>
                   {thisWeek && (
                     <p className="flex justify-between font-medium">
                       <span>Nog deze week</span>
-                      <span className={cn(thisWeek.available < 0 && "text-red-700")}>
+                      <span className={cn(thisWeek.available < 0 && "text-red-400")}>
                         {moneyEuros(thisWeek.available)}
                       </span>
                     </p>
@@ -361,7 +361,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                     <span>{moneyEuros(selected.spent)}</span>
                   </p>
                   {selected.balance < 0 && (
-                    <p className="text-red-700">{moneyEuros(-selected.balance)} over het budget van {termLabel}</p>
+                    <p className="text-red-400">{moneyEuros(-selected.balance)} over het budget van {termLabel}</p>
                   )}
                   {selected.weeks.length > 0 && (
                     <div className="pt-2">
@@ -373,7 +373,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                 <>
                   <p className="flex justify-between text-base font-medium">
                     <span>Saldo</span>
-                    <span className={cn(pot.balance < 0 && "text-red-700")}>{moneyEuros(pot.balance)}</span>
+                    <span className={cn(pot.balance < 0 && "text-red-400")}>{moneyEuros(pot.balance)}</span>
                   </p>
                   <p className="flex justify-between">
                     <span>Per termijn</span>
@@ -402,7 +402,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                       <span>{moneyEuros(pot.prepaid)}</span>
                     </p>
                   )}
-                  <p className={cn("text-muted-foreground", pot.balance < 0 && "text-red-700")}>
+                  <p className={cn("text-muted-foreground", pot.balance < 0 && "text-red-400")}>
                     {difference(pot.balance)}
                   </p>
                   <div className="space-y-1 border-t pt-2">
@@ -423,7 +423,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                     </p>
                     <p className="flex justify-between">
                       <span>{isLater ? "Verwacht saldo aan het eind" : isCurrent ? "Saldo deze termijn" : "Saldo aan het eind"}</span>
-                      <span className={cn(selected.balance < 0 && "text-red-700")}>{moneyEuros(selected.balance)}</span>
+                      <span className={cn(selected.balance < 0 && "text-red-400")}>{moneyEuros(selected.balance)}</span>
                     </p>
                   </div>
                 </>
@@ -434,7 +434,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                     Gemiddeld per termijn ({pot.perTerm.length})
                   </span>
                   <span
-                    className={cn(pot.averageSpentPerTerm > pot.amountPerTerm && "text-red-700")}
+                    className={cn(pot.averageSpentPerTerm > pot.amountPerTerm && "text-red-400")}
                     title={`Inleg ${moneyEuros(pot.amountPerTerm)} per termijn`}
                   >
                     {moneyEuros(pot.averageSpentPerTerm)} van {moneyEuros(pot.amountPerTerm)}
@@ -461,7 +461,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                         {spending.description}
                       </Link>
                       {spending.cash && <CashMarker />}
-                      <span className={cn(spending.amount < 0 && "text-green-700")}>
+                      <span className={cn(spending.amount < 0 && "text-green-400")}>
                         {moneyEuros(spending.amount)}
                       </span>
                     </li>
@@ -500,7 +500,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                     <span className="text-muted-foreground w-24 shrink-0">{fullDate(spending.date)}</span>
                     <span className="min-w-0 flex-1 truncate">{spending.description}</span>
                     {spending.cash && <CashMarker />}
-                    <span className={cn(spending.amount < 0 && "text-green-700")}>{moneyEuros(spending.amount)}</span>
+                    <span className={cn(spending.amount < 0 && "text-green-400")}>{moneyEuros(spending.amount)}</span>
                     <Link href={editHref(spending)} className="underline">
                       Bewerken
                     </Link>

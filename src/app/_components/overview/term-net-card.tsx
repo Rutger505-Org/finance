@@ -34,7 +34,7 @@ export function TermNetCard({
     <Card>
       <CardHeader>
         <CardDescription>Netto {label}</CardDescription>
-        <CardTitle className={cn("text-2xl tabular-nums", net.net < 0 ? "text-red-700" : "text-green-700")}>
+        <CardTitle className={cn("text-2xl tabular-nums", net.net < 0 ? "text-red-400" : "text-green-400")}>
           {signed(net.net)}
         </CardTitle>
         <CardDescription>
@@ -49,7 +49,7 @@ export function TermNetCard({
         {row(link(links.spent, "Uitgegeven"), -net.spent)}
         <p className="flex justify-between gap-3 border-t pt-1 text-base font-medium">
           <span>Netto</span>
-          <span className={cn(net.net < 0 && "text-red-700")}>{signed(net.net)}</span>
+          <span className={cn(net.net < 0 && "text-red-400")}>{signed(net.net)}</span>
         </p>
       </CardContent>
     </Card>

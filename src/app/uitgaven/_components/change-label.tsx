@@ -11,7 +11,7 @@ export function ChangeLabel({ change, className }: { change: Change | null; clas
   const up = change.direction === "up";
   return (
     <span
-      className={cn(up ? "text-red-700" : "text-emerald-700", className)}
+      className={cn(up ? "text-red-400" : "text-emerald-400", className)}
       title={up ? "Meer uitgegeven" : "Minder uitgegeven"}
     >
       {up ? "↑" : "↓"} {money(Math.abs(change.diff))}

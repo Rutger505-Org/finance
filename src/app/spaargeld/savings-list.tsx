@@ -66,7 +66,7 @@ export function SavingsList({
               <CardTitle>
                 {account.name}
                 {account.scenarioIds && scenarios.length > 1 && (
-                  <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-normal text-sky-800">
+                  <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-normal text-sky-400">
                     alleen {scenarioNames(account.scenarioIds)}
                   </span>
                 )}
@@ -159,7 +159,7 @@ export function SavingsList({
                   <>
                     <p className="flex justify-between border-t pt-1">
                       <span>Vrij</span>
-                      <span className={cn(summary.free < 0 && "text-red-700")}>
+                      <span className={cn(summary.free < 0 && "text-red-400")}>
                         {moneyEuros(summary.free)}
                       </span>
                     </p>
@@ -171,7 +171,7 @@ export function SavingsList({
                       <span>Per maand</span>
                       <span
                         className={cn(
-                          (summary.perMonth ?? 0) < 0 && "text-red-700",
+                          (summary.perMonth ?? 0) < 0 && "text-red-400",
                         )}
                       >
                         {summary.perMonth === null

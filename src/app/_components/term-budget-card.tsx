@@ -128,11 +128,11 @@ export function TermBudgetCard({
               )}
             >
               <span>{line.label}</span>
-              <span className={cn(line.value < 0 && line.strong && "text-red-700")}>{moneyEuros(line.value)}</span>
+              <span className={cn(line.value < 0 && line.strong && "text-red-400")}>{moneyEuros(line.value)}</span>
             </p>
           ))}
           {budget.toDivide < 0 && (
-            <p className="text-xs text-red-700">Meer verdeeld dan er binnenkomt: verlaag een potje of een vaste last.</p>
+            <p className="text-xs text-red-400">Meer verdeeld dan er binnenkomt: verlaag een potje of een vaste last.</p>
           )}
           {budget.toDivide > 0 && (
             <p className="text-muted-foreground text-xs">
@@ -151,7 +151,7 @@ export function TermBudgetCard({
               </p>
               <p className="flex justify-between border-t pt-1 font-medium">
                 <span>Te besteden</span>
-                <span className={cn(budget.spendable < 0 && "text-red-700")}>{moneyEuros(budget.spendable)}</span>
+                <span className={cn(budget.spendable < 0 && "text-red-400")}>{moneyEuros(budget.spendable)}</span>
               </p>
             </>
           )}

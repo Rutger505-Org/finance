@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export function CashMarker({ className }: { className?: string }) {
   return (
     <span
-      className={cn("rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800", className)}
+      className={cn("rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-normal text-amber-400", className)}
       title="Contant betaald: telt niet mee op de lopende rekening"
     >
       contant

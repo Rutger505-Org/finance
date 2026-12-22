@@ -1,27 +1,27 @@
 /** The one categorical palette for every chart series, slice and legend swatch: distinct hues, in order. */
 export const PALETTE = [
-  "#2563eb",
-  "#16a34a",
-  "#f59e0b",
-  "#dc2626",
-  "#7c3aed",
-  "#0891b2",
-  "#db2777",
-  "#65a30d",
-  "#ea580c",
-  "#4f46e5",
-  "#0d9488",
-  "#a16207",
+  "#60a5fa",
+  "#4ade80",
+  "#fbbf24",
+  "#f87171",
+  "#a78bfa",
+  "#22d3ee",
+  "#f472b6",
+  "#a3e635",
+  "#fb923c",
+  "#818cf8",
+  "#2dd4bf",
+  "#facc15",
 ];
 
 /** Neutral for a muted comparison series (e.g. the previous termijn). */
 export const MUTED_COLOR = "#94a3b8";
 
-/** Lighter neutral for a second, older comparison series (e.g. two termijnen back). */
-export const FAINT_COLOR = "#cbd5e1";
+/** Dimmer neutral for a second, older comparison series (e.g. two termijnen back). */
+export const FAINT_COLOR = "#475569";
 
 /** Checkpoint dots: first one, matching the expected balance, off. */
-export const CHECKPOINT_COLORS = { first: "#64748b", match: "#059669", off: "#f59e0b" } as const;
+export const CHECKPOINT_COLORS = { first: "#94a3b8", match: "#34d399", off: "#fbbf24" } as const;
 
 /** The `index`th palette color, cycling. */
 export const paletteColor = (index: number): string => PALETTE[((index % PALETTE.length) + PALETTE.length) % PALETTE.length];
@@ -31,7 +31,7 @@ export const paletteColor = (index: number): string => PALETTE[((index % PALETTE
  * steps (never the same twice), alternating lightness so neighbours differ more.
  */
 export const extraColor = (index: number): string =>
-  `hsl(${((index * 137.508 + 15) % 360).toFixed(1)} 65% ${index % 2 === 0 ? 42 : 56}%)`;
+  `hsl(${((index * 137.508 + 15) % 360).toFixed(1)} 65% ${index % 2 === 0 ? 58 : 70}%)`;
 
 /**
  * A distinct color per key, in order, so things shown together never share a color: `fixed` keys keep theirs, the
@@ -66,13 +66,13 @@ export const outingSliceColorKey = (outing: { id: number; name: string; known: b
   outing.known && !outing.sharedName ? outingLineColorKey(outing.name) : `uitje-id-${outing.id}`;
 
 /**
- * Heat tint per level (0 = none), only for the Uitjes agenda: light to vivid green. Translucent so the text stays
- * readable; capped lower in dark mode, where a bright fill would drown the light text.
+ * Heat tint per level (0 = none), only for the Uitjes agenda: faint to vivid green. Translucent and capped so the
+ * light text stays readable on the dark background.
  */
 export const HEAT_CLASSES = [
   "",
   "bg-green-400/20",
   "bg-green-400/40",
-  "bg-green-500/60 dark:bg-green-500/45",
-  "bg-green-500/85 dark:bg-green-500/60",
+  "bg-green-500/45",
+  "bg-green-500/60",
 ];

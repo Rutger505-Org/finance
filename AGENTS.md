@@ -97,3 +97,13 @@ docker compose up -d --build                    # prod image + migrate service, 
 - Pot kinds: buffer auto transfer, `toWithdraw` and `potsSummary.buffer` are saving pots only (`isSaving`); a running pot's balance is the current termijn only. Pot termijnen/weeks use the counting day (`PotSpending.day`), existence and `toWithdraw` the payment date (`paid`). Kind is locked (409) once spendings/top-ups are linked.
 - Linked items: deleting an income/expense/transfer with booked lines or with a transfer taking its amount is a 409/400 by design; don't loosen.
 - Prod: MetalLB `192.168.178.234`, behind homelab Caddy at https://finance.homelab.rutgerpronk.com (LAN + tailnet).
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

@@ -63,7 +63,7 @@ export function ChartTooltip({ title, rows, style }: { title: string; rows: Tool
           {row.color && <Swatch color={row.color} shape={row.shape} />}
           <span>
             {row.label}: {row.value}
-            {row.note && <span className={row.tone === "warning" ? "text-amber-700" : undefined}> {row.note}</span>}
+            {row.note && <span className={row.tone === "warning" ? "text-amber-400" : undefined}> {row.note}</span>}
           </span>
         </p>
       ))}

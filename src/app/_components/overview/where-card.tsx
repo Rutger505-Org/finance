@@ -45,7 +45,7 @@ function TopList({
                 </span>
               </div>
               <div className="bg-muted h-1.5 rounded-full" aria-hidden>
-                <div className="h-1.5 rounded-full bg-blue-600" style={{ width: `${Math.min(100, (t.share ?? 0) * 100)}%` }} />
+                <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${Math.min(100, (t.share ?? 0) * 100)}%` }} />
               </div>
             </li>
           ))}

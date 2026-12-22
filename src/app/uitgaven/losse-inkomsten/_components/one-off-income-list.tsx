@@ -67,7 +67,7 @@ export function OneOffIncomeList({
                         {[counterpartyName(income.counterpartyId), income.note].filter(Boolean).join(" · ")}
                       </p>
                     </div>
-                    <p className="text-right font-medium tabular-nums text-emerald-700">{moneyEuros(income.amount)}</p>
+                    <p className="text-right font-medium tabular-nums text-emerald-400">{moneyEuros(income.amount)}</p>
                     <div className="col-span-2 flex justify-end gap-1">
                       <Button size="sm" variant="outline" onClick={() => setEditing(income.id)}>
                         Bewerken

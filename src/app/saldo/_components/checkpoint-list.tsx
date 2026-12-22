@@ -35,7 +35,7 @@ function Changes({ changes }: { changes: ChangeItem[] }) {
         {changes.length} {changes.length === 1 ? "wijziging" : "wijzigingen"}{" "}
         sinds het checkpoint ervoor
         {unlinked > 0 && (
-          <span className="text-amber-700">
+          <span className="text-amber-400">
             {" "}
             · {unlinked} gepland zonder bankregel
           </span>
@@ -112,8 +112,8 @@ export function CheckpointList({ rows }: { rows: Row[] }) {
                   row.difference === null
                     ? "text-muted-foreground"
                     : matches(row.difference)
-                      ? "text-emerald-700"
-                      : "text-amber-700",
+                      ? "text-emerald-400"
+                      : "text-amber-400",
                 )}
               >
                 {row.difference === null

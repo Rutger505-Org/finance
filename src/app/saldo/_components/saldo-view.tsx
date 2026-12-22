@@ -25,9 +25,9 @@ const when = (iso: string, time: string | null) =>
 function Difference({ value }: { value: number | null }) {
   if (value === null)
     return <span className="text-muted-foreground">eerste checkpoint</span>;
-  if (matches(value)) return <span className="text-emerald-700">klopt</span>;
+  if (matches(value)) return <span className="text-emerald-400">klopt</span>;
   return (
-    <span className="text-amber-700">
+    <span className="text-amber-400">
       {money(Math.abs(value))} {value > 0 ? "meer" : "minder"} dan verwacht
     </span>
   );
@@ -69,7 +69,7 @@ export function SaldoView({
       className={tileClass(cashSelected)}
     >
       <p className="text-muted-foreground text-sm">Contant</p>
-      <p className={cn("text-2xl font-semibold tabular-nums", cashBalance < 0 && "text-red-700")}>
+      <p className={cn("text-2xl font-semibold tabular-nums", cashBalance < 0 && "text-red-400")}>
         {moneyEuros(cashBalance)}
       </p>
       <p className="text-muted-foreground mt-1 text-xs">In je portemonnee, geen checkpoints</p>

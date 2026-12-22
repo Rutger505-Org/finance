@@ -55,11 +55,11 @@ export function CashEntries({ entries }: { entries: CashEntry[] }) {
                 </span>
               )}
             </span>
-            <span className={cn("w-24 text-right", entry.change > 0 && "text-emerald-700")}>
+            <span className={cn("w-24 text-right", entry.change > 0 && "text-emerald-400")}>
               {entry.change > 0 ? "+" : ""}
               {moneyEuros(entry.change)}
             </span>
-            <span className={cn("text-muted-foreground w-24 text-right", entry.balance < 0 && "text-red-700")}>
+            <span className={cn("text-muted-foreground w-24 text-right", entry.balance < 0 && "text-red-400")}>
               {moneyEuros(entry.balance)}
             </span>
             {entry.type === "movement" ? (

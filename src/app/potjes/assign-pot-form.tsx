@@ -132,7 +132,7 @@ export function AssignPotForm({
                   <li key={spending.id} className="flex items-center gap-3 py-1">
                     <span className="text-muted-foreground w-24 shrink-0">{dateYear(parseDay(spending.date))}</span>
                     <span className="min-w-0 flex-1 truncate">{spending.description}</span>
-                    <span className={cn(spending.amount < 0 && "text-green-700")}>{moneyEuros(spending.amount)}</span>
+                    <span className={cn(spending.amount < 0 && "text-green-400")}>{moneyEuros(spending.amount)}</span>
                   </li>
                 ))}
               </ul>

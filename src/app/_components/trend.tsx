@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const cents = (euros: number) => Math.round(euros * 100);
 /** Spending more than before is the bad direction. */
 export const trendTone = (difference: number | null) =>
-  cn(difference !== null && difference > 0 && "text-red-700", difference !== null && difference < 0 && "text-green-700");
+  cn(difference !== null && difference > 0 && "text-red-400", difference !== null && difference < 0 && "text-green-400");
 
 const days = (c: TrendComparisonDto) => parseDay(c.through) - parseDay(c.start) + 1;
 const complete = (c: TrendComparisonDto) => c.through === c.end;

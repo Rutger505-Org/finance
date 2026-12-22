@@ -21,7 +21,7 @@ export function WeekRoomCard({ pots, week, today }: { pots: WeekRoom[]; week: { 
         <CardDescription>
           Nog deze week in lopende potjes{week && ` (${dayRangeLabel(parseDay(week.start), parseDay(week.end), today)})`}
         </CardDescription>
-        <CardTitle className={cn("text-4xl tabular-nums", total < 0 && "text-red-700")}>{moneyEuros(total)}</CardTitle>
+        <CardTitle className={cn("text-4xl tabular-nums", total < 0 && "text-red-400")}>{moneyEuros(total)}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         <ul className="divide-y tabular-nums">
@@ -30,7 +30,7 @@ export function WeekRoomCard({ pots, week, today }: { pots: WeekRoom[]; week: { 
               <Link href={pot.href} className="truncate hover:underline">
                 {pot.name}
               </Link>
-              <span className={cn(pot.available < 0 && "text-red-700")}>{moneyEuros(pot.available)}</span>
+              <span className={cn(pot.available < 0 && "text-red-400")}>{moneyEuros(pot.available)}</span>
             </li>
           ))}
         </ul>

@@ -16,7 +16,7 @@ export function UpdateBanner() {
 
   if (behindBy <= 0) return null;
   return (
-    <div className="border-b border-amber-200 bg-amber-50 text-sm text-amber-900">
+    <div className="border-b border-amber-500/30 bg-amber-500/10 text-sm text-amber-200">
       <p className="mx-auto max-w-5xl px-4 py-2">
         Nieuwe versie beschikbaar ({behindBy}{" "}
         {behindBy === 1 ? "commit" : "commits"} achter). Updaten:{" "}
