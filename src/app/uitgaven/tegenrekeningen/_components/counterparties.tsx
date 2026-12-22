@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { CategoryDto, CounterpartyDto, CounterpartyHandling } from "@/lib/finance/schemas";
+import { COUNTERPARTY_PARAM } from "@/lib/spending-filter";
+import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 
 /** NL91ABNA0417164300 → NL91 ABNA 0417 1643 00 */
@@ -180,7 +182,11 @@ export function Counterparties({
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium">{counterparty.name}</p>
+                  <p className="font-medium">
+                    <Link href={`/uitgaven?${COUNTERPARTY_PARAM}=${counterparty.id}#lijst`} className="hover:underline">
+                      {counterparty.name}
+                    </Link>
+                  </p>
                   <p className="text-muted-foreground text-sm">
                     {[
                       handlings[counterparty.handling],

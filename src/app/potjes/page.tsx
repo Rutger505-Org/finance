@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import { amountsHint, currentAmount } from "@/lib/amount-timeline";
+import { potHref, spendingHref as spendingDetailHref } from "@/lib/routes";
 import Link from "next/link";
 import { NewPot, PotCard } from "./pot-card";
 import { PlannedActualCard, PotWeeks, weekOf } from "./planned-actual";
@@ -178,7 +179,9 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
         </Card>
       )}
 
-      {pots.length > 0 && <PlannedActualCard pots={pots} label={termLabel} />}
+      {pots.length > 0 && (
+        <PlannedActualCard pots={pots} label={termLabel} href={(pot) => periodHref(potHref(pot.id), period, current)} />
+      )}
 
       <Card>
         <CardHeader>
@@ -247,7 +250,9 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             today={today}
             title={
               <>
-                {pot.name}
+                <Link href={periodHref(potHref(pot.id), period, current)} className="hover:underline">
+                  {pot.name}
+                </Link>
                 <span
                   className={cn(
                     "ml-2 rounded px-1.5 py-0.5 text-xs font-normal",
@@ -391,7 +396,9 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                       >
                         {fullDate(spending.date)}
                       </Link>
-                      <span className="min-w-0 flex-1 truncate">{spending.description}</span>
+                      <Link href={spendingDetailHref(spending.id)} className="min-w-0 flex-1 truncate hover:underline">
+                        {spending.description}
+                      </Link>
                       {spending.cash && <CashMarker />}
                       <span className={cn(spending.amount < 0 && "text-green-700")}>
                         {moneyEuros(spending.amount)}
@@ -400,6 +407,9 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                   ))}
                 </ul>
               )}
+              <Link href={periodHref(potHref(pot.id), period, current)} className="text-sm underline">
+                Uitgaven per termijn en week
+              </Link>
             </div>
 
             {pot.kind === "saving" && <PotTopUps potId={pot.id} topUps={topUps} today={today} />}

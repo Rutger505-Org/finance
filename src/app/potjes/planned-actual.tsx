@@ -3,18 +3,32 @@ import { parseDay, type Day } from "@/lib/finance/dates";
 import type { PotSummaryDto, PotTermDto, PotWeekDto } from "@/lib/finance/schemas";
 import { dayRangeLabel, moneyEuros, potKindLabels } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import Link from "next/link";
+import type { ReactNode } from "react";
 
 const signed = (euros: number) => (euros > 0 ? `+${moneyEuros(euros)}` : moneyEuros(euros));
 const tone = (euros: number) => cn(euros < 0 && "text-red-700", euros > 0 && "text-green-700");
 
-/** Planned (with top-ups) vs spent per pot in the selected termijn. */
-export function PlannedActualCard({ pots, label }: { pots: PotSummaryDto[]; label: string }) {
+/** Planned (with top-ups) vs spent per pot in the selected termijn; `href` links a pot (default: its card on the page). */
+export function PlannedActualCard({
+  pots,
+  label,
+  title = "Gepland en uitgegeven",
+  href = (pot) => `#potje-${pot.id}`,
+  footer,
+}: {
+  pots: PotSummaryDto[];
+  label: string;
+  title?: string;
+  href?: (pot: PotSummaryDto) => string;
+  footer?: ReactNode;
+}) {
   const sum = (pick: (term: PotTermDto) => number) =>
     Math.round(pots.reduce((total, pot) => total + pick(pot.selected) * 100, 0)) / 100;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Gepland en uitgegeven</CardTitle>
+        <CardTitle>{title}</CardTitle>
         <CardDescription>
           Per potje in {label}: gepland (met bijstortingen), uitgegeven en het verschil. Uitgaven van een uitje tellen
           op de dag van het uitje.
@@ -34,9 +48,9 @@ export function PlannedActualCard({ pots, label }: { pots: PotSummaryDto[]; labe
             {pots.map((pot) => (
               <tr key={pot.id} className="border-t">
                 <td className="py-2 pr-2">
-                  <a href={`#potje-${pot.id}`} className="underline">
+                  <Link href={href(pot)} className="underline">
                     {pot.name}
-                  </a>
+                  </Link>
                   <span className="text-muted-foreground block text-xs">{potKindLabels[pot.kind]}</span>
                 </td>
                 <td className="py-2 pr-2 text-right">{moneyEuros(pot.selected.contributed + pot.selected.toppedUp)}</td>
@@ -56,6 +70,7 @@ export function PlannedActualCard({ pots, label }: { pots: PotSummaryDto[]; labe
             </tr>
           </tbody>
         </table>
+        {footer}
       </CardContent>
     </Card>
   );

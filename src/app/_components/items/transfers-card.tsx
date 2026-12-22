@@ -1,6 +1,8 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { accountLabel } from "@/lib/finance/balances";
 import { isoDay } from "@/lib/finance/dates";
-import { money } from "@/lib/format";
+import { date, money } from "@/lib/format";
+import { transferHref } from "@/lib/routes";
 import { repository } from "@/server/finance";
 import Link from "next/link";
 import { SettingsForm } from "./settings-form";
@@ -12,7 +14,7 @@ export function TransfersCard({ today }: { today: number }) {
   const { monthly } = repository.overview(today);
   const buffer = transfers.filter((t) => t.account === "buffer");
   return (
-    <Card>
+    <Card id="overboekingen" className="scroll-mt-4">
       <CardHeader>
         <CardTitle>Overboekingen</CardTitle>
         <CardDescription>
@@ -37,15 +39,24 @@ export function TransfersCard({ today }: { today: number }) {
                 <span>Naar buffer, gemiddeld per maand</span>
                 <span>{money(monthly.buffer)}</span>
               </p>
-              {buffer.map((t) => (
-                <p key={t.name} className="text-muted-foreground flex justify-between">
-                  <span>{t.name}</span>
-                  <span>{money(t.amount)} per keer</span>
-                </p>
-              ))}
             </>
           )}
         </div>
+        <ul className="divide-y text-sm tabular-nums">
+          {transfers.map((t) => (
+            <li key={t.name} className="flex items-start justify-between gap-3 py-1.5">
+              <span className="min-w-0">
+                <Link href={transferHref(t.name)} className="block truncate font-medium hover:underline">
+                  {t.name}
+                </Link>
+                <span className="text-muted-foreground text-xs">
+                  naar {accountLabel[t.account].toLowerCase()} · volgende {date(t.next)}
+                </span>
+              </span>
+              <span className="shrink-0">{money(t.amount)} per keer</span>
+            </li>
+          ))}
+        </ul>
         <SettingsForm settings={repository.getSettings()} incomes={repository.listIncomes()} amounts={amounts} today={isoDay(today)} />
       </CardContent>
     </Card>

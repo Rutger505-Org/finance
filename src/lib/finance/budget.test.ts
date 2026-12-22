@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { constantAmount as c } from "./amounts";
-import { termBudget } from "./budget";
+import { occurrencesIn, potsThisTerm, termBudget, termNet } from "./budget";
 import { parseDay } from "./dates";
 import type { Cycle } from "./schemas";
 
@@ -85,5 +85,34 @@ describe("termBudget", () => {
     expect(budget.fixedCosts).toBe(10);
     expect(budget.pots).toEqual({ running: 200, saving: 0, total: 200 });
     expect(termBudget({ incomes, expenses: [], pots: [{ amounts: raised }], savingsPerMonth: null }, salary, d("2026-11-25")).pots.total).toBe(250);
+  });
+});
+
+describe("potsThisTerm", () => {
+  test("amount valid on the termijn's first day; ended pots 0", () => {
+    const pots = [
+      { amounts: [{ from: null, amount: 100 }, { from: d("2026-10-27"), amount: 150 }] },
+      { amounts: c(30), until: d("2026-10-01") },
+    ];
+    // Termijn of 30 okt starts on 25 okt: the change from 27 okt counts from the next termijn.
+    expect(potsThisTerm(pots, salary, today)).toEqual([100, 0]);
+  });
+});
+
+describe("termNet", () => {
+  const period = { start: d("2026-10-25"), end: d("2026-11-24") };
+
+  test("planned occurrences of the termijn + one-off − fixed costs − spent", () => {
+    const net = termNet({ incomes, expenses, oneOffIncomes: 15, spent: 300 }, period);
+    // Telefoon on 5 nov; the yearly one (1 jan) is not in this termijn.
+    expect(net).toEqual({ incomes: 500, oneOffIncomes: 15, fixedCosts: 20, spent: 300, net: 195 });
+  });
+
+  test("each occurrence at its own amount and within its bounds", () => {
+    const changing = [{ amounts: [{ from: null, amount: 20 }, { from: d("2026-11-01"), amount: 25 }], cycle: monthly(5) }];
+    expect(occurrencesIn(changing[0], period)).toBe(25);
+    const ended = { amounts: c(20), cycle: monthly(5), until: d("2026-11-04") };
+    expect(occurrencesIn(ended, period)).toBe(0);
+    expect(termNet({ incomes: [], expenses: changing, oneOffIncomes: 0, spent: 0 }, period).net).toBe(-25);
   });
 });

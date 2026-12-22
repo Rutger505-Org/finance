@@ -8,7 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { parseDay } from "@/lib/finance/dates";
 import type { SpendingDto } from "@/lib/finance/schemas";
 import { date, moneyEuros } from "@/lib/format";
+import { spendingHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { SpendingForm, type Lookups } from "./spending-form";
 
@@ -21,11 +23,16 @@ export function SpendingList({
   lookups,
   today,
   editId,
+  title = "Alle uitgaven",
+  clearHref,
 }: {
   spendings: SpendingDto[];
   lookups: Lookups;
   today: string;
   editId?: number;
+  title?: string;
+  /** Set when the list is filtered: link back to all. */
+  clearHref?: string;
 }) {
   const [editing, setEditing] = useState<number | "new" | null>(editId ?? null);
   const [result, setResult] = useState<ActionResult | null>(null);
@@ -43,8 +50,19 @@ export function SpendingList({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle>Alle uitgaven</CardTitle>
+      <CardHeader id="lijst" className="flex scroll-mt-4 flex-row items-center justify-between gap-4 space-y-0">
+        <div className="min-w-0 space-y-1">
+          <CardTitle>{title}</CardTitle>
+          {clearHref && (
+            <p className="text-muted-foreground text-sm tabular-nums">
+              {spendings.length} {spendings.length === 1 ? "uitgave" : "uitgaven"},{" "}
+              {moneyEuros(spendings.reduce((total, spending) => total + spending.amount, 0))} ·{" "}
+              <Link href={clearHref} className="underline">
+                Alle uitgaven
+              </Link>
+            </p>
+          )}
+        </div>
         <Button size="sm" onClick={() => setEditing("new")} disabled={editing === "new"}>
           Toevoegen
         </Button>
@@ -84,7 +102,9 @@ export function SpendingList({
                           {spending.time && (
                             <span className="text-muted-foreground mr-2 font-normal tabular-nums">{spending.time}</span>
                           )}
-                          {spending.description}
+                          <Link href={spendingHref(spending.id)} className="hover:underline">
+                            {spending.description}
+                          </Link>
                           {spending.potId !== null && (
                             <span
                               className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-normal text-emerald-800"

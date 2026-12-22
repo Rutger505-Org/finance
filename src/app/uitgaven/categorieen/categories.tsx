@@ -5,6 +5,8 @@ import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CategoryDto } from "@/lib/finance/schemas";
+import { CATEGORY_PARAM } from "@/lib/spending-filter";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 
 function CategoryRow({ category, onResult }: { category: CategoryDto; onResult: (r: ActionResult) => void }) {
@@ -45,6 +47,9 @@ function CategoryRow({ category, onResult }: { category: CategoryDto; onResult: 
         />
         Niet meetellen
       </label>
+      <Link href={`/uitgaven?${CATEGORY_PARAM}=${category.id}#lijst`} className="text-sm underline">
+        Uitgaven
+      </Link>
       <Button size="sm" variant="ghost" onClick={remove} disabled={pending}>
         Verwijderen
       </Button>

@@ -1,0 +1,73 @@
+import "server-only";
+
+import { parseAmounts } from "@/lib/finance/amounts";
+import { potsThisTerm, termBudget, type BudgetItem, type TermBudget } from "@/lib/finance/budget";
+import { parseDay, type Day } from "@/lib/finance/dates";
+import { mainIncome } from "@/lib/finance/period";
+import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
+import type { Cycle, ExpenseDto, IncomeDto, PotDto, ScenarioDto } from "@/lib/finance/schemas";
+import { logger } from "@/server/log";
+import { repository } from ".";
+
+const log = logger("budget");
+
+const optionalDay = (iso: string | null | undefined) => (iso ? parseDay(iso) : null);
+
+export const incomeItem = (item: IncomeDto): BudgetItem => ({ amounts: parseAmounts(item.amounts), cycle: item.cycle });
+
+export const expenseItem = (item: ExpenseDto): BudgetItem => ({
+  amounts: parseAmounts(item.amounts),
+  cycle: item.cycle,
+  from: optionalDay(item.from),
+  until: optionalDay(item.until),
+});
+
+const potItem = (pot: PotDto) => ({ kind: pot.kind, amounts: parseAmounts(pot.amounts), until: optionalDay(pot.until) });
+
+/** Active incomes, expenses and pots of a scenario. */
+export function scenarioItems(scenarioId: number) {
+  return {
+    incomes: inScenario(repository.listIncomes(), scenarioId).filter((income) => income.active),
+    expenses: inScenario(repository.listExpenses(), scenarioId).filter((expense) => expense.active),
+    pots: inScenario(repository.listPots(), scenarioId).filter((pot) => pot.active),
+  };
+}
+
+/** The termijn of a scenario: the cycle of its main income, undefined = calendar months. */
+export const scenarioCycle = (scenarioId: number): Cycle | undefined =>
+  mainIncome(scenarioItems(scenarioId).incomes)?.cycle;
+
+export interface ScenarioBudget extends TermBudget {
+  /** The scenario's active pots with their amount this termijn (0 once ended). */
+  pots: TermBudget["pots"] & { items: { pot: PotDto; amount: number }[] };
+}
+
+/**
+ * Posten's "Per termijn" for a scenario (`termBudget`): its active incomes, expenses and pots, its savings spread.
+ * `cycle` defaults to the scenario's own termijn; pass another scenario's to compare like with like.
+ */
+export function scenarioBudget(
+  scenario: ScenarioDto,
+  today: Day,
+  cycle: Cycle | undefined = scenarioCycle(scenario.id),
+): ScenarioBudget {
+  const { incomes, expenses, pots } = scenarioItems(scenario.id);
+  log.debug("term budget", { scenarioId: scenario.id, potIds: pots.map((pot) => pot.id), cycle: cycle?.type ?? "calendar" });
+  const potItems = pots.map(potItem);
+  const budget = termBudget(
+    {
+      incomes: incomes.map(incomeItem),
+      expenses: expenses.map(expenseItem),
+      pots: potItems,
+      savingsPerMonth: savingsPerMonth(repository.listSavingsAccounts(), scenario, today),
+    },
+    cycle,
+    today,
+  );
+  const amounts = potsThisTerm(potItems, cycle, today);
+  return { ...budget, pots: { ...budget.pots, items: pots.map((pot, index) => ({ pot, amount: amounts[index] })) } };
+}
+
+/** Whether a scenario spreads savings accounts ("Uit spaargeld"); only then do savings show. */
+export const usesSavings = (scenario: ScenarioDto, today: Day): boolean =>
+  savingsPerMonth(repository.listSavingsAccounts(), scenario, today) !== null;
