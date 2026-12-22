@@ -9,6 +9,8 @@ export interface TermijnSeries {
   /** Cents per termijn, aligned with `periods` (`periodTotals`). */
   values: number[];
   color?: string;
+  /** A reference line (an average): neutral grey, dashed. */
+  muted?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function TermijnChart({
         key: s.key,
         label: s.label,
         color: s.color,
+        muted: s.muted,
         points: s.values.map((value, i) => ({ key: String(i), x: i, value })),
       }))}
       xDomain={periods.length > 1 ? [0, periods.length - 1] : undefined}

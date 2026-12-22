@@ -17,6 +17,7 @@ import {
   oneOffIncomePatch,
   outingCreate,
   outingPatch,
+  potAssign,
   potCreate,
   potPatch,
   potTopUpCreate,
@@ -30,6 +31,7 @@ import {
   spendingCreate,
   spendingPatch,
   type Issue,
+  type PotAssignResult,
 } from "@/lib/finance/schemas";
 import { parseDay } from "@/lib/finance/dates";
 import { money } from "@/lib/format";
@@ -234,6 +236,14 @@ export async function savePot(id: number | null, input: unknown) {
 /** Its spendings stay, without pot. */
 export async function deletePot(id: number) {
   return run(() => repository.deletePot(id));
+}
+
+/** Bulk assign spendings without a pot; `apply: false` only previews (`assigned` lists the matches either way). */
+export async function assignPot(input: unknown): Promise<ActionResult & { assigned?: PotAssignResult }> {
+  let assigned: PotAssignResult | undefined;
+  const result = run(() => (assigned = repository.assignPot(potAssign.parse(input))));
+  if (!result.ok || !assigned) return result;
+  return { ...result, message: assigned.applied ? `${assigned.count} uitgaven toegewezen` : undefined, assigned };
 }
 
 /** A top-up of a saving pot: money from the current to the buffer account. */

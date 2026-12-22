@@ -21,6 +21,8 @@ import type { Metadata } from "next";
 import { amountsHint, currentAmount } from "@/lib/amount-timeline";
 import { potHref, spendingHref as spendingDetailHref } from "@/lib/routes";
 import Link from "next/link";
+import { TrendDifference } from "@/app/_components/trend";
+import { AssignPotForm } from "./assign-pot-form";
 import { NewPot, PotCard } from "./pot-card";
 import { PlannedActualCard, PotWeeks, weekOf } from "./planned-actual";
 import { PotsFromForm } from "./pots-from-form";
@@ -83,6 +85,9 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
     const base = spendingHref(parseDay(countingDate(spending, dates)));
     return `${base}${base.includes("?") ? "&" : "?"}${EDIT_PARAM}=${spending.id}#uitgave-${spending.id}`;
   };
+  const trends = repository.trends(todayDay, { date: isoDay(period.start) });
+  /** What a pot gets from the termijn its suggestion would apply to. */
+  const plannedFrom = (id: number, from: string) => currentAmount(pots.find((pot) => pot.id === id)!.amounts, parseDay(from));
   const { potsFrom = null } = repository.getSettings();
   const withoutPot = repository.listSpendings({ withoutPot: true });
   const savingPots = pots.filter((pot) => pot.kind === "saving");
@@ -181,6 +186,62 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
 
       {pots.length > 0 && (
         <PlannedActualCard pots={pots} label={termLabel} href={(pot) => periodHref(potHref(pot.id), period, current)} />
+      )}
+
+      {trends.pots.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Vergeleken met eerder</CardTitle>
+            <CardDescription>
+              Per potje uitgegeven in {termLabel}
+              {isCurrent ? " tot nu" : ""} tegenover eerdere termijnen op hetzelfde punt, en een voorstel per termijn uit
+              wat er werkelijk uitging. Toepassen kan op de pagina van het potje.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <table className="w-full text-xs sm:text-sm">
+              <thead className="text-muted-foreground text-left">
+                <tr>
+                  <th className="py-2 pr-2 font-medium">Potje</th>
+                  <th className="py-2 pr-2 text-right font-medium">{isCurrent ? "Tot nu" : "Uitgegeven"}</th>
+                  <th className="py-2 pr-2 text-right font-medium">Eerder</th>
+                  <th className="py-2 pr-2 text-right font-medium">+/−</th>
+                  <th className="py-2 text-right font-medium">Voorstel</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {trends.pots.map((pot) => (
+                  <tr key={pot.id} className="border-t">
+                    <td className="py-2 pr-2">
+                      <Link href={periodHref(potHref(pot.id), period, current)} className="underline">
+                        {pot.name}
+                      </Link>
+                    </td>
+                    <td className="py-2 pr-2 text-right">{moneyEuros(pot.trend.term.soFar)}</td>
+                    <td className="py-2 pr-2 text-right">
+                      {pot.trend.term.average === null ? "–" : moneyEuros(pot.trend.term.average)}
+                    </td>
+                    <td className="py-2 pr-2 text-right font-medium">
+                      <TrendDifference comparison={pot.trend.term} />
+                    </td>
+                    <td className="py-2 text-right">
+                      {pot.estimate ? (
+                        <>
+                          {moneyEuros(pot.estimate.suggested)}
+                          <span className="text-muted-foreground block text-xs">
+                            gepland {moneyEuros(plannedFrom(pot.id, pot.estimate.from))}
+                          </span>
+                        </>
+                      ) : (
+                        "–"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
       )}
 
       <Card>
@@ -450,6 +511,29 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
           <PotsFromForm potsFrom={potsFrom} />
         </CardContent>
       </Card>
+
+      {pots.length > 0 && (
+        <Card id="toewijzen">
+          <CardHeader>
+            <CardTitle>Oude uitgaven toewijzen</CardTitle>
+            <CardDescription>
+              Geef uitgaven zonder potje in één keer een potje, op categorie, uitje en/of periode: eerst bekijken, dan
+              toewijzen. Uitgaven van voor de start van het potje tellen alleen in het verloop en het voorstel, niet in
+              het saldo of de buffer. Wat je niet toewijst blijft gewoon onder zijn categorie en uitje.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <AssignPotForm
+              pots={pots.map((pot) => ({ id: pot.id, name: pot.name }))}
+              categories={repository.listCategories().map((category) => ({ id: category.id, name: category.name }))}
+              outings={repository
+                .listOutings()
+                .map((outing) => ({ id: outing.id, name: outing.name, date: outing.date }))
+                .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))}
+            />
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }

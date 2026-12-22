@@ -8,7 +8,7 @@ import {
   potSummary,
   potTerm,
   potWeeks,
-  savingPotIds,
+  savingPotStarts,
   termsBetween,
   termsPerYear,
   termWeeks,
@@ -87,10 +87,10 @@ describe("potSummary", () => {
     expect(summary.averageSpentPerTerm).toBe(1000);
   });
 
-  test("a balance can go negative; a spending before `from` adds earlier termijnen", () => {
+  test("a balance can go negative; a spending counting before `from` (paid after it) adds earlier termijnen", () => {
     const summary = potSummary(
       { id: 1, amounts: c(1000), from: d("2026-10-01") },
-      [{ potId: 1, day: d("2026-09-01"), amount: 5000 }],
+      [{ potId: 1, day: d("2026-09-01"), paid: d("2026-10-02"), amount: 5000 }],
       salary,
       d("2026-10-25"),
     );
@@ -101,6 +101,15 @@ describe("potSummary", () => {
       ["2026-09-25", 1000, 0],
       ["2026-10-25", 1000, 0],
     ]);
+  });
+
+  test("a spending paid before `from` is history: not in the balance or termijnen", () => {
+    const pot = { id: 1, amounts: c(1000), from: d("2026-10-01") };
+    const history = [{ potId: 1, day: d("2026-09-01"), amount: 5000 }];
+    const summary = potSummary(pot, history, salary, d("2026-10-25"));
+    expect(summary).toMatchObject({ contributed: 2000, spent: 0, balance: 2000 });
+    expect(summary.perTerm.map((t) => isoDay(t.start))).toEqual(["2026-09-25", "2026-10-25"]);
+    expect(potSummary({ ...pot, kind: "running" }, history, salary, d("2026-10-25")).balance).toBe(1000);
   });
 
   test("a future pot has no termijnen and no average", () => {
@@ -165,12 +174,15 @@ describe("potsPerTerm", () => {
 });
 
 describe("toWithdraw", () => {
-  const saving = new Set([1, 2]);
+  const saving = new Map([
+    [1, "2026-08-01"],
+    [2, "2026-08-01"],
+  ]);
   test("saving-pot spendings minus withdrawals; spendings without a pot don't count", () => {
     const spendings = [
-      { potId: 1, amount: 3500 },
-      { potId: 2, amount: 1000 },
-      { potId: null, amount: 9999 },
+      { potId: 1, date: "2026-09-01", amount: 3500 },
+      { potId: 2, date: "2026-09-01", amount: 1000 },
+      { potId: null, date: "2026-09-01", amount: 9999 },
     ];
     expect(toWithdraw(spendings, [], saving)).toBe(4500);
     expect(toWithdraw(spendings, [{ amount: 3500 }], saving)).toBe(1000);
@@ -178,12 +190,23 @@ describe("toWithdraw", () => {
   });
   test("running-pot spendings don't count", () => {
     const pots = [
-      { id: 1, kind: "saving" as const },
-      { id: 2 },
-      { id: 3, kind: "running" as const },
+      { id: 1, kind: "saving" as const, from: "2026-08-01" },
+      { id: 2, from: "2026-08-01" },
+      { id: 3, kind: "running" as const, from: "2026-08-01" },
     ];
-    expect([...savingPotIds(pots)]).toEqual([1, 2]);
-    expect(toWithdraw([{ potId: 1, amount: 3500 }, { potId: 3, amount: 1000 }], [], savingPotIds(pots))).toBe(3500);
+    expect([...savingPotStarts(pots).keys()]).toEqual([1, 2]);
+    const spendings = [
+      { potId: 1, date: "2026-09-01", amount: 3500 },
+      { potId: 3, date: "2026-09-01", amount: 1000 },
+    ];
+    expect(toWithdraw(spendings, [], savingPotStarts(pots))).toBe(3500);
+  });
+  test("history (paid before the pot's from) never went through the buffer", () => {
+    const spendings = [
+      { potId: 1, date: "2026-07-31", amount: 9000 },
+      { potId: 1, date: "2026-08-01", amount: 1000 },
+    ];
+    expect(toWithdraw(spendings, [], saving)).toBe(1000);
   });
 });
 
