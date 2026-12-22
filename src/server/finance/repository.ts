@@ -1773,6 +1773,10 @@ export function createRepository(db: Db) {
           and(
             filter.from ? gte(bookedLine.date, filter.from) : undefined,
             filter.to ? lte(bookedLine.date, filter.to) : undefined,
+            filter.spendingId === undefined ? undefined : eq(bookedLine.spendingId, filter.spendingId),
+            filter.incomeId === undefined ? undefined : eq(bookedLine.planIncomeId, filter.incomeId),
+            filter.expenseId === undefined ? undefined : eq(bookedLine.planExpenseId, filter.expenseId),
+            filter.transfer === undefined ? undefined : eq(bookedLine.planTransfer, filter.transfer),
           ),
         )
         .orderBy(asc(bookedLine.date), asc(bookedLine.key))

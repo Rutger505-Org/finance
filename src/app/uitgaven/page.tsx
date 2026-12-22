@@ -1,15 +1,41 @@
+import { CategoryPeriodCard } from "./_components/category-period-card";
+import { FactsCard } from "./_components/facts-card";
+import { OutingsCard } from "./_components/outings-card";
+import { WeeklyCard } from "./_components/weekly-card";
 import { PieChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { assignColors, outingSliceColorKey } from "@/lib/colors";
-import { isoDay } from "@/lib/finance/dates";
+import { dayFromYMD, isoDay, parseDay, toYMD, type Day } from "@/lib/finance/dates";
+import {
+  busiestWeekday,
+  categoryComparisons,
+  daysSinceLastSpending,
+  lastOutings,
+  mostExpensiveDay,
+  mostExpensiveOuting,
+  mostVisitedCounterparty,
+  toInsightSpending,
+  weekdayNames,
+  weeklyTotals,
+  type InsightSpending,
+} from "@/lib/finance/insights";
+import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
 import { outingHref } from "@/lib/finance/outing-calendar";
 import { outingKindTotals, outingTermijnen } from "@/lib/finance/outing-overview";
-import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
-import { sum } from "@/lib/finance/spending";
+import { periodHref, periodRange, selectedPeriod, shiftPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
+import { counted, outingDates, sum } from "@/lib/finance/spending";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { money, outingLabel } from "@/lib/format";
-import { EDIT_PARAM, param, type SearchParams } from "@/lib/url";
+import { dateLong, money, outingLabel } from "@/lib/format";
+import {
+  CATEGORY_PARAM,
+  filterSpendings,
+  hasSpendingFilter,
+  NONE,
+  parseSpendingFilter,
+  type SpendingListFilter,
+} from "@/lib/spending-filter";
+import { EDIT_PARAM, param, withParams, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import { logger } from "@/server/log";
 import type { Metadata } from "next";
@@ -62,6 +88,18 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
   const { total, outingTotal } = overview;
   const editId = Number(param(params, EDIT_PARAM)) || undefined;
+  const filter = parseSpendingFilter((name) => param(params, name));
+  const termijnParam = period.start === current.start ? null : isoDay(period.start);
+  const listHref = (changes: Record<string, string> = {}) =>
+    `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: termijnParam, ...changes })}#lijst`;
+  const listTitle = filterTitle(filter, lookups);
+
+  // Comparison with earlier termijnen (through today while it's running), per week, outings and fun facts.
+  const isCurrent = period.start === current.start;
+  const insight = counted(allSpendings, lookups.categories)
+    .map((s) => toInsightSpending(s, outingDates(lookups.outings)))
+    .filter((s) => s.day <= todayDay);
+  const asOf = Math.max(period.start, Math.min(todayDay, period.end));
 
   const categoryName = (id: number | null) =>
     id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
@@ -84,6 +122,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     label: categoryName(t.id),
     amount: t.amount,
     color: colorOf(`categorie-${t.id}`),
+    href: listHref({ [CATEGORY_PARAM]: t.id === null ? NONE : String(t.id) }),
     muted: t.id === null,
   }));
   const outingRows: Row[] = overview.outings.map((o) => ({
@@ -135,7 +174,22 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         </CardContent>
       </Card>
 
+      <div className="grid gap-6 md:grid-cols-2">
+        <CategoryPeriodCard
+          isCurrent={isCurrent}
+          categories={categoryComparisons(insight, period, shiftPeriod(cycle, period, -1), asOf, shiftPeriod(cycle, period, -2)).map(
+            ({ id, comparison }) => ({ key: id === null ? "none" : String(id), name: categoryName(id), comparison }),
+          )}
+        />
+        <WeeklyCard weeks={weeklyTotals(insight, asOf)} isCurrent={isCurrent} />
+      </div>
+
       <OutingKindsCard totals={kindTotals} href={periodHref("/uitgaven/uitjes", period, current)} />
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <OutingsCard {...outingsSummary(lookups.outings, allSpendings, asOf)} />
+        <FactsCard facts={facts(insight, todayDay, nameOf(lookups.counterparties, "Onbekend"))} />
+      </div>
 
       <Card>
         <CardHeader>
@@ -153,9 +207,76 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         </CardContent>
       </Card>
 
-      <SpendingList spendings={spendings} lookups={lookups} today={today} editId={editId} />
+      <SpendingList
+        spendings={filterSpendings(spendings, filter)}
+        lookups={lookups}
+        today={today}
+        editId={editId}
+        title={listTitle}
+        clearHref={hasSpendingFilter(filter) ? listHref() : undefined}
+      />
     </>
   );
+}
+
+const nameOf = (list: { id: number; name: string }[], none: string) => (id: number | null) =>
+  id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
+
+/** "Uitgaven: Boodschappen · Aboe" for a filtered list. */
+function filterTitle(
+  filter: SpendingListFilter,
+  lookups: Record<"categories" | "counterparties" | "pots", { id: number; name: string }[]>,
+): string {
+  const parts = [
+    filter.categoryId !== undefined && nameOf(lookups.categories, "Geen categorie")(filter.categoryId),
+    filter.counterpartyId !== undefined && nameOf(lookups.counterparties, "Geen tegenrekening")(filter.counterpartyId),
+    filter.potId !== undefined && nameOf(lookups.pots, "Geen potje")(filter.potId),
+  ].filter(Boolean);
+  return parts.length ? `Uitgaven: ${parts.join(" · ")}` : "Alle uitgaven";
+}
+
+function outingsSummary(
+  outings: ReturnType<typeof repository.listOutings>,
+  raw: { outingId: number | null; amount: number }[],
+  today: Day,
+) {
+  const totals = outingTotals(raw);
+  const top = mostExpensiveOuting(outings, totals);
+  return {
+    last: lastOutings(outings, totals, today),
+    mostExpensive: top && { name: top.name, day: top.date === null ? null : parseDay(top.date), total: top.total },
+    recurring: recurringOutings(outings, totals)
+      .map((group) => ({ name: group.name, count: group.points.length, average: trendStats(group.points)!.average }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "nl"))
+      .slice(0, 5),
+  };
+}
+
+function facts(spendings: InsightSpending[], today: Day, counterpartyName: (id: number | null) => string): string[] {
+  const list: string[] = [];
+  const day = mostExpensiveDay(spendings);
+  if (day) list.push(`Duurste dag ooit: ${dateLong(day.day)}, ${money(day.total)}.`);
+  const since = daysSinceLastSpending(spendings, today);
+  if (since !== null) {
+    list.push(
+      since === 0
+        ? "Laatste geboekte uitgave: vandaag."
+        : since === 1
+          ? "Laatste geboekte uitgave: gisteren."
+          : `Laatste geboekte uitgave: ${since} dagen geleden.`,
+    );
+  }
+  const visited = mostVisitedCounterparty(spendings, dayFromYMD(toYMD(today).year, 1, 1), today);
+  if (visited) {
+    list.push(
+      `Vaakst dit jaar: ${counterpartyName(visited.id)}, ${visited.count}× voor ${money(visited.amount)} in totaal.`,
+    );
+  }
+  const weekday = busiestWeekday(spendings);
+  if (weekday) {
+    list.push(`Op ${weekdayNames[weekday.weekday]} geef je het meest uit: ${money(weekday.total)} in totaal.`);
+  }
+  return list;
 }
 
 /** One pie (`rows` as slices, their own colors) with its rows below: share of `total` and amount. */

@@ -406,10 +406,20 @@ export function openApiDocument() {
       "/api/v1/booked-lines": {
         get: {
           tags: ["Booking"],
-          summary: "Booked statement lines by booking date, to leave them out of the next export",
+          summary:
+            "Booked statement lines by booking date, to leave them out of the next export; or those of one spending, income, expense or transfer",
           parameters: [
             { name: "from", in: "query", schema: { type: "string", format: "date" } },
             { name: "to", in: "query", schema: { type: "string", format: "date" } },
+            { name: "spendingId", in: "query", schema: { type: "integer" }, description: "Lines of this spending" },
+            { name: "incomeId", in: "query", schema: { type: "integer" }, description: "Lines linked to this income" },
+            {
+              name: "expenseId",
+              in: "query",
+              schema: { type: "integer" },
+              description: "Lines linked to this expense (payment or refund)",
+            },
+            { name: "transfer", in: "query", schema: { type: "string" }, description: "Lines linked to this transfer name" },
           ],
           responses: { "200": list("BookedLine"), ...errors },
         },

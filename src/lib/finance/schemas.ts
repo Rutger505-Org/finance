@@ -1011,6 +1011,14 @@ export const bookedLineDto = z.strictObject({
 export const bookedLineFilter = z.strictObject({
   from: isoDate.optional(),
   to: isoDate.optional(),
+  /** Lines of this spending. */
+  spendingId: z.coerce.number().pipe(id).optional(),
+  /** Lines linked to an occurrence of this income. */
+  incomeId: z.coerce.number().pipe(id).optional(),
+  /** Lines linked to an occurrence (payment or refund) of this expense. */
+  expenseId: z.coerce.number().pipe(id).optional(),
+  /** Lines linked to this transfer (name in the settings). */
+  transfer: z.string().min(1).optional(),
 });
 export type Booking = z.infer<typeof booking>;
 export type BookedLineDto = z.infer<typeof bookedLineDto>;

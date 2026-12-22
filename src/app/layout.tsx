@@ -26,11 +26,11 @@ export const metadata: Metadata = {
 
 const links = [
   { href: "/", label: "Overzicht" },
-  { href: "/posten", label: "Posten" },
-  { href: "/saldo", label: "Saldo" },
+  { href: "/posten", label: "Posten", prefix: true },
+  { href: "/potjes", label: "Potjes", prefix: true },
   { href: "/uitgaven", label: "Uitgaven", prefix: true },
   { href: "/spaargeld", label: "Spaargeld" },
-  { href: "/potjes", label: "Potjes" },
+  { href: "/saldo", label: "Saldo" },
 ];
 
 export default function RootLayout({

@@ -1668,3 +1668,29 @@ describe("pot model migration", () => {
     expect(sqlite.query("SELECT pots_from FROM settings").get()).toEqual({ pots_from: null });
   });
 });
+
+describe("listBookedLines per item", () => {
+  test("filters by spending, income, expense (payment and refund) and transfer name", () => {
+    const salary = repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const phone = repository.createExpense({ name: "Telefoon", amount: 20, cycle: monthly(10), account: "current" });
+    repository.putSettings({ transfers: [{ name: "Naar vaste lasten", cycle: monthly(26), amount: 20 }] });
+    const line = (key: string, date: string, amount: number) => ({ lines: [{ key, date, amount }] });
+    const [spending] = repository.book(
+      [
+        { ...line("s", "2026-10-11", -6), spending: { description: "Koffie", amount: 6 } },
+        { ...line("i", "2026-10-25", 500), plan: { kind: "income", incomeId: salary.id, date: "2026-10-25" } },
+        { ...line("e", "2026-10-10", -20), plan: { kind: "expense", expenseId: phone.id, date: "2026-10-10" } },
+        { ...line("r", "2026-10-09", 20), plan: { kind: "refund", expenseId: phone.id, date: "2026-10-09" } },
+        { ...line("t", "2026-09-26", -20), plan: { kind: "transfer", transfer: "Naar vaste lasten", date: "2026-09-26" } },
+      ],
+      today,
+    );
+    const keys = (filter: Parameters<Repository["listBookedLines"]>[0]) =>
+      repository.listBookedLines(filter).map((l) => l.key);
+    expect(keys({ spendingId: spending!.id })).toEqual(["s"]);
+    expect(keys({ incomeId: salary.id })).toEqual(["i"]);
+    expect(keys({ expenseId: phone.id })).toEqual(["r", "e"]);
+    expect(keys({ transfer: "Naar vaste lasten" })).toEqual(["t"]);
+    expect(keys({ incomeId: salary.id + 100 })).toEqual([]);
+  });
+});

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 import type { ScenarioDto } from "@/lib/finance/schemas";
 import { ItemForm, type Item, type ItemKind } from "./item-form";
@@ -50,6 +51,8 @@ function addDays(iso: string, days: number): string {
 
 export function ItemsSection({
   kind,
+  anchor,
+  detailPath,
   title,
   rows,
   today,
@@ -57,6 +60,10 @@ export function ItemsSection({
   selected,
 }: {
   kind: ItemKind;
+  /** Element id, for links to the section. */
+  anchor?: string;
+  /** Path of the detail pages: `<detailPath>/<id>`. */
+  detailPath: string;
   title: string;
   rows: ItemRow[];
   today: string;
@@ -97,7 +104,7 @@ export function ItemsSection({
   }
 
   return (
-    <Card>
+    <Card id={anchor} className="scroll-mt-4">
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
         <CardTitle>{title}</CardTitle>
         <Button
@@ -203,7 +210,9 @@ export function ItemsSection({
                 >
                   <div className="min-w-0 sm:flex-1">
                     <p className="font-medium">
-                      {row.item.name}
+                      <Link href={`${detailPath}/${row.item.id}`} className="hover:underline">
+                        {row.item.name}
+                      </Link>
                       {!row.item.active && (
                         <span className="ml-2 text-xs font-normal">
                           (inactief)
