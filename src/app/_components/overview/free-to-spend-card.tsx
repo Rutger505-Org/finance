@@ -28,7 +28,7 @@ export function FreeToSpendCard({ current, today }: { current: Overview["current
     <Card>
       <CardHeader>
         <CardDescription>Vrij te besteden</CardDescription>
-        <CardTitle className={cn("text-4xl tabular-nums", free < 0 && "text-red-700")}>{money(free)}</CardTitle>
+        <CardTitle className={cn("text-4xl tabular-nums", free < 0 && "text-red-400")}>{money(free)}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-1 text-sm">
         {periodEnd !== undefined && daysLeft !== undefined && perDay !== undefined ? (

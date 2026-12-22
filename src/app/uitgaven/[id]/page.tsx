@@ -85,7 +85,7 @@ export default async function SpendingDetailPage({ params }: Props) {
             {spending.note && <p className="text-sm">{spending.note}</p>}
           </div>
           <div className="text-right">
-            <p className={cn("text-3xl font-semibold tabular-nums", spending.amount < 0 && "text-green-700")}>
+            <p className={cn("text-3xl font-semibold tabular-nums", spending.amount < 0 && "text-green-400")}>
               {moneyEuros(spending.amount)}
             </p>
             {spending.amount < 0 && <p className="text-muted-foreground text-sm">terugbetaald</p>}

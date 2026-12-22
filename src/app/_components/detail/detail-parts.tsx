@@ -20,9 +20,9 @@ export function BackLink({ href, label }: { href: string; label: string }) {
 /** Small colored label next to a title. */
 export function Badge({ children, tone = "sky" }: { children: ReactNode; tone?: "sky" | "emerald" | "amber" }) {
   const tones = {
-    sky: "bg-sky-100 text-sky-800",
-    emerald: "bg-emerald-100 text-emerald-800",
-    amber: "bg-amber-100 text-amber-800",
+    sky: "bg-sky-500/15 text-sky-400",
+    emerald: "bg-emerald-500/15 text-emerald-400",
+    amber: "bg-amber-500/15 text-amber-400",
   };
   return <span className={cn("ml-2 rounded px-1.5 py-0.5 text-xs font-normal", tones[tone])}>{children}</span>;
 }
@@ -158,7 +158,7 @@ export function BookedLinesCard({ lines, empty = "Nog geen geboekte regels." }: 
                     )}
                   </span>
                 </span>
-                <span className={cn("shrink-0", line.amount > 0 && "text-green-700")}>{moneyEuros(line.amount)}</span>
+                <span className={cn("shrink-0", line.amount > 0 && "text-green-400")}>{moneyEuros(line.amount)}</span>
               </li>
             ))}
           </ul>

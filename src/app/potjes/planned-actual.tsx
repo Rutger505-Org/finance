@@ -7,7 +7,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 const signed = (euros: number) => (euros > 0 ? `+${moneyEuros(euros)}` : moneyEuros(euros));
-const tone = (euros: number) => cn(euros < 0 && "text-red-700", euros > 0 && "text-green-700");
+const tone = (euros: number) => cn(euros < 0 && "text-red-400", euros > 0 && "text-green-400");
 
 /** Planned (with top-ups) vs spent per pot in the selected termijn; `href` links a pot (default: its card on the page). */
 export function PlannedActualCard({
@@ -106,7 +106,7 @@ export function PotWeeks({ weeks, today }: { weeks: PotWeekDto[]; today: Day }) 
               <td className="py-1 pr-2 text-right">{moneyEuros(week.budget)}</td>
               <td className="py-1 pr-2 text-right">{moneyEuros(week.spent)}</td>
               <td className={cn("py-1 pr-2 text-right", tone(week.difference))}>{signed(week.difference)}</td>
-              <td className={cn("py-1 text-right", week.available < 0 && "text-red-700")}>
+              <td className={cn("py-1 text-right", week.available < 0 && "text-red-400")}>
                 {moneyEuros(week.available)}
               </td>
             </tr>

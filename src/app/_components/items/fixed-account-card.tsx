@@ -35,7 +35,7 @@ export function FixedAccountCard({ day, today, search }: { day: Day; today: Day;
       {overview.warnings.map((warning) => (
         <div
           key={warning}
-          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200"
         >
           {warning}
         </div>

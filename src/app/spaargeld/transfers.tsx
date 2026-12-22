@@ -73,7 +73,7 @@ export function SavingsTransfers({
                   : "Van lopende rekening"}{" "}
                 · {transfer.description}
               </span>
-              <span className={cn(transfer.amount < 0 && "text-green-700")}>
+              <span className={cn(transfer.amount < 0 && "text-green-400")}>
                 {moneyEuros(-transfer.amount)}
               </span>
               <Button

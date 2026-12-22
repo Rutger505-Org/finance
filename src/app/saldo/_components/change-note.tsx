@@ -36,7 +36,7 @@ export function ChangeNote({ change }: { change: ChangeItem }) {
   const note = planNote(change);
   if (!note) return null;
   return (
-    <span className={change.planned ? "text-amber-700" : "text-sky-700"}>
+    <span className={change.planned ? "text-amber-400" : "text-sky-400"}>
       {" "}
       · {note}
     </span>

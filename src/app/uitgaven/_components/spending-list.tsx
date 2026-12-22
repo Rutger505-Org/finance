@@ -107,7 +107,7 @@ export function SpendingList({
                           </Link>
                           {spending.potId !== null && (
                             <span
-                              className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-normal text-emerald-800"
+                              className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-normal text-emerald-400"
                               title="Uit dit potje"
                             >
                               {name(lookups.pots, spending.potId) ?? "potje"}
@@ -126,7 +126,7 @@ export function SpendingList({
                             .join(" · ")}
                         </p>
                       </div>
-                      <p className={cn("text-right font-medium tabular-nums", spending.amount < 0 && "text-emerald-700")}>
+                      <p className={cn("text-right font-medium tabular-nums", spending.amount < 0 && "text-emerald-400")}>
                         {moneyEuros(spending.amount)}
                       </p>
                       <div className="col-span-2 flex justify-end gap-1">

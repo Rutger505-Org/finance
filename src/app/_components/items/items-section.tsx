@@ -219,12 +219,12 @@ export function ItemsSection({
                         </span>
                       )}
                       {row.item.scenarioIds && scenarios.length > 1 && (
-                        <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-normal text-sky-800">
+                        <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-normal text-sky-400">
                           alleen {scenarioNames(row.item.scenarioIds)}
                         </span>
                       )}
                       {"main" in row.item && row.item.main && (
-                        <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-normal text-emerald-800">
+                        <span className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-normal text-emerald-400">
                           hoofdinkomen
                         </span>
                       )}

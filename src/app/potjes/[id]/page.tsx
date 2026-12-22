@@ -26,7 +26,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<SearchPara
 
 const cents = (euros: number) => Math.round(euros * 100);
 const signed = (euros: number) => (euros > 0 ? `+${moneyEuros(euros)}` : moneyEuros(euros));
-const tone = (euros: number) => cn(euros < 0 && "text-red-700", euros > 0 && "text-green-700");
+const tone = (euros: number) => cn(euros < 0 && "text-red-400", euros > 0 && "text-green-400");
 
 const findPot = async (params: Props["params"]) => {
   const id = routeId((await params).id);
@@ -69,13 +69,13 @@ export default async function PotPage({ params, searchParams }: Props) {
   if (thisWeek) {
     facts.push({
       label: "Nog deze week",
-      value: <span className={cn(thisWeek.available < 0 && "text-red-700")}>{moneyEuros(thisWeek.available)}</span>,
+      value: <span className={cn(thisWeek.available < 0 && "text-red-400")}>{moneyEuros(thisWeek.available)}</span>,
     });
   }
   if (pot.kind === "saving") {
     facts.push({
       label: period.start > current.start ? "Verwacht saldo aan het eind" : isCurrent ? "Saldo deze termijn" : "Saldo aan het eind",
-      value: <span className={cn(selected.balance < 0 && "text-red-700")}>{moneyEuros(selected.balance)}</span>,
+      value: <span className={cn(selected.balance < 0 && "text-red-400")}>{moneyEuros(selected.balance)}</span>,
     });
   }
 
@@ -106,7 +106,7 @@ export default async function PotPage({ params, searchParams }: Props) {
             <p
               className={cn(
                 "text-3xl font-semibold tabular-nums",
-                (pot.kind === "running" ? selected.balance : pot.balance) < 0 && "text-red-700",
+                (pot.kind === "running" ? selected.balance : pot.balance) < 0 && "text-red-400",
               )}
             >
               {moneyEuros(pot.kind === "running" ? selected.balance : pot.balance)}
@@ -249,7 +249,7 @@ export default async function PotPage({ params, searchParams }: Props) {
                       )}
                     </Link>
                     {spending.cash && <CashMarker />}
-                    <span className={cn(spending.amount < 0 && "text-green-700")}>{moneyEuros(spending.amount)}</span>
+                    <span className={cn(spending.amount < 0 && "text-green-400")}>{moneyEuros(spending.amount)}</span>
                   </li>
                 );
               })}
