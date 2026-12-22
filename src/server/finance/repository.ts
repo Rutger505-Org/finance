@@ -63,6 +63,8 @@ import {
   type PotDto,
   type PotKind,
   type PotPatch,
+  type PotAssign,
+  type PotAssignResult,
   type PotsSummaryDto,
   type PotTopUpBooking,
   type PotTopUpCreate,
@@ -87,6 +89,10 @@ import {
   type SpendingDto,
   type SpendingFilter,
   type SpendingPatch,
+  type TrendComparisonDto,
+  type TrendDto,
+  type TrendsDto,
+  type TrendsFilter,
 } from "@/lib/finance/schemas";
 import { parseDay } from "@/lib/finance/dates";
 import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash";
@@ -95,17 +101,18 @@ import {
   potsPerTerm,
   potSummary,
   potTerm,
-  savingPotIds,
+  savingPotStarts,
   toWithdraw,
   withoutPot,
   type PotTerm,
 } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
-import { countingDate, outingDates } from "@/lib/finance/spending";
+import { counted, countingDate, outingDates } from "@/lib/finance/spending";
+import { estimateTerms, potEstimate, trend, type Comparison, type Trend, type TrendSpending } from "@/lib/finance/trends";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
 import * as schema from "@/server/db/schema";
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 
 const {
@@ -153,6 +160,17 @@ const amountsDto = (stored: StoredAmounts): AmountsInput =>
   stored.map((entry) => ({ from: entry.from, amount: toEuros(entry.amount) }));
 /** A stored timeline (cents, ISO) as the plan's (cents, days). */
 const planAmounts = (stored: StoredAmounts): Amounts => parseAmounts(stored);
+
+const comparisonDto = (c: Comparison): TrendComparisonDto => ({
+  start: isoDay(c.period.start),
+  end: isoDay(c.period.end),
+  through: isoDay(c.through),
+  soFar: toEuros(c.soFar),
+  earlier: c.earlier.map((p) => ({ start: isoDay(p.start), end: isoDay(p.end), spent: toEuros(p.spent) })),
+  average: c.average === null ? null : toEuros(Math.round(c.average)),
+  difference: c.average === null ? null : toEuros(c.soFar - Math.round(c.average)),
+});
+const trendDto = (t: Trend): TrendDto => ({ term: comparisonDto(t.term), week: comparisonDto(t.week) });
 const storedPlanAmounts = (amounts: Amounts): StoredAmounts =>
   amounts.map((entry) => ({ from: entry.from === null ? null : isoDay(entry.from), amount: entry.amount }));
 
@@ -1447,7 +1465,11 @@ export function createRepository(db: Db) {
       .where(lte(bufferWithdrawal.date, checkpoint.date))
       .all()
       .filter(upTo);
-    return toWithdraw(spendings, withdrawals, savingPotIds(db.select({ id: pot.id, kind: pot.kind }).from(pot).all()));
+    return toWithdraw(
+      spendings,
+      withdrawals,
+      savingPotStarts(db.select({ id: pot.id, kind: pot.kind, from: pot.from }).from(pot).all()),
+    );
   }
 
   /** Lazily, once: the real scenario's plan, for validating plan links. */
@@ -2142,6 +2164,7 @@ export function createRepository(db: Db) {
         .all()
         .map((row) => ({
           potId: row.potId,
+          date: row.date,
           day: parseDay(countingDate(row, dates)),
           paid: parseDay(row.date),
           amount: row.amount,
@@ -2204,13 +2227,103 @@ export function createRepository(db: Db) {
             ) / 100,
           // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
           toWithdraw: toEuros(
-            toWithdraw(spendings.filter((row) => row.paid <= today && !row.cash), withdrawals, savingPotIds(rows)),
+            toWithdraw(spendings.filter((row) => row.paid <= today && !row.cash), withdrawals, savingPotStarts(rows)),
           ),
           expected: expected === null ? null : toEuros(expected),
           balance: latest ? { amount: toEuros(latest.amount), date: latest.date, time: latest.time } : null,
           perTerm: toEuros(potsPerTerm(active.map((row) => potInput(row)), cycle, today)),
         },
       };
+    },
+
+    /**
+     * Like with like: the termijn of `filter.date` (default today) so far against earlier termijnen up to the same day,
+     * this calendar week against earlier weeks, for all spending (as Uitgaven counts it), the day-to-day part (without
+     * saving pots) and per pot (every linked spending, history included), plus each pot's suggested amount.
+     */
+    trends(today: Day, filter: TrendsFilter = {}): TrendsDto {
+      const cycle = mainIncome(planInput().incomes)?.cycle;
+      const term = periodAt(cycle, filter.date === undefined ? today : parseDay(filter.date));
+      const dates = outingDates(db.select({ id: outing.id, date: outing.date }).from(outing).all());
+      const rows = db
+        .select({
+          date: spending.date,
+          outingId: spending.outingId,
+          categoryId: spending.categoryId,
+          potId: spending.potId,
+          amount: spending.amount,
+        })
+        .from(spending)
+        .where(lte(spending.date, isoDay(today)))
+        .all()
+        .map((row) => ({ ...row, day: parseDay(countingDate(row, dates)) }));
+      const pots = db.select().from(pot).orderBy(sql`${pot.name} collate nocase`, asc(pot.id)).all();
+      const saving = savingPotStarts(pots);
+      const firstDay = (items: TrendSpending[], from = Infinity) => Math.min(from, ...items.map((s) => s.day));
+      const trendOf = (items: TrendSpending[], since: Day): TrendDto =>
+        trendDto(trend(items, cycle, term, today, Number.isFinite(since) ? since : today, filter.terms, filter.weeks));
+      const total = counted(rows, db.select({ id: category.id, excluded: category.excluded }).from(category).all());
+      const daily = total.filter((row) => row.potId === null || !saving.has(row.potId));
+      return {
+        total: trendOf(total, firstDay(total)),
+        daily: trendOf(daily, firstDay(daily)),
+        pots: pots.map((row) => {
+          const own = rows.filter((s) => s.potId === row.id);
+          const since = firstDay(own, parseDay(row.from));
+          const estimate = potEstimate(own, cycle, today, since, estimateTerms(row.kind));
+          return {
+            id: row.id,
+            name: row.name,
+            kind: row.kind,
+            amountPerTerm: toEuros(amountAt(planAmounts(row.amounts), periodAt(cycle, today).start)),
+            trend: trendOf(own, since),
+            estimate: estimate && {
+              terms: estimate.terms,
+              average: toEuros(estimate.average),
+              highest: toEuros(estimate.highest),
+              suggested: toEuros(estimate.suggested),
+              perWeek: toEuros(estimate.perWeek),
+              from: isoDay(estimate.from),
+            },
+          };
+        }),
+      };
+    },
+    /**
+     * Spendings without a pot matching every given filter (category, outing, payment date range) get `potId`; with
+     * `apply: false` nothing changes. Earlier than the pot's `from` they are history (trend and estimate only).
+     */
+    assignPot(input: PotAssign): PotAssignResult {
+      return db.transaction((tx) => {
+        assertRefs({ potId: input.potId, categoryId: input.categoryId, outingId: input.outingId });
+        const match = and(
+          isNull(spending.potId),
+          input.categoryId ? eq(spending.categoryId, input.categoryId) : undefined,
+          input.outingId ? eq(spending.outingId, input.outingId) : undefined,
+          input.from ? gte(spending.date, input.from) : undefined,
+          input.to ? lte(spending.date, input.to) : undefined,
+        );
+        const rows = tx
+          .select()
+          .from(spending)
+          .where(match)
+          .orderBy(desc(spending.date), sql`${spending.time} is null`, desc(spending.time), desc(spending.id))
+          .all();
+        if (input.apply && rows.length > 0) {
+          tx.update(spending)
+            .set({ potId: input.potId })
+            .where(inArray(spending.id, rows.map((row) => row.id)))
+            .run();
+          log.info("spendings assigned to pot", { potId: input.potId, count: rows.length });
+        }
+        return {
+          potId: input.potId,
+          applied: input.apply,
+          count: rows.length,
+          total: toEuros(rows.reduce((sum, row) => sum + row.amount, 0)),
+          spendings: rows.map(spendingDto),
+        };
+      });
     },
 
     /** Newest first; within a day by time, unknown time last. */

@@ -575,6 +575,68 @@ export type PotsSummaryFilter = z.infer<typeof potsSummaryFilter>;
 export type PotSummaryDto = z.infer<typeof potSummaryDto>;
 export type PotsSummaryDto = z.infer<typeof potsSummaryDto>;
 
+const periodTotalDto = z.strictObject({ start: isoDate, end: isoDate, spent: signedEuros });
+/** A termijn or calendar week so far against earlier ones up to the same point. */
+export const trendComparisonDto = z.strictObject({
+  start: isoDate,
+  end: isoDate,
+  /** Last day counted: today, or the end when it's over. */
+  through: isoDate,
+  /** Spent from `start` through `through`. */
+  soFar: signedEuros,
+  /** The earlier termijnen or weeks, oldest first, in full; none before the first data. */
+  earlier: z.array(periodTotalDto),
+  /** The earlier ones on average up to the same day of the termijn / weekday (in full when this one is over). */
+  average: signedEuros.nullable(),
+  /** soFar − average: positive = more than before. */
+  difference: signedEuros.nullable(),
+});
+export const trendDto = z.strictObject({ term: trendComparisonDto, week: trendComparisonDto });
+export const potEstimateDto = z.strictObject({
+  /** Complete termijnen it is based on (running pots the last 6, saving pots the last 12). */
+  terms: z.int().positive(),
+  /** Spent per termijn on average. */
+  average: signedEuros,
+  highest: signedEuros,
+  /** The average rounded up to whole euros: suggested amount per termijn. */
+  suggested: euros,
+  perWeek: signedEuros,
+  /** First day of the next termijn: apply with `PATCH /pots/{id}` `{ amountPerTerm, amountFrom }`. */
+  from: isoDate,
+});
+export const trendsDto = z.strictObject({
+  /** All spending as Uitgaven counts it (counting rule, excluded categories out). */
+  total: trendDto,
+  /** `total` without saving-pot spendings: the day-to-day picture. */
+  daily: trendDto,
+  pots: z.array(
+    z.strictObject({
+      id,
+      name: z.string(),
+      kind: potKind,
+      /** Amount for the current termijn. */
+      amountPerTerm: euros,
+      /** Every linked spending, also history paid before the pot's `from`. */
+      trend: trendDto,
+      /** Null without a complete termijn of history. */
+      estimate: potEstimateDto.nullable(),
+    }),
+  ),
+});
+export const trendsFilter = z.strictObject({
+  /** Any day in the termijn to compare; default today. */
+  date: isoDate.optional(),
+  /** Earlier termijnen to compare with, default 6. */
+  terms: z.coerce.number().pipe(z.int().min(1).max(24)).optional(),
+  /** Earlier weeks to compare with, default 8. */
+  weeks: z.coerce.number().pipe(z.int().min(1).max(52)).optional(),
+});
+export type TrendComparisonDto = z.infer<typeof trendComparisonDto>;
+export type TrendDto = z.infer<typeof trendDto>;
+export type PotEstimateDto = z.infer<typeof potEstimateDto>;
+export type TrendsDto = z.infer<typeof trendsDto>;
+export type TrendsFilter = z.infer<typeof trendsFilter>;
+
 const withdrawalAmount = euros.refine((value) => value > 0, { message: "Bedrag moet groter dan 0 zijn" });
 
 /** Money moved from the buffer account back to the current account (pot purchases paid from current). Not per pot. */
@@ -835,6 +897,34 @@ export type SpendingCreate = z.infer<typeof spendingCreate>;
 export type SpendingPatch = z.infer<typeof spendingPatch>;
 export type SpendingDto = z.infer<typeof spendingDto>;
 export type SpendingFilter = z.infer<typeof spendingFilter>;
+
+/**
+ * Bulk assign old spendings without a pot to one pot: those matching every given filter (category, outing, payment date
+ * from/to; at least one). `apply: false` (default) only previews.
+ */
+export const potAssign = z
+  .strictObject({
+    potId: id,
+    categoryId: id.optional(),
+    outingId: id.optional(),
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    apply: z.boolean().default(false),
+  })
+  .refine((input) => input.categoryId ?? input.outingId ?? input.from ?? input.to, {
+    message: "Kies een categorie, uitje of periode",
+  });
+export const potAssignResult = z.strictObject({
+  potId: id,
+  /** true: the spendings now have the pot; false: a preview. */
+  applied: z.boolean(),
+  count: z.int().nonnegative(),
+  total: signedEuros,
+  /** The matching spendings without a pot (before applying), newest first. */
+  spendings: z.array(spendingDto),
+});
+export type PotAssign = z.infer<typeof potAssign>;
+export type PotAssignResult = z.infer<typeof potAssignResult>;
 
 /** Money in that isn't a regular income or a refund (those are negative spendings): something sold, a gift. */
 const oneOffIncomeFields = {

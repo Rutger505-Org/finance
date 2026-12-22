@@ -29,6 +29,8 @@ import {
   potCreate,
   potDto,
   potPatch,
+  potAssign,
+  potAssignResult,
   potsSummaryDto,
   potTopUpCreate,
   potTopUpDto,
@@ -46,6 +48,7 @@ import {
   spendingCreate,
   spendingDto,
   spendingPatch,
+  trendsDto,
 } from "@/lib/finance/schemas";
 import { z } from "zod";
 
@@ -126,7 +129,18 @@ function spendingPaths() {
       },
     ],
   });
-  return paths;
+  return {
+    ...paths,
+    "/api/v1/spendings/assign-pot": {
+      post: {
+        tags: ["Spending"],
+        summary:
+          "Bulk assign spendings without a pot to `potId`: those matching every given filter (`categoryId`, `outingId`, payment date `from`/`to`, at least one). `apply: false` (default) previews the matches, `apply: true` assigns them. Spendings paid before the pot's `from` are history: they count in its trend and estimate, not in its balance, termijnen or the buffer's toWithdraw.",
+        requestBody: body("PotAssign"),
+        responses: { "200": ok("PotAssignResult"), ...errors },
+      },
+    },
+  };
 }
 
 function oneOffIncomePaths() {
@@ -223,6 +237,19 @@ function potPaths() {
           },
         ],
         responses: { "200": ok("PotsSummary"), ...errors },
+      },
+    },
+    "/api/v1/trends": {
+      get: {
+        tags: ["Trends"],
+        summary:
+          "Like with like: the termijn of `date` so far against up to `terms` earlier termijnen up to the same day of the termijn (whole termijnen once it's over), and its calendar week so far against up to `weeks` earlier weeks up to the same weekday. For all spending as Uitgaven counts it (`total`), without saving-pot spendings (`daily`) and per pot (every linked spending, history included), with each pot's suggested amount per termijn (average of its last 6 (running) or 12 (saving) complete termijnen, rounded up to whole euros; apply with PATCH /pots/{id} `{ amountPerTerm, amountFrom: estimate.from }`). Periods before the first data don't count.",
+        parameters: [
+          { name: "date", in: "query", schema: { type: "string", format: "date" }, description: "Any day in the termijn to compare; default today" },
+          { name: "terms", in: "query", schema: { type: "integer", minimum: 1, maximum: 24 }, description: "Earlier termijnen, default 6" },
+          { name: "weeks", in: "query", schema: { type: "integer", minimum: 1, maximum: 52 }, description: "Earlier weeks, default 8" },
+        ],
+        responses: { "200": ok("Trends"), ...errors },
       },
     },
     "/api/v1/pot-top-ups": {
@@ -579,6 +606,9 @@ export function openApiDocument() {
         PotCreate: schema(potCreate),
         PotPatch: schema(potPatch),
         PotsSummary: schema(potsSummaryDto),
+        PotAssign: schema(potAssign),
+        PotAssignResult: schema(potAssignResult),
+        Trends: schema(trendsDto),
         PotTopUp: schema(potTopUpDto),
         PotTopUpCreate: schema(potTopUpCreate),
         PotTopUpPatch: schema(potTopUpPatch),

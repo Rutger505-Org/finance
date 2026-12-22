@@ -3,6 +3,7 @@ import { FreeToSpendCard } from "@/app/_components/overview/free-to-spend-card";
 import { PeriodCard } from "@/app/_components/overview/period-card";
 import { TermNetCard } from "@/app/_components/overview/term-net-card";
 import { WeekRoomCard, type WeekRoom } from "@/app/_components/overview/week-room-card";
+import { TrendCard } from "@/app/_components/overview/trend-card";
 import { WhereCard } from "@/app/_components/overview/where-card";
 import { TermBudgetCard } from "@/app/_components/term-budget-card";
 import { WithoutPotWarning } from "@/app/_components/without-pot-warning";
@@ -208,6 +209,7 @@ function RealOverview({
           }
         />
       </div>
+      <TrendCard trends={repository.trends(today, { date: isoDay(period.start) })} isCurrent={isCurrent} today={today} potsHref={href("/potjes")} />
     </>
   );
 }

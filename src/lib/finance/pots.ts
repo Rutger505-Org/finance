@@ -9,7 +9,9 @@ import type { Cycle, PotKind } from "./schemas";
  * a pot one contribution: the amount of its timeline valid on the termijn's first day (a change from a date counts
  * from the first termijn starting on or after it). The termijn containing `from` counts in full, as does the current
  * one; with `until`, the last is the termijn containing it. Spendings linked to a pot come off it in the termijn of
- * their counting day (`countingDate`), once paid.
+ * their counting day (`countingDate`), once paid. A spending paid before the pot's `from` is history (old spendings
+ * assigned in bulk): it counts in the pot's trend and estimate (`trends.ts`), not in its balance, termijnen or to
+ * withdraw, since that money never went through the pot.
  * - `saving` (default): a virtual part of the buffer account. Its balance carries over (may go negative), manual
  *   top-ups add to it, the auto buffer transfers move its contributions and its spendings come back from the buffer.
  * - `running`: a budget per termijn paid from the current account; its balance is this termijn's budget minus this
@@ -179,7 +181,9 @@ interface PotRecords {
 
 function ownRecords(pot: PotInput, spendings: PotSpending[], topUps: PotTopUp[], today: Day): PotRecords {
   return {
-    spendings: spendings.filter((s) => s.potId !== null && s.potId === pot.id && (s.paid ?? s.day) <= today),
+    spendings: spendings.filter(
+      (s) => s.potId !== null && s.potId === pot.id && (s.paid ?? s.day) <= today && (s.paid ?? s.day) >= pot.from,
+    ),
     topUps: isSaving(pot) ? topUps.filter((t) => t.potId === pot.id && t.day <= today) : [],
   };
 }
@@ -256,21 +260,25 @@ export function potsPerTerm(pots: PotInput[], cycle: Cycle | undefined, day: Day
 /** Termijnen per year: the main income's cycle, else calendar months. */
 export const termsPerYear = (cycle: Cycle | undefined): number => (cycle ? cyclesPerYear(cycle) : 12);
 
-/** Ids of the saving pots among `pots`. */
-export const savingPotIds = (pots: { id: number; kind?: PotKind }[]): Set<number> =>
-  new Set(pots.filter(isSaving).map((pot) => pot.id));
+/** The saving pots among `pots`: id → `from` (YYYY-MM-DD). */
+export const savingPotStarts = (pots: { id: number; kind?: PotKind; from: string }[]): Map<number, string> =>
+  new Map(pots.filter(isSaving).map((pot) => [pot.id, pot.from]));
 
 /**
  * Saving-pot purchases not yet moved back from the buffer to the current account: Σ spendings of the pots in
- * `savingPots` − Σ buffer withdrawals. Running-pot spendings were paid from the current account for good. Negative
- * when more was withdrawn than spent.
+ * `savingPots` paid on or after the pot's `from` (earlier ones are history) − Σ buffer withdrawals. Running-pot
+ * spendings were paid from the current account for good. Negative when more was withdrawn than spent.
  */
 export function toWithdraw(
-  spendings: { potId: number | null; amount: number }[],
+  spendings: { potId: number | null; date: string; amount: number }[],
   withdrawals: { amount: number }[],
-  savingPots: ReadonlySet<number>,
+  savingPots: ReadonlyMap<number, string>,
 ): number {
-  return total(spendings.filter((s) => s.potId !== null && savingPots.has(s.potId))) - total(withdrawals);
+  const fromPot = (s: { potId: number | null; date: string }) => {
+    const from = s.potId === null ? undefined : savingPots.get(s.potId);
+    return from !== undefined && s.date >= from;
+  };
+  return total(spendings.filter(fromPot)) - total(withdrawals);
 }
 
 /**

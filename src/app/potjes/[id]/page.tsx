@@ -16,6 +16,8 @@ import { today as getToday, repository } from "@/server/finance";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { TrendLines, TrendWeekChart } from "@/app/_components/trend";
+import { PotEstimate } from "../estimate";
 import { PotWeeks, weekOf } from "../planned-actual";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +57,7 @@ export default async function PotPage({ params, searchParams }: Props) {
     (spending) => spending.date <= isoDay(today),
   );
   const topUps = pot.kind === "saving" ? repository.listPotTopUps({ potId: pot.id }) : [];
+  const trends = repository.trends(today, { date: isoDay(period.start) }).pots.find((p) => p.id === pot.id)!;
   const terms = pot.perTerm.map((term) => ({ ...term, start: parseDay(term.start), end: parseDay(term.end) }));
 
   const facts: Fact[] = [
@@ -177,6 +180,36 @@ export default async function PotPage({ params, searchParams }: Props) {
         </CardContent>
       </Card>
 
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Vergeleken met eerder</CardTitle>
+            <CardDescription>
+              Uitgegeven tegenover eerdere termijnen en weken op hetzelfde punt, ook uitgaven van voor de start van het
+              potje.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <TrendLines trend={trends.trend} isCurrent={isCurrent} />
+            {isCurrent && trends.trend.week.earlier.length > 0 && (
+              <TrendWeekChart title={`${pot.name}: uitgegeven per week`} trend={trends.trend} today={today} />
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Voorstel bedrag</CardTitle>
+            <CardDescription>
+              Uit wat er werkelijk uitging ({pot.kind === "running" ? "laatste 6" : "laatste 12"} hele termijnen). Alleen
+              een voorstel: toepassen telt vanaf de volgende termijn.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PotEstimate pot={pot} estimate={trends.estimate} />
+          </CardContent>
+        </Card>
+      </div>
+
       {selected.weeks.length > 0 && (
         <Card>
           <CardHeader>
@@ -210,6 +243,9 @@ export default async function PotPage({ params, searchParams }: Props) {
                       {spending.description}
                       {counts !== spending.date && (
                         <span className="text-muted-foreground ml-1 text-xs">(telt {dateCompact(parseDay(counts))})</span>
+                      )}
+                      {spending.date < pot.from && (
+                        <span className="text-muted-foreground ml-1 text-xs">(voor de start: alleen in het verloop)</span>
                       )}
                     </Link>
                     {spending.cash && <CashMarker />}

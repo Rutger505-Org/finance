@@ -1694,3 +1694,69 @@ describe("listBookedLines per item", () => {
     expect(keys({ incomeId: salary.id + 100 })).toEqual([]);
   });
 });
+
+describe("trends and bulk assign", () => {
+  const setup = () => {
+    repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const boodschappen = repository.createPot({ name: "Boodschappen", kind: "running", amountPerTerm: 100, from: "2026-10-25" }, today);
+    const vakantie = repository.createPot({ name: "Vakantie", kind: "saving", amountPerTerm: 50, from: "2026-10-25" }, today);
+    const eten = repository.createCategory({ name: "Testeten" });
+    return { boodschappen, vakantie, eten };
+  };
+
+  test("bulk assign previews, then assigns only pot-less matches; old ones are history, not money", () => {
+    const { boodschappen, vakantie, eten } = setup();
+    const old = [
+      repository.createSpending({ description: "Supermarkt", amount: 40, date: "2026-08-30", categoryId: eten.id }, today),
+      repository.createSpending({ description: "Supermarkt", amount: 60, date: "2026-09-30", categoryId: eten.id }, today),
+    ];
+    repository.createSpending({ description: "Hotel", amount: 300, date: "2026-09-10", potId: vakantie.id, categoryId: eten.id }, today);
+    repository.createSpending({ description: "Bioscoop", amount: 12, date: "2026-09-12" }, today);
+
+    const preview = repository.assignPot({ potId: boodschappen.id, categoryId: eten.id, apply: false });
+    expect(preview).toMatchObject({ applied: false, count: 2, total: 100 });
+    expect(preview.spendings.map((s) => s.id)).toEqual([old[1].id, old[0].id]);
+    expect(repository.listSpendings({ potId: boodschappen.id })).toEqual([]);
+
+    expect(repository.assignPot({ potId: boodschappen.id, categoryId: eten.id, from: "2026-09-01", apply: true })).toMatchObject({
+      applied: true,
+      count: 1,
+    });
+    expect(repository.listSpendings({ potId: boodschappen.id }).map((s) => s.id)).toEqual([old[1].id]);
+    expect(repository.getSpending(old[0].id).potId).toBeNull();
+
+    // The hotel was paid before Vakantie's start: history, so its balance and the buffer stay untouched.
+    const summary = repository.potsSummary(today);
+    expect(summary.pots.find((p) => p.id === vakantie.id)).toMatchObject({ spent: 0, balance: 50 });
+    expect(summary.buffer.toWithdraw).toBe(0);
+    expect(summary.pots.find((p) => p.id === boodschappen.id)?.balance).toBe(100);
+
+    expect(() => repository.assignPot({ potId: 999, from: "2026-01-01", apply: false })).toThrow("does not exist");
+    expect(() => repository.assignPot({ potId: boodschappen.id, outingId: 999, apply: false })).toThrow("does not exist");
+  });
+
+  test("trends: per pot with history and an estimate from the next termijn, total and daily", () => {
+    const { boodschappen, vakantie } = setup();
+    repository.createSpending({ description: "Supermarkt", amount: 40, date: "2026-08-25", potId: boodschappen.id }, today);
+    repository.createSpending({ description: "Supermarkt", amount: 60.5, date: "2026-09-25", potId: boodschappen.id }, today);
+    repository.createSpending({ description: "Supermarkt", amount: 30, date: "2026-10-25", potId: boodschappen.id }, today);
+    repository.createSpending({ description: "Hotel", amount: 300, date: "2026-10-25", potId: vakantie.id }, today);
+    repository.createSpending({ description: "Later", amount: 99, date: "2026-11-01" }, today);
+
+    const trends = repository.trends(today);
+    const pot = trends.pots.find((p) => p.id === boodschappen.id)!;
+    expect(pot.trend.term).toMatchObject({ start: "2026-10-25", through: "2026-10-25", soFar: 30, average: 50.25, difference: -20.25 });
+    expect(pot.trend.term.earlier.map((t) => t.spent)).toEqual([40, 60.5]);
+    expect(pot.estimate).toMatchObject({ terms: 2, average: 50.25, suggested: 51, from: "2026-11-25" });
+    expect(pot.amountPerTerm).toBe(100);
+    expect(trends.pots.find((p) => p.id === vakantie.id)!.estimate).toBeNull();
+    expect(trends.total.term.soFar).toBe(330);
+    expect(trends.daily.term.soFar).toBe(30);
+
+    expect(repository.trends(today, { date: "2026-10-01", terms: 1 }).total.term).toMatchObject({
+      start: "2026-09-25",
+      soFar: 60.5,
+      average: 40,
+    });
+  });
+});
