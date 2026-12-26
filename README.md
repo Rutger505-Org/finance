@@ -67,7 +67,7 @@ Cycles: `monthly` (`day`, moved to the last day of shorter months), `yearly` (`m
   - `GET|POST /categories` (`{ name, excluded? }`), `PATCH|DELETE /categories/{id}`. Deleting a category, outing or counterparty keeps its spendings (and one-off incomes), unlinked.
   - `GET|POST /balances` (`?account=current|fixed|buffer|savings&savingsAccountId=&limit=`; POST `{ account, savingsAccountId?, amount, date?, time? }`, not in the future), `DELETE /balances/{id}`
   - `GET /reconciliation?account=&savingsAccountId=&from=&to=`: expected balance, checkpoints with expected + difference + `changes` since the one before, changes since the last one (`since`), balance per day, `skippedLines`. A change: `{ date, time, name, amount, kind, planned, plan }`; `planned`: planned occurrence without a bank line; `plan: { date, amount, real }` on a linked line: planned date and amount, real amount of all its lines
-  - `GET|POST /scenarios` (`{ name, real?, startDate? }`), `PATCH|DELETE /scenarios/{id}`
+  - `GET|POST /scenarios` (`{ name, real?, startDate? }`), `PATCH|DELETE /scenarios/{id}`. Deleting one takes the incomes, expenses and pots that are only in it along, under the rules of deleting them one by one: nothing goes (409) while one has booked lines, top-ups or a transfer taking its amount, or while a savings account is only in it. Spendings of a deleted pot stay, without pot
   - `GET|POST /savings-accounts`, `GET|PATCH|DELETE /savings-accounts/{id}` (POST may include the first checkpoint as `balance: { amount, date }`)
 
 ```sh
