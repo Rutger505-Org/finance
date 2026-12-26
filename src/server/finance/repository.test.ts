@@ -1816,6 +1816,28 @@ describe("trends and bulk assign", () => {
     expect(() => repository.confirmStandingOrder("Onbekend", day)).toThrow("does not exist");
   });
 
+  test("an income transfer: no standing order, only what the booked lines show as not moved yet", () => {
+    setup();
+    const toeslag = repository.createIncome({ name: "Toeslag", amount: 100, cycle: monthly(20) });
+    repository.putSettings({ transfers: [{ name: "Na toeslag", cycle: monthly(21), amount: { income: toeslag.id } }] });
+    const move = (key: string, date: string, amount: number) => ({
+      lines: [{ key, date, amount }],
+      plan: { kind: "transfer" as const, transfer: "Na toeslag", date: "2026-10-21" },
+    });
+    // The real payment counts, not the planned 100.
+    repository.book([{ lines: [{ key: "in", date: "2026-10-20", amount: 110 }], plan: { kind: "income", incomeId: toeslag.id, date: "2026-10-20" } }], today);
+    expect(repository.incomeTransferShortages(today)).toEqual([]);
+    repository.book([move("a", "2026-10-21", -90)], today);
+    expect(repository.incomeTransferShortages(today)).toEqual([]);
+    insertSkipped("later", "2026-10-22", -100);
+    expect(repository.incomeTransferShortages(today)).toMatchObject([{ name: "Na toeslag", received: 11000, moved: 9000, missing: 2000 }]);
+    expect(repository.standingOrderChanges(today)).toEqual([]);
+    repository.createBalance({ account: "current", amount: 400, date: "2026-10-25" }, today);
+    expect(repository.overview(today).current!.toFixed).toBe(2000);
+    repository.book([move("b", "2026-10-23", -20)], today);
+    expect(repository.incomeTransferShortages(today)).toEqual([]);
+  });
+
   test("settings: the leftover savings account must exist and is cleared when the account goes", () => {
     const transfers = repository.getSettings().transfers;
     expect(() => repository.putSettings({ transfers, leftoverAccountId: 99 })).toThrow("savings account 99 does not exist");
