@@ -173,7 +173,7 @@ function RealOverview({
       )}
       {isCurrent && (
         <div className="grid gap-6 md:grid-cols-2">
-          {running.length > 0 && <WeekRoomCard pots={running} week={week} share={termShare(current, today)} today={today} />}
+          <WeekRoomCard pots={running} week={week} share={termShare(current, today)} today={today} />
           <LeftoverCard current={overview.current} potName={potName} accounts={savingsAccounts} accountId={settings.leftoverAccountId ?? null} today={today} />
         </div>
       )}

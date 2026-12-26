@@ -28,6 +28,9 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Potjes" };
 
+/** `?nieuw` opens "Potje toevoegen" (link from Overzicht's week card without running pots). */
+const NEW_POT_PARAM = "nieuw";
+
 const cents = (euros: number) => Math.round(euros * 100);
 const fullDate = (iso: string) => dateYear(parseDay(iso));
 
@@ -257,7 +260,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
       </div>
 
       <section aria-label="Beheer" className="bg-card divide-y overflow-hidden rounded-xl border">
-        <Manage title="Potje toevoegen">
+        <Manage id="potje-toevoegen" open={param(params, NEW_POT_PARAM) !== undefined} title="Potje toevoegen">
           <NewPot scenarios={scenarios} today={today} />
         </Manage>
         <Manage title="Elke uitgave een potje vanaf" hint={potsFrom ? fullDate(potsFrom) : "nog niet gekozen"}>
@@ -343,9 +346,9 @@ function Line({ label, value }: { label: ReactNode; value: ReactNode }) {
   );
 }
 
-function Manage({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Manage({ id, open, title, hint, children }: { id?: string; open?: boolean; title: string; hint?: string; children: ReactNode }) {
   return (
-    <details className="group">
+    <details id={id} open={open} className="group scroll-mt-4">
       <summary className="hover:bg-muted/50 flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-6 text-sm transition-colors [&::-webkit-details-marker]:hidden">
         <span>
           {title} {hint && <span className="text-muted-foreground">· {hint}</span>}
