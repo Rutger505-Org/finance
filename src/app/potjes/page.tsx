@@ -245,14 +245,14 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
         <Card id="zonder-potje" className="scroll-mt-4">
           <CardHeader>
             <CardTitle className="text-base">
-              Zonder potje <span className={cn("font-normal", withoutPot.length > 0 ? "text-amber-400" : "text-green-400")}>· {withoutPot.length}</span>
+              Zonder potje <span className={"text-muted-foreground font-normal"}>· {withoutPot.length}</span>
             </CardTitle>
-            <CardDescription>{potsFrom ? `Uitgaven vanaf ${fullDate(potsFrom)} horen een potje te hebben.` : "Kies onder Beheer vanaf wanneer elke uitgave een potje krijgt."}</CardDescription>
+            <CardDescription>{potsFrom ? `Uitgaven vanaf ${fullDate(potsFrom)} die van Over afgaan. Hoort er toch een bij een potje, kies het dan hier.` : "Kies onder Beheer vanaf wanneer je uitgaven zonder potje hier wilt zien."}</CardDescription>
           </CardHeader>
           <CardContent className="text-sm tabular-nums">
             {potsFrom &&
               (withoutPot.length === 0 ? (
-                <p className="text-green-400">Alles heeft een potje.</p>
+                <p className="text-muted-foreground">Alles heeft een potje.</p>
               ) : (
                 <WithoutPot spendings={withoutPot} pots={pots} />
               ))}
@@ -264,7 +264,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
         <Manage id="potje-toevoegen" open={param(params, NEW_POT_PARAM) !== undefined} title="Potje toevoegen">
           <NewPot scenarios={scenarios} today={today} />
         </Manage>
-        <Manage title="Elke uitgave een potje vanaf" hint={potsFrom ? fullDate(potsFrom) : "nog niet gekozen"}>
+        <Manage title="Uitgaven zonder potje tonen vanaf" hint={potsFrom ? fullDate(potsFrom) : "nog niet gekozen"}>
           <PotsFromForm potsFrom={potsFrom} />
         </Manage>
         {pots.length > 0 && (

@@ -111,12 +111,12 @@ import {
 } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
 import { counted, countingDate, outingDates } from "@/lib/finance/spending";
-import { refundedToPay, runningReserves, type PotReserve } from "@/lib/finance/leftover";
+import { earlyIncomes, leftoverToSave, refundedToPay, runningReserves, type PotReserve } from "@/lib/finance/leftover";
 import { potEstimate, trend, type Comparison, type Trend, type TrendSpending } from "@/lib/finance/trends";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
 import * as schema from "@/server/db/schema";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 
 const {
@@ -2850,7 +2850,8 @@ export function createRepository(db: Db) {
       const input = planInput();
       const checkpoint = currentBalance && { day: parseDay(currentBalance.date), time: currentBalance.time };
       const { buffer } = this.potsSummary(today);
-      const toPay = checkpoint ? refundedToPay(input, planLines("current"), checkpoint) : [];
+      const lines = planLines("current");
+      const toPay = checkpoint ? refundedToPay(input, lines, checkpoint) : [];
       const toBuffer = checkpoint
         ? bufferMissing(
             { pots: toCents(buffer.pots), toWithdraw: toCents(buffer.toWithdraw) },
@@ -2867,6 +2868,7 @@ export function createRepository(db: Db) {
           amount: currentBalance.amount,
           date: parseDay(currentBalance.date),
           toWithdraw: toWithdrawAt(currentBalance),
+          early: earlyIncomes(lines, parseDay(currentBalance.date)),
           toPay,
           reserves: reservesAt(currentBalance, today),
           toBuffer,
@@ -2877,6 +2879,35 @@ export function createRepository(db: Db) {
             : 0,
         },
       });
+    },
+    /**
+     * Cents of `leftover` (overview) an earlier termijn left on the current account: to move to savings, see
+     * `leftoverToSave`. `toDivide`: what the plan leaves per termijn, cents.
+     */
+    leftoverToSave(today: Day, leftover: number, toDivide: number): number {
+      const checkpoint = latestBalance("current", today);
+      if (!checkpoint) return 0;
+      const start = isoDay(periodAt(mainIncome(planInput().incomes)?.cycle, today).start);
+      const total = (rows: { date: string; time: string | null; amount: number }[]) =>
+        rows
+          .filter((row) => row.date < checkpoint.date || checkpoint.time === null || row.time === null || row.time <= checkpoint.time)
+          .reduce((sum, row) => sum + row.amount, 0);
+      const withoutPot = db
+        .select({ date: spending.date, time: spending.time, amount: spending.amount })
+        .from(spending)
+        .where(and(isNull(spending.potId), eq(spending.cash, false), gte(spending.date, start), lte(spending.date, checkpoint.date)))
+        .all();
+      const incomes = db
+        .select({ date: oneOffIncome.date, time: oneOffIncome.time, amount: oneOffIncome.amount })
+        .from(oneOffIncome)
+        .where(and(gte(oneOffIncome.date, start), lte(oneOffIncome.date, checkpoint.date)))
+        .all();
+      const fromSavings = db
+        .select({ date: savingsTransfer.date, time: savingsTransfer.time, amount: savingsTransfer.amount })
+        .from(savingsTransfer)
+        .where(and(gt(savingsTransfer.amount, 0), gte(savingsTransfer.date, start), lte(savingsTransfer.date, checkpoint.date)))
+        .all();
+      return leftoverToSave(leftover, { toDivide, extra: total(incomes) + total(fromSavings), withoutPot: total(withoutPot) });
     },
     /** Cycle of the real scenario's main income, which sets the termijn (pay period); undefined = calendar months. */
     periodCycle(): Cycle | undefined {

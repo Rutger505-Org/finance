@@ -49,7 +49,7 @@ function Group({ label, meta, amount, items }: { label: string; meta?: string; a
 }
 
 /**
- * "Plan per termijn" (`termBudget`): incomes − fixed costs − pots = nog te verdelen, every euro a destination. The bar
+ * "Plan per termijn" (`termBudget`): incomes − fixed costs − pots = over (free, or too much divided when negative). The bar
  * shows where the incomes go (hover a part); each line opens on its items. `difference`: against the real scenario.
  */
 export function PlanCard({
@@ -110,21 +110,15 @@ export function PlanCard({
           />
         </div>
         <p className="flex justify-between pt-1 font-semibold">
-          <span>Nog te verdelen</span>
-          <span className={cn(budget.toDivide < 0 ? "text-red-400" : budget.toDivide === 0 ? "text-green-400" : "text-amber-400")}>
+          <span>{budget.toDivide < 0 ? "Te veel verdeeld" : "Over"}</span>
+          <span className={cn(budget.toDivide < 0 && "text-red-400")}>
             {moneyEuros(budget.toDivide)}
           </span>
         </p>
         {budget.toDivide < 0 && <p className="text-xs text-red-400">Meer verdeeld dan er binnenkomt: verlaag een potje of een vaste last.</p>}
         {budget.toDivide > 0 && (
-          <p className="text-muted-foreground text-xs">
-            Nog geen bestemming:{" "}
-            <Link href="/potjes" className="underline">
-              verhoog een potje
-            </Link>{" "}
-            of maak er een bij.
-          </p>
-        )}
+            <p className="text-muted-foreground text-xs">Vrij, zonder potje. Wat aan het eind van de termijn over is, gaat naar je spaarrekening.</p>
+          )}
         {budget.savings !== null && (
           <>
             <p className="flex justify-between pt-1">

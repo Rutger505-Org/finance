@@ -331,6 +331,18 @@ describe("buffer transfers", () => {
     expect(o.current?.leftover).toBe(100000 - 3500 - 2000 - 1500);
   });
 
+  test("income paid before its day: not added twice, and not free when it's for the next period", () => {
+    const base = buildOverview(withBuffer, today, { window: 31, current: { amount: 100000, date: today } }).current!;
+    const income = withBuffer.incomes[0];
+    const early = { incomeId: income.id!, name: income.name, day: base.periodEnd!, amount: 50000 };
+    const o = buildOverview(withBuffer, today, { window: 31, current: { amount: 150000, date: today, early: [early] } });
+    expect(o.current?.early).toEqual([early]);
+    expect(o.current?.free).toBe(base.free);
+    const next = buildOverview(withBuffer, base.periodEnd!, { window: 31, current: { amount: 150000, date: base.periodEnd! - 2, early: [early] } });
+    expect(next.current?.early).toEqual([]);
+    expect(next.current?.additions.some((m) => m.day === early.day)).toBe(false);
+  });
+
   test("pots without a buffer transfer warn", () => {
     const o = buildOverview({ ...withBuffer, transfers: [withBuffer.transfers[0]] }, today, { window: 31 });
     expect(o.warnings.some((warning) => warning.includes("buffer"))).toBe(true);

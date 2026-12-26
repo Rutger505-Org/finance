@@ -38,7 +38,7 @@ export function SpendingList({
   clearHref?: string;
   /** Pot id → its color (`potColors`), for the pot badge. */
   potColors?: Record<number, string>;
-  /** Spendings that should have a pot but don't (`withoutPot`): an amber badge that opens the editor. */
+  /** Spendings without a pot since `potsFrom` (`withoutPot`): an "uit Over" badge that opens the editor. */
   missingPot?: number[];
   /** Filters under the title. */
   toolbar?: ReactNode;
@@ -125,10 +125,10 @@ export function SpendingList({
                             <button
                               type="button"
                               onClick={() => setEditing(spending.id)}
-                              className="ml-2 rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-normal text-amber-400 transition-colors hover:bg-amber-400/30"
+                              className="bg-muted text-muted-foreground hover:text-foreground ml-2 rounded-full px-2 py-0.5 text-xs font-normal transition-colors"
                               title="Potje kiezen"
                             >
-                              geen potje
+                              uit Over
                             </button>
                           )}
                           {spending.cash && <CashMarker className="ml-2" />}

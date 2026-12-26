@@ -1825,6 +1825,17 @@ describe("trends and bulk assign", () => {
     expect(repository.incomeTransferShortages(today)).toEqual([]);
   });
 
+  test("leftover to save: this termijn's own part stays, pot-less spendings and extra money count", () => {
+    setup();
+    repository.createSpending({ description: "Kabel", amount: 4, date: "2026-10-25" }, today);
+    repository.createSpending({ description: "Contant", amount: 7, date: "2026-10-25", cash: true }, today);
+    repository.createSpending({ description: "Vorige termijn", amount: 9, date: "2026-10-24" }, today);
+    repository.createOneOffIncome({ description: "Fiets verkocht", amount: 20, date: "2026-10-25" }, today);
+    expect(repository.leftoverToSave(today, 5000, 1000)).toBe(0);
+    repository.createBalance({ account: "current", amount: 400, date: "2026-10-25" }, today);
+    expect(repository.leftoverToSave(today, 5000, 1000)).toBe(5000 - (1000 + 2000 - 400));
+  });
+
   test("settings: the leftover savings account must exist and is cleared when the account goes", () => {
     const transfers = repository.getSettings().transfers;
     expect(() => repository.putSettings({ transfers, leftoverAccountId: 99 })).toThrow("savings account 99 does not exist");

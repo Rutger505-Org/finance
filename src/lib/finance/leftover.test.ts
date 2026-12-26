@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { constantAmount as c } from "./amounts";
 import { parseDay } from "./dates";
-import { refundedToPay, runningReserves } from "./leftover";
+import { earlyIncomes, leftoverToSave, refundedToPay, runningReserves } from "./leftover";
 import type { Cycle } from "./schemas";
 
 const d = parseDay;
@@ -60,4 +60,22 @@ describe("refundedToPay", () => {
     expect(refundedToPay(input, [refund("2026-10-12")], at("2026-10-10"))).toEqual([]);
     expect(refundedToPay(input, [refund("2026-10-10")], at("2026-11-05"))).toEqual([]);
   });
+});
+
+test("earlyIncomes: booked by the balance, planned after it", () => {
+  const line = (paid: string, planned: string) => ({ day: d(paid), amount: 50000, name: "Salaris", link: { kind: "income" as const, incomeId: 1, day: d(planned) } });
+  expect(earlyIncomes([line("2026-10-23", "2026-10-25"), line("2026-09-25", "2026-09-25")], d("2026-10-23"))).toEqual([
+    { incomeId: 1, name: "Salaris", day: d("2026-10-25"), amount: 50000 },
+  ]);
+  expect(earlyIncomes([line("2026-10-23", "2026-10-25")], d("2026-10-22"))).toEqual([]);
+  expect(earlyIncomes([line("2026-10-23", "2026-10-25")], d("2026-10-25"))).toEqual([]);
+});
+
+test("leftoverToSave: only what an earlier termijn left", () => {
+  const term = { toDivide: 1000, extra: 0, withoutPot: 0 };
+  expect(leftoverToSave(1000, term)).toBe(0);
+  expect(leftoverToSave(3500, term)).toBe(2500);
+  expect(leftoverToSave(3100, { ...term, withoutPot: 400 })).toBe(2500);
+  expect(leftoverToSave(4000, { ...term, extra: 3000 })).toBe(0);
+  expect(leftoverToSave(-500, term)).toBe(0);
 });
