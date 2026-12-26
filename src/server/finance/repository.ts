@@ -138,7 +138,6 @@ const {
   scenario,
   settings,
   spending,
-  standingOrder,
 } = schema;
 
 type Db = BunSQLiteDatabase<typeof schema>;
@@ -2887,39 +2886,6 @@ export function createRepository(db: Db) {
     incomeTransferShortages(today: Day): IncomeTransferShortage[] {
       return incomeTransferShortages(today);
     },
-    /**
-     * Transfers whose standing order at the bank is off: its amount as last known (the first line booked on the latest
-     * occurrence, later ones are manual additions; or what was confirmed since) differs from the next planned amount.
-     * Transfers without booked lines or a confirmation are unknown and left out, as are
-     * those that follow an income (`incomeTransferShortages` checks what was really moved).
-     */
-    standingOrderChanges(today: Day): StandingOrderChange[] {
-      const confirmed = new Map(db.select().from(standingOrder).all().map((row) => [row.transfer, row]));
-      return resolveTransfers(planInput(), today).flatMap((transfer) => {
-        const line = db
-          .select({ amount: bookedLine.amount, date: bookedLine.date })
-          .from(bookedLine)
-          .where(and(eq(bookedLine.planKind, "transfer"), eq(bookedLine.planTransfer, transfer.name)))
-          .orderBy(desc(bookedLine.planDate), asc(bookedLine.date), sql`${bookedLine}.rowid`)
-          .limit(1)
-          .get();
-        const row = confirmed.get(transfer.name);
-        const known = row && (!line || row.date >= line.date) ? row.amount : line ? -line.amount : null;
-        if (transfer.source === "income" || known === null || transfer.amount === 0 || known === transfer.amount) return [];
-        return [{ name: transfer.name, account: transfer.account, next: transfer.next, known, amount: transfer.amount }];
-      });
-    },
-    /** The standing order of a transfer is set to its next planned amount. */
-    confirmStandingOrder(name: string, today: Day) {
-      const transfer = resolveTransfers(planInput(), today).find((item) => item.name === name);
-      if (!transfer) throw new HttpError(404, `transfer "${name}" does not exist`);
-      const values = { amount: transfer.amount, date: isoDay(today) };
-      db.insert(standingOrder)
-        .values({ transfer: name, ...values })
-        .onConflictDoUpdate({ target: standingOrder.transfer, set: values })
-        .run();
-      log.info("standing order confirmed", { next: isoDay(transfer.next) });
-    },
     /** Resolved transfers in their saved order. */
     transfers(today: Day): TransferLine[] {
       return resolveTransfers(planInput(), today);
@@ -2935,15 +2901,6 @@ export interface IncomeTransferShortage {
   received: number;
   moved: number;
   missing: number;
-}
-
-/** A standing order at the bank to change from `known` to `amount` (cents) before `next`. */
-export interface StandingOrderChange {
-  name: string;
-  account: TransferLine["account"];
-  next: Day;
-  known: number;
-  amount: number;
 }
 
 export type Repository = ReturnType<typeof createRepository>;

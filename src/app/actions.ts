@@ -278,11 +278,6 @@ export async function saveLeftoverAccount(leftoverAccountId: number | null) {
   );
 }
 
-/** The standing order at the bank now has the transfer's next planned amount. */
-export async function confirmStandingOrder(name: string) {
-  return run(() => repository.confirmStandingOrder(name, today()));
-}
-
 export async function addBufferWithdrawal(input: unknown) {
   return run(
     () => repository.createBufferWithdrawal(bufferWithdrawalCreate.parse(input), today()),

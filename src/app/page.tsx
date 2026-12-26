@@ -4,7 +4,6 @@ import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-accou
 import { LeftoverCard } from "@/app/_components/overview/leftover-card";
 import { PlanCard } from "@/app/_components/overview/plan-card";
 import { PotsCard, type PotRow } from "@/app/_components/overview/pots-card";
-import { StandingOrderDone } from "@/app/_components/overview/standing-order-done";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
 import { WeekRoomCard, type WeekRoom } from "@/app/_components/overview/week-room-card";
 import { weekOf } from "@/app/potjes/pot-weeks";
@@ -26,7 +25,7 @@ import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import { scenarioBudget, scenarioCycle, usesSavings } from "@/server/finance/budget";
-import type { IncomeTransferShortage, StandingOrderChange } from "@/server/finance/repository";
+import type { IncomeTransferShortage } from "@/server/finance/repository";
 import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
 import type { Metadata } from "next";
@@ -169,7 +168,6 @@ function RealOverview({
             savingsAccounts,
             buffer: repository.potsSummary(today).buffer,
             incomeTransfers: repository.incomeTransferShortages(today),
-            standingOrders: repository.standingOrderChanges(today),
             toDivide: budget.toDivide,
             checks,
           })}
@@ -262,7 +260,6 @@ function todos(input: {
   savingsAccounts: { id: number; name: string }[];
   buffer: PotsSummaryDto["buffer"];
   incomeTransfers: IncomeTransferShortage[];
-  standingOrders: StandingOrderChange[];
   toDivide: number;
   checks: CheckpointCheck[];
 }): Todo[] {
@@ -335,28 +332,6 @@ function todos(input: {
             ]}
           />
           <p className="text-muted-foreground">Uit je geboekte bankregels. Zodra de rest geboekt is, gaat dit weg.</p>
-        </div>
-      ),
-    });
-  }
-
-  for (const order of input.standingOrders) {
-    list.push({
-      key: `standing-order-${order.name}`,
-      text: `Automatische overboeking "${order.name}" op ${money(order.amount)} zetten`,
-      action: "Aanpassen",
-      body: (
-        <div className="space-y-2">
-          <TooltipRows
-            rows={[
-              { label: "Laatst automatisch overgeboekt", value: money(order.known) },
-              { label: `Nodig vanaf ${date(order.next)}`, value: money(order.amount), strong: true },
-            ]}
-          />
-          <p className="text-muted-foreground">
-            Van lopend naar de {accountLabel[order.account].toLowerCase()}. Pas het bedrag aan in je bank-app.
-          </p>
-          <StandingOrderDone name={order.name} />
         </div>
       ),
     });
