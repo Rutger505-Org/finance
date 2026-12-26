@@ -27,9 +27,11 @@ const total = (values: number[]) => Math.round(values.reduce((sum, value) => sum
 
 /**
  * Hero: what's still free in the running pots this week and this termijn, per pot with its termijn bar and the
- * schedule marker (where an even spread would be today). Hover on a pot: how this week's room is built.
+ * schedule marker (where an even spread would be today). Hover on a pot: how this week's room is built. Without
+ * running pots it says how to get one instead of disappearing.
  */
 export function WeekRoomCard({ pots, week, share, today }: { pots: WeekRoom[]; week: { start: string; end: string } | null; share: number; today: Day }) {
+  if (pots.length === 0) return <NoRunningPots />;
   const weekTotal = total(pots.map((pot) => pot.week.available));
   const termTotal = total(pots.map((pot) => pot.left));
   return (
@@ -101,6 +103,26 @@ export function WeekRoomCard({ pots, week, share, today }: { pots: WeekRoom[]; w
           Streep = waar je volgens schema zou zitten. Wat een week over is schuift door; aan het eind van de termijn gaat
           het naar Over.
         </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NoRunningPots() {
+  return (
+    <Card>
+      <CardContent className="space-y-3 pt-6">
+        <div>
+          <p className="text-muted-foreground text-sm">Nog deze week</p>
+          <p className="text-muted-foreground text-4xl font-semibold tabular-nums">–</p>
+        </div>
+        <p className="text-muted-foreground text-sm">
+          Nog geen lopende potjes. Een lopend potje (zoals boodschappen of uitgaan) krijgt een budget per termijn van je
+          lopende rekening, verdeeld over de weken; hier zie je dan wat er deze week nog vrij is.
+        </p>
+        <Link href="/potjes?nieuw#potje-toevoegen" className="text-sm underline">
+          Lopend potje toevoegen
+        </Link>
       </CardContent>
     </Card>
   );
