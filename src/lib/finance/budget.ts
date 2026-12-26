@@ -1,8 +1,8 @@
 import { amountAt, type Amounts } from "./amounts";
 import type { Day } from "./dates";
-import { periodAt, type Period } from "./period";
+import { periodAt } from "./period";
 import { isSaving, termsPerYear } from "./pots";
-import { cyclesPerYear, endedBefore, filterBounds, occurrencesBetween } from "./schedule";
+import { cyclesPerYear, endedBefore } from "./schedule";
 import type { Cycle, PotKind } from "./schemas";
 
 /**
@@ -76,42 +76,4 @@ export function termBudget(
 export function potsThisTerm(pots: BudgetPot[], cycle: Cycle | undefined, today: Day): number[] {
   const termStart = periodAt(cycle, today).start;
   return pots.map((pot) => (endedBefore(pot, today) ? 0 : amountAt(pot.amounts, termStart)));
-}
-
-export interface TermNet {
-  /** Planned income occurrences in the termijn, each at its amount on its day. */
-  incomes: number;
-  oneOffIncomes: number;
-  /** Planned expense occurrences (due days within its bounds) in the termijn. */
-  fixedCosts: number;
-  /** Counted spendings of the termijn (the caller applies the counting rule). */
-  spent: number;
-  /** incomes + oneOffIncomes − fixedCosts − spent; savings accounts stay out. */
-  net: number;
-}
-
-/** Sum of an item's occurrences in `period` (due days within its bounds), each at the amount valid on its day. */
-export function occurrencesIn(item: BudgetItem, period: Period): number {
-  const days = filterBounds(occurrencesBetween(item.cycle, period.start - 1, period.end), item);
-  return sum(days.map((day) => amountAt(item.amounts, day)));
-}
-
-/**
- * Net result of a termijn without savings accounts: what comes in (planned incomes of the termijn plus one-off
- * incomes) minus what goes out (planned fixed costs of the termijn plus the counted spendings). Incomes and fixed costs
- * are the whole termijn (they are planned); spendings are what the caller passes (through today for a running one).
- */
-export function termNet(
-  input: { incomes: BudgetItem[]; expenses: BudgetItem[]; oneOffIncomes: number; spent: number },
-  period: Period,
-): TermNet {
-  const incomes = sum(input.incomes.map((item) => occurrencesIn(item, period)));
-  const fixedCosts = sum(input.expenses.map((item) => occurrencesIn(item, period)));
-  return {
-    incomes,
-    oneOffIncomes: input.oneOffIncomes,
-    fixedCosts,
-    spent: input.spent,
-    net: incomes + input.oneOffIncomes - fixedCosts - input.spent,
-  };
 }

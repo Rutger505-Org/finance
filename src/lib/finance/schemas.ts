@@ -379,6 +379,12 @@ export const settingsSchema = z.strictObject({
     .describe(
       "From this date every spending gets a pot; spendings without one from it are listed as Zonder potje (GET /spendings?withoutPot=true). null = no warnings; omitted on PUT = keep the saved one.",
     ),
+  leftoverAccountId: id
+    .nullable()
+    .optional()
+    .describe(
+      "Savings account that what's over on the current account goes to (overview `current.leftover`); null = none chosen; omitted on PUT = keep the saved one.",
+    ),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -386,6 +392,7 @@ export const defaultSettings: Settings = {
   transfers: [{ name: "Overboeking naar vaste lasten", cycle: { type: "monthly", day: 1 }, amount: "auto" }],
   bufferIban: null,
   potsFrom: null,
+  leftoverAccountId: null,
 };
 
 /** Income ids the transfers take their amount from. */
@@ -593,11 +600,10 @@ export const trendComparisonDto = z.strictObject({
 });
 export const trendDto = z.strictObject({ term: trendComparisonDto, week: trendComparisonDto });
 export const potEstimateDto = z.strictObject({
-  /** Complete termijnen it is based on (running pots the last 6, saving pots the last 12). */
-  terms: z.int().positive(),
-  /** Spent per termijn on average. */
+  /** The complete termijnen it is based on (the last two), oldest first, with what was spent in each. */
+  basis: z.array(periodTotalDto),
+  /** Spent per termijn on average over `basis`, to the cent. */
   average: signedEuros,
-  highest: signedEuros,
   /** The average rounded up to whole euros: suggested amount per termijn. */
   suggested: euros,
   perWeek: signedEuros,

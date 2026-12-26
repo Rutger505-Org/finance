@@ -108,7 +108,8 @@ import {
 } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
 import { counted, countingDate, outingDates } from "@/lib/finance/spending";
-import { estimateTerms, potEstimate, trend, type Comparison, type Trend, type TrendSpending } from "@/lib/finance/trends";
+import { runningReserves, type PotReserve } from "@/lib/finance/leftover";
+import { potEstimate, trend, type Comparison, type Trend, type TrendSpending } from "@/lib/finance/trends";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
 import * as schema from "@/server/db/schema";
@@ -540,6 +541,7 @@ function writeSettings(db: Pick<Db, "insert">, value: Settings) {
     transfers: value.transfers.map((transfer) => ({ ...transfer, amount: normalizeTransferAmount(transfer.amount) })),
     ...(value.bufferIban === undefined ? {} : { bufferIban: value.bufferIban && normalizeIban(value.bufferIban) }),
     ...(value.potsFrom === undefined ? {} : { potsFrom: value.potsFrom }),
+    ...(value.leftoverAccountId === undefined ? {} : { leftoverAccountId: value.leftoverAccountId }),
   };
   db.insert(settings)
     .values({ id: 1, ...set })
@@ -565,7 +567,17 @@ export function createRepository(db: Db) {
 
   function getSettings(): Settings {
     const row = db.select().from(settings).where(eq(settings.id, 1)).get();
-    return row ? { transfers: row.transfers, bufferIban: row.bufferIban, potsFrom: row.potsFrom } : defaultSettings;
+    return row
+      ? { transfers: row.transfers, bufferIban: row.bufferIban, potsFrom: row.potsFrom, leftoverAccountId: row.leftoverAccountId }
+      : defaultSettings;
+  }
+
+  /** 400 when the settings name a savings account for "Over" that doesn't exist. */
+  function assertLeftoverAccount(target: Db | Tx, value: Settings, path = "leftoverAccountId") {
+    const accountId = value.leftoverAccountId;
+    if (accountId === undefined || accountId === null) return;
+    const row = target.select({ id: savingsAccount.id }).from(savingsAccount).where(eq(savingsAccount.id, accountId)).get();
+    if (!row) throw new HttpError(400, `${path}: savings account ${accountId} does not exist`);
   }
 
   /** What is linked to a pot: switching its kind would rewrite balances and "to withdraw" retroactively. */
@@ -1472,6 +1484,24 @@ export function createRepository(db: Db) {
     );
   }
 
+  /**
+   * What the running pots still hold of the termijn of `today`, against a current-account checkpoint: only spendings
+   * paid by the checkpoint (same rule as `toWithdrawAt`) have left the balance; cash ones too, their money left at the
+   * ATM.
+   */
+  function reservesAt(checkpoint: { date: string; time: string | null }, today: Day): PotReserve[] {
+    const cycle = mainIncome(planInput().incomes)?.cycle;
+    const dates = outingDates(db.select({ id: outing.id, date: outing.date }).from(outing).all());
+    const spendings = db
+      .select({ potId: spending.potId, date: spending.date, time: spending.time, outingId: spending.outingId, amount: spending.amount })
+      .from(spending)
+      .where(and(isNotNull(spending.potId), lte(spending.date, checkpoint.date)))
+      .all()
+      .filter((row) => row.date < checkpoint.date || checkpoint.time === null || row.time === null || row.time <= checkpoint.time)
+      .map((row) => ({ potId: row.potId, day: parseDay(countingDate(row, dates)), paid: parseDay(row.date), amount: row.amount }));
+    return runningReserves(activePots().map((row) => potInput(row)), spendings, cycle, today);
+  }
+
   /** Lazily, once: the real scenario's plan, for validating plan links. */
   function lazyPlanInput(): () => PlanInput {
     let cached: PlanInput | undefined;
@@ -2270,7 +2300,7 @@ export function createRepository(db: Db) {
         pots: pots.map((row) => {
           const own = rows.filter((s) => s.potId === row.id);
           const since = firstDay(own, parseDay(row.from));
-          const estimate = potEstimate(own, cycle, today, since, estimateTerms(row.kind));
+          const estimate = potEstimate(own, cycle, today, since);
           return {
             id: row.id,
             name: row.name,
@@ -2278,9 +2308,8 @@ export function createRepository(db: Db) {
             amountPerTerm: toEuros(amountAt(planAmounts(row.amounts), periodAt(cycle, today).start)),
             trend: trendOf(own, since),
             estimate: estimate && {
-              terms: estimate.terms,
-              average: toEuros(estimate.average),
-              highest: toEuros(estimate.highest),
+              basis: estimate.basis.map((t) => ({ start: isoDay(t.start), end: isoDay(t.end), spent: toEuros(t.spent) })),
+              average: toEuros(Math.round(estimate.average)),
               suggested: toEuros(estimate.suggested),
               perWeek: toEuros(estimate.perWeek),
               from: isoDay(estimate.from),
@@ -2525,6 +2554,7 @@ export function createRepository(db: Db) {
     /** Its checkpoints and transfers go with it; the transfers' statement lines are freed. */
     deleteSavingsAccount(id: number): void {
       db.transaction((tx) => {
+        tx.update(settings).set({ leftoverAccountId: null }).where(eq(settings.leftoverAccountId, id)).run();
         tx.delete(balance).where(eq(balance.savingsAccountId, id)).run();
         const transferIds = tx
           .select({ id: savingsTransfer.id })
@@ -2581,6 +2611,7 @@ export function createRepository(db: Db) {
         ),
       );
       assertNotLinked(db, [], [], droppedTransfers(value));
+      assertLeftoverAccount(db, value);
       writeSettings(db, value);
       return getSettings();
     },
@@ -2746,6 +2777,7 @@ export function createRepository(db: Db) {
           }
         }
 
+        assertLeftoverAccount(tx, config.settings, "settings.leftoverAccountId");
         writeSettings(tx, config.settings);
       });
     },
@@ -2760,6 +2792,7 @@ export function createRepository(db: Db) {
           amount: currentBalance.amount,
           date: parseDay(currentBalance.date),
           toWithdraw: toWithdrawAt(currentBalance),
+          reserves: reservesAt(currentBalance, today),
         },
       });
     },

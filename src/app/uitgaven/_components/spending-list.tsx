@@ -11,7 +11,7 @@ import { date, moneyEuros } from "@/lib/format";
 import { spendingHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { SpendingForm, type Lookups } from "./spending-form";
 
 /**
@@ -25,6 +25,9 @@ export function SpendingList({
   editId,
   title = "Alle uitgaven",
   clearHref,
+  potColors = {},
+  missingPot = [],
+  toolbar,
 }: {
   spendings: SpendingDto[];
   lookups: Lookups;
@@ -33,6 +36,12 @@ export function SpendingList({
   title?: string;
   /** Set when the list is filtered: link back to all. */
   clearHref?: string;
+  /** Pot id → its color (`potColors`), for the pot badge. */
+  potColors?: Record<number, string>;
+  /** Spendings that should have a pot but don't (`withoutPot`): an amber badge that opens the editor. */
+  missingPot?: number[];
+  /** Filters under the title. */
+  toolbar?: ReactNode;
 }) {
   const [editing, setEditing] = useState<number | "new" | null>(editId ?? null);
   const [result, setResult] = useState<ActionResult | null>(null);
@@ -68,6 +77,7 @@ export function SpendingList({
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
+        {toolbar}
         {editing === "new" && (
           <div className="space-y-3">
             <p className="text-muted-foreground text-sm">
@@ -87,7 +97,7 @@ export function SpendingList({
             </h3>
             <ul className="divide-y">
               {items.map((spending) => (
-                <li key={spending.id} id={`uitgave-${spending.id}`} className="scroll-mt-4 py-2">
+                <li key={spending.id} id={`uitgave-${spending.id}`} className="group/row hover:bg-muted/50 -mx-2 scroll-mt-4 rounded-md px-2 py-2 transition-colors">
                   {editing === spending.id ? (
                     <SpendingForm
                       spending={spending}
@@ -106,12 +116,20 @@ export function SpendingList({
                             {spending.description}
                           </Link>
                           {spending.potId !== null && (
-                            <span
-                              className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-normal text-emerald-400"
-                              title="Uit dit potje"
-                            >
+                            <span className="bg-muted ml-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-normal" title="Uit dit potje">
+                              <span className="size-1.5 rounded-sm" style={{ background: potColors[spending.potId] ?? "#a3a3a3" }} />
                               {name(lookups.pots, spending.potId) ?? "potje"}
                             </span>
+                          )}
+                          {spending.potId === null && missingPot.includes(spending.id) && (
+                            <button
+                              type="button"
+                              onClick={() => setEditing(spending.id)}
+                              className="ml-2 rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-normal text-amber-400 transition-colors hover:bg-amber-400/30"
+                              title="Potje kiezen"
+                            >
+                              geen potje
+                            </button>
                           )}
                           {spending.cash && <CashMarker className="ml-2" />}
                         </p>
@@ -129,7 +147,7 @@ export function SpendingList({
                       <p className={cn("text-right font-medium tabular-nums", spending.amount < 0 && "text-emerald-400")}>
                         {moneyEuros(spending.amount)}
                       </p>
-                      <div className="col-span-2 flex justify-end gap-1">
+                      <div className="col-span-2 flex justify-end gap-1 transition-opacity sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100">
                         <Button size="sm" variant="outline" onClick={() => setEditing(spending.id)}>
                           Bewerken
                         </Button>

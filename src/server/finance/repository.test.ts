@@ -1747,7 +1747,11 @@ describe("trends and bulk assign", () => {
     const pot = trends.pots.find((p) => p.id === boodschappen.id)!;
     expect(pot.trend.term).toMatchObject({ start: "2026-10-25", through: "2026-10-25", soFar: 30, average: 50.25, difference: -20.25 });
     expect(pot.trend.term.earlier.map((t) => t.spent)).toEqual([40, 60.5]);
-    expect(pot.estimate).toMatchObject({ terms: 2, average: 50.25, suggested: 51, from: "2026-11-25" });
+    expect(pot.estimate).toMatchObject({ average: 50.25, suggested: 51, from: "2026-11-25" });
+    expect(pot.estimate!.basis).toEqual([
+      { start: "2026-08-25", end: "2026-09-24", spent: 40 },
+      { start: "2026-09-25", end: "2026-10-24", spent: 60.5 },
+    ]);
     expect(pot.amountPerTerm).toBe(100);
     expect(trends.pots.find((p) => p.id === vakantie.id)!.estimate).toBeNull();
     expect(trends.total.term.soFar).toBe(330);
@@ -1758,5 +1762,28 @@ describe("trends and bulk assign", () => {
       soFar: 60.5,
       average: 40,
     });
+  });
+
+  test("leftover: free to spend minus what running pots still hold; spendings after the checkpoint stay held", () => {
+    const { boodschappen } = setup();
+    repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+    repository.createSpending({ description: "Supermarkt", amount: 30, date: "2026-10-25", time: "10:00", potId: boodschappen.id }, today);
+    repository.createSpending({ description: "Supermarkt", amount: 20, date: "2026-10-25", time: "15:00", potId: boodschappen.id }, today);
+
+    const current = repository.overview(today).current!;
+    expect(current.reserves).toEqual([{ potId: boodschappen.id, amount: 7000 }]);
+    expect(current.leftover).toBe(current.free - 7000);
+  });
+
+  test("settings: the leftover savings account must exist and is cleared when the account goes", () => {
+    const transfers = repository.getSettings().transfers;
+    expect(() => repository.putSettings({ transfers, leftoverAccountId: 99 })).toThrow("savings account 99 does not exist");
+    const account = repository.createSavingsAccount({ name: "Spaar" }, today);
+    repository.putSettings({ transfers, leftoverAccountId: account.id });
+    expect(repository.getSettings().leftoverAccountId).toBe(account.id);
+    repository.putSettings({ transfers });
+    expect(repository.getSettings().leftoverAccountId).toBe(account.id);
+    repository.deleteSavingsAccount(account.id);
+    expect(repository.getSettings().leftoverAccountId).toBeNull();
   });
 });

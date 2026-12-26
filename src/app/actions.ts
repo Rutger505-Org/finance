@@ -270,6 +270,14 @@ export async function savePotsFrom(potsFrom: string | null) {
   );
 }
 
+/** Only `leftoverAccountId` (savings account for "Over", or null); the other settings stay. */
+export async function saveLeftoverAccount(leftoverAccountId: number | null) {
+  return run(
+    () => repository.putSettings(settingsSchema.parse({ transfers: repository.getSettings().transfers, leftoverAccountId })),
+    "Opgeslagen",
+  );
+}
+
 export async function addBufferWithdrawal(input: unknown) {
   return run(
     () => repository.createBufferWithdrawal(bufferWithdrawalCreate.parse(input), today()),

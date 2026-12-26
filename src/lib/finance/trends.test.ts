@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { isoDay, parseDay } from "./dates";
 import { periodAt } from "./period";
 import type { Cycle } from "./schemas";
-import { earlierTerms, estimateTerms, potEstimate, trend } from "./trends";
+import { earlierTerms, ESTIMATE_TERMS, potEstimate, trend } from "./trends";
 
 const d = parseDay;
 /** Termijnen from the 25th through the 24th. */
@@ -88,31 +88,35 @@ describe("trend", () => {
 });
 
 describe("potEstimate", () => {
-  test("average of the complete termijnen, rounded up to whole euros, applied from the next termijn", () => {
-    const spendings = [s("2026-08-30", 10050), s("2026-09-30", 4000), s("2026-10-26", 99999)];
-    const estimate = potEstimate(spendings, salary, today, d("2026-08-25"), 6)!;
-    expect(estimate).toMatchObject({ terms: 2, average: 7025, highest: 10050, suggested: 7100 });
+  test("average of the last two complete termijnen, rounded up to whole euros, applied from the next termijn", () => {
+    const spendings = [s("2026-07-30", 50000), s("2026-08-30", 10050), s("2026-09-30", 4000), s("2026-10-26", 99999)];
+    const estimate = potEstimate(spendings, salary, today, d("2026-06-25"))!;
+    expect(estimate.basis.map((t) => [isoDay(t.start), t.spent])).toEqual([
+      ["2026-08-25", 10050],
+      ["2026-09-25", 4000],
+    ]);
+    expect(estimate).toMatchObject({ average: 7025, suggested: 7100 });
     expect(isoDay(estimate.from)).toBe("2026-11-25");
     // 30.5 days per termijn on average: 7025 × 7 / 30.5.
     expect(estimate.perWeek).toBe(Math.round((7025 * 7) / 30.5));
   });
 
-  test("only the last `count` termijnen", () => {
-    const spendings = [s("2026-07-30", 50000), s("2026-08-30", 1000), s("2026-09-30", 3000)];
-    expect(potEstimate(spendings, salary, today, d("2026-07-25"), 2)).toMatchObject({ terms: 2, average: 2000 });
+  test("one termijn when only one is complete since `since`", () => {
+    const estimate = potEstimate([s("2026-08-30", 9999), s("2026-09-30", 3000)], salary, today, d("2026-09-25"))!;
+    expect(estimate.basis).toHaveLength(1);
+    expect(estimate).toMatchObject({ average: 3000, suggested: 3000 });
   });
 
   test("empty termijnen count as zero; refunds can't make it negative", () => {
-    expect(potEstimate([s("2026-09-30", 3000)], salary, today, d("2026-08-25"), 6)).toMatchObject({ average: 1500, suggested: 1500 });
-    expect(potEstimate([s("2026-09-30", -3000)], salary, today, d("2026-09-25"), 6)).toMatchObject({ suggested: 0 });
+    expect(potEstimate([s("2026-09-30", 3000)], salary, today, d("2026-08-25"))).toMatchObject({ average: 1500, suggested: 1500 });
+    expect(potEstimate([s("2026-09-30", -3000)], salary, today, d("2026-09-25"))).toMatchObject({ suggested: 0 });
   });
 
   test("null without a complete termijn", () => {
-    expect(potEstimate([s("2026-10-26", 1000)], salary, today, d("2026-10-26"), 6)).toBeNull();
+    expect(potEstimate([s("2026-10-26", 1000)], salary, today, d("2026-10-26"))).toBeNull();
   });
 
-  test("a year for saving pots, recent termijnen for running ones", () => {
-    expect(estimateTerms("saving")).toBe(12);
-    expect(estimateTerms("running")).toBe(6);
+  test("two termijnen by default", () => {
+    expect(ESTIMATE_TERMS).toBe(2);
   });
 });

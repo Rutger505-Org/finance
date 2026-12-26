@@ -5,12 +5,12 @@ import { ResultMessage } from "@/components/issues";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PotDto, ScenarioDto } from "@/lib/finance/schemas";
+import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { PotForm } from "./pot-form";
 
-/** A pot's card: the server-rendered body, swapped for the form while editing. */
+/** A pot's card on its page: the server-rendered body, swapped for the form while editing; deleting goes back to Potjes. */
 export function PotCard({
-  id,
   pot,
   kindLocked,
   title,
@@ -18,8 +18,6 @@ export function PotCard({
   today,
   children,
 }: {
-  /** Anchor for links to the card. */
-  id?: string;
   pot: PotDto;
   /** Spendings or top-ups are linked: its kind can't change. */
   kindLocked: boolean;
@@ -32,6 +30,7 @@ export function PotCard({
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   function remove() {
     if (
@@ -40,11 +39,15 @@ export function PotCard({
       )
     )
       return;
-    startTransition(async () => setResult(await deletePot(pot.id)));
+    startTransition(async () => {
+      const deleted = await deletePot(pot.id);
+      if (deleted.ok) router.push("/potjes");
+      else setResult(deleted);
+    });
   }
 
   return (
-    <Card id={id} className="scroll-mt-4">
+    <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
         <CardTitle>{title}</CardTitle>
         {!editing && (

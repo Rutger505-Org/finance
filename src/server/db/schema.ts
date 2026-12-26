@@ -220,6 +220,8 @@ export const settings = sqliteTable("settings", {
   bufferIban: text("buffer_iban"),
   /** YYYY-MM-DD: from this date every spending should have a pot; null = no warnings. */
   potsFrom: text("pots_from"),
+  /** Savings account that "Over" (money on the current account without a destination) goes to; null = not chosen. */
+  leftoverAccountId: integer("leftover_account_id").references(() => savingsAccount.id, { onDelete: "set null" }),
   updatedAt: timestamps.updatedAt,
 });
 

@@ -313,6 +313,15 @@ describe("buffer transfers", () => {
     expect(o.current?.free).toBe(100000 - 3500 + 4000);
   });
 
+  test("leftover: free to spend minus what the running pots still hold", () => {
+    const o = buildOverview(withBuffer, today, {
+      window: 31,
+      current: { amount: 100000, date: today, reserves: [{ potId: 1, amount: 6600 }, { potId: 2, amount: 6200 }] },
+    });
+    expect(o.current?.reserves).toHaveLength(2);
+    expect(o.current?.leftover).toBe(100000 - 3500 - 12800);
+  });
+
   test("pots without a buffer transfer warn", () => {
     const o = buildOverview({ ...withBuffer, transfers: [withBuffer.transfers[0]] }, today, { window: 31 });
     expect(o.warnings.some((warning) => warning.includes("buffer"))).toBe(true);

@@ -1,6 +1,6 @@
 import { parseDay, type Day } from "./dates";
 import type { Period } from "./period";
-import { startOfWeek } from "./insights";
+import { startOfWeek } from "./weeks";
 
 /** A spending of an outing: its own date and the amount in cents (refunds negative). */
 export interface OutingSpending {

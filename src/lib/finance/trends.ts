@@ -96,12 +96,10 @@ export function trend(
 }
 
 export interface PotEstimate {
-  /** Complete termijnen it is based on. */
-  terms: number;
-  /** Spent per termijn on average over those. */
+  /** The complete termijnen it is based on, oldest first, with what was spent in each. */
+  basis: PeriodTotal[];
+  /** Spent per termijn on average over `basis`, unrounded. */
   average: number;
-  /** The highest termijn among them. */
-  highest: number;
   /** The average rounded up to whole euros: the suggested amount per termijn. */
   suggested: number;
   /** The average per calendar week (×7 ÷ average termijn length), rounded. */
@@ -110,30 +108,30 @@ export interface PotEstimate {
   from: Day;
 }
 
-/** Running pots follow recent habits, saving pots should see a year of irregular purchases. */
-export const estimateTerms = (kind: "running" | "saving"): number => (kind === "running" ? 6 : 12);
+/** The suggestion follows the last two complete termijnen, for every pot kind: recent and easy to check by hand. */
+export const ESTIMATE_TERMS = 2;
 
 /**
- * Suggested amount per termijn from the last `count` complete termijnen (before the one of `today`, none before
- * `since`); null without any. A suggestion only: applying it is a new amount timeline entry from `from`.
+ * Suggested amount per termijn: the average of the last `count` complete termijnen (before the one of `today`, none
+ * before `since`), rounded up to whole euros; null without any. A suggestion only: applying it is a new amount
+ * timeline entry from `from`.
  */
 export function potEstimate(
   spendings: TrendSpending[],
   cycle: Cycle | undefined,
   today: Day,
   since: Day,
-  count: number,
+  count = ESTIMATE_TERMS,
 ): PotEstimate | null {
   const current = periodAt(cycle, today);
   const terms = earlierTerms(cycle, current, since, count);
   if (terms.length === 0) return null;
-  const totals = terms.map((t) => spentIn(spendings, t.start, t.end));
-  const average = totals.reduce((a, b) => a + b, 0) / totals.length;
+  const basis = terms.map((t) => ({ ...t, spent: spentIn(spendings, t.start, t.end) }));
+  const average = basis.reduce((total, t) => total + t.spent, 0) / basis.length;
   const days = terms.reduce((total, t) => total + t.end - t.start + 1, 0) / terms.length;
   return {
-    terms: terms.length,
-    average: Math.round(average),
-    highest: Math.max(...totals),
+    basis,
+    average,
     suggested: Math.max(0, Math.ceil(average / 100) * 100),
     perWeek: Math.round((average * 7) / days),
     from: current.end + 1,

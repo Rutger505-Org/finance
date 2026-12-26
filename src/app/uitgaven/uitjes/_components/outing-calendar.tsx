@@ -1,6 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toYMD, type Day } from "@/lib/finance/dates";
-import { weekday, weekdayNames } from "@/lib/finance/insights";
+import { weekday, weekdayNames } from "@/lib/finance/weeks";
 import { outingCalendar, outingHref, type CalendarChip, type CalendarOuting } from "@/lib/finance/outing-calendar";
 import type { Period } from "@/lib/finance/period";
 import { dateLong, dateRange, money, moneyRounded } from "@/lib/format";

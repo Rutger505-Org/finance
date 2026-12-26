@@ -1,7 +1,7 @@
 import "server-only";
 
 import { parseAmounts } from "@/lib/finance/amounts";
-import { potsThisTerm, termBudget, type BudgetItem, type TermBudget } from "@/lib/finance/budget";
+import { perTerm, potsThisTerm, termBudget, type BudgetItem, type TermBudget } from "@/lib/finance/budget";
 import { parseDay, type Day } from "@/lib/finance/dates";
 import { mainIncome } from "@/lib/finance/period";
 import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
@@ -40,6 +40,9 @@ export const scenarioCycle = (scenarioId: number): Cycle | undefined =>
 export interface ScenarioBudget extends TermBudget {
   /** The scenario's active pots with their amount this termijn (0 once ended). */
   pots: TermBudget["pots"] & { items: { pot: PotDto; amount: number }[] };
+  /** Each active income and expense at its average per termijn (what `incomes` / `fixedCosts` add up). */
+  incomeItems: { item: IncomeDto; amount: number }[];
+  expenseItems: { item: ExpenseDto; amount: number }[];
 }
 
 /**
@@ -65,7 +68,12 @@ export function scenarioBudget(
     today,
   );
   const amounts = potsThisTerm(potItems, cycle, today);
-  return { ...budget, pots: { ...budget.pots, items: pots.map((pot, index) => ({ pot, amount: amounts[index] })) } };
+  return {
+    ...budget,
+    pots: { ...budget.pots, items: pots.map((pot, index) => ({ pot, amount: amounts[index] })) },
+    incomeItems: incomes.map((item) => ({ item, amount: perTerm(incomeItem(item), cycle, today) })),
+    expenseItems: expenses.map((item) => ({ item, amount: perTerm(expenseItem(item), cycle, today) })),
+  };
 }
 
 /** Whether a scenario spreads savings accounts ("Uit spaargeld"); only then do savings show. */

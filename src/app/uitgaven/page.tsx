@@ -1,50 +1,29 @@
-import { CategoryPeriodCard } from "./_components/category-period-card";
-import { FactsCard } from "./_components/facts-card";
-import { OutingsCard } from "./_components/outings-card";
-import { WeeklyCard } from "./_components/weekly-card";
-import { PieChart } from "@/components/charts";
 import { TermijnHeader } from "@/components/pickers";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { assignColors, outingSliceColorKey } from "@/lib/colors";
-import { dayFromYMD, isoDay, parseDay, toYMD, type Day } from "@/lib/finance/dates";
-import {
-  busiestWeekday,
-  categoryComparisons,
-  daysSinceLastSpending,
-  lastOutings,
-  mostExpensiveDay,
-  mostExpensiveOuting,
-  mostVisitedCounterparty,
-  toInsightSpending,
-  weekdayNames,
-  weeklyTotals,
-  type InsightSpending,
-} from "@/lib/finance/insights";
-import { outingTotals, recurringOutings, trendStats } from "@/lib/finance/outing-trend";
-import { outingHref } from "@/lib/finance/outing-calendar";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tooltip } from "@/components/ui/tooltip";
+import { potColors } from "@/lib/colors";
+import { isoDay } from "@/lib/finance/dates";
 import { outingKindTotals, outingTermijnen } from "@/lib/finance/outing-overview";
-import { periodHref, periodRange, selectedPeriod, shiftPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
-import { counted, outingDates, sum } from "@/lib/finance/spending";
+import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
+import { withoutPot } from "@/lib/finance/pots";
 import { termijnSpendings } from "@/lib/finance/spending-overview";
-import { dateLong, money, outingLabel } from "@/lib/format";
+import { money } from "@/lib/format";
 import {
-  CATEGORY_PARAM,
   filterSpendings,
   hasSpendingFilter,
   NONE,
   parseSpendingFilter,
+  spendingFilterParams,
   type SpendingListFilter,
 } from "@/lib/spending-filter";
+import { cn } from "@/lib/utils";
 import { EDIT_PARAM, param, withParams, type SearchParams } from "@/lib/url";
 import { today as getToday, repository } from "@/server/finance";
 import { logger } from "@/server/log";
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { WithoutPotWarning } from "@/app/_components/without-pot-warning";
 import { OutingKindsCard } from "./_components/outing-kinds-card";
 import { SpendingList } from "./_components/spending-list";
-import { OneOffIncomeList } from "./losse-inkomsten/_components/one-off-income-list";
 
 export const dynamic = "force-dynamic";
 
@@ -52,21 +31,24 @@ export const metadata: Metadata = { title: "Uitgaven" };
 
 const log = logger("uitgaven");
 
-const cents = (euros: number) => Math.round(euros * 100);
+const WITHOUT_POT_COLOR = "#fbbf24";
 
-
-const share = (part: number, total: number): string =>
-  total > 0 ? `${((part / total) * 100).toFixed(1).replace(".", ",")}%` : "–";
-
-interface Row {
+interface PotTotal {
   key: string;
-  label: string;
-  amount: number;
+  /** Filter value: a pot id or NONE. */
+  value: string;
+  name: string;
   color: string;
-  href?: string;
-  muted?: boolean;
+  amount: number;
+  count: number;
+  tip: string;
 }
 
+/**
+ * Uitgaven: following the list. Per pot what went out this termijn (click = filter), then the list itself filtered on
+ * pot (chips) and category (`?categorie=`, from elsewhere), then the outings per kind. Pot first: every spending has
+ * one, so that's how the plan is followed.
+ */
 export default async function SpendingPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const todayDay = getToday();
@@ -81,129 +63,101 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     pots: repository.listPots(),
   };
   const allSpendings = repository.listSpendings();
-  // The counting rule (outing spendings in the termijn of the outing's date); excluded categories out of the buckets,
-  // so they add up to the total; the list shows the same spendings as the totals, by payment date.
-  const { spendings, lines, excluded, overview } = termijnSpendings(allSpendings, lookups, range);
-  const incomes = repository.listOneOffIncomes(range);
-  const received = sum(incomes.map((income) => ({ amount: cents(income.amount) })));
-  const { total, outingTotal } = overview;
+  const { spendings, lines, overview } = termijnSpendings(allSpendings, lookups, range);
   const editId = Number(param(params, EDIT_PARAM)) || undefined;
   const filter = parseSpendingFilter((name) => param(params, name));
   const termijnParam = period.start === current.start ? null : isoDay(period.start);
-  const listHref = (changes: Record<string, string> = {}) =>
-    `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: termijnParam, ...changes })}#lijst`;
-  const listTitle = filterTitle(filter, lookups);
+  const listHref = (next: SpendingListFilter) =>
+    `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: termijnParam, ...spendingFilterParams(next) })}#lijst`;
+  const colors = potColors(lookups.pots);
+  const { potsFrom = null } = repository.getSettings();
+  const missing = new Set(withoutPot(spendings, potsFrom).map((s) => s.id));
 
-  // Comparison with earlier termijnen (through today while it's running), per week, outings and fun facts.
-  const isCurrent = period.start === current.start;
-  const insight = counted(allSpendings, lookups.categories)
-    .map((s) => toInsightSpending(s, outingDates(lookups.outings)))
-    .filter((s) => s.day <= todayDay);
-  const asOf = Math.max(period.start, Math.min(todayDay, period.end));
-
-  const categoryName = (id: number | null) =>
-    id === null ? "Geen categorie" : (lookups.categories.find((c) => c.id === id)?.name ?? `#${id}`);
-  // Outing spending per kind, against the termijn before (same buckets as the outing pie).
+  const summary = repository.potsSummary(todayDay, period.start).pots;
+  const totals: PotTotal[] = lookups.pots
+    .map((pot) => {
+      const own = lines.filter((line) => line.potId === pot.id);
+      const term = summary.find((p) => p.id === pot.id)?.selected;
+      const planned = term ? term.contributed + term.toppedUp : 0;
+      return {
+        key: `pot-${pot.id}`,
+        value: String(pot.id),
+        name: pot.name,
+        color: colors.get(pot.id)!,
+        amount: own.reduce((total, line) => total + line.amount, 0),
+        count: own.length,
+        tip: pot.kind === "running" ? `Gepland ${money(Math.round(planned * 100))}, over ${money(Math.round((term?.balance ?? 0) * 100))}` : `Saldo ${money(Math.round((summary.find((p) => p.id === pot.id)?.balance ?? 0) * 100))}`,
+      };
+    })
+    .filter((total) => total.count > 0 || lookups.pots.find((pot) => String(pot.id) === total.value)?.active);
+  const withoutLines = lines.filter((line) => line.potId === null);
+  const withoutTotal: PotTotal = {
+    key: "none",
+    value: NONE,
+    name: "Zonder potje",
+    color: WITHOUT_POT_COLOR,
+    amount: withoutLines.reduce((total, line) => total + line.amount, 0),
+    count: withoutLines.length,
+    tip: missing.size > 0 ? `${missing.size} horen een potje te hebben: klik en kies er per uitgave een` : "Van vóór de potjes",
+  };
+  const rows = [...totals, withoutTotal].filter((row) => row.count > 0 || row.value !== NONE).sort((a, b) => b.amount - a.amount);
+  const max = Math.max(1, ...rows.map((row) => row.amount));
+  const selectedPot = filter.potId === undefined ? undefined : filter.potId === null ? NONE : String(filter.potId);
   const [outingsNow, outingsBefore] = outingTermijnen(allSpendings, lookups, cycle, period, 2);
-  const kindTotals = outingKindTotals(outingsNow, outingsBefore);
-  log.debug("outing kinds", {
-    termijn: range.from,
-    counts: Object.fromEntries(kindTotals.map((t) => [t.kind, t.count])),
-  });
-  // One palette for both pies: their slices in order.
-  const colors = assignColors([
-    ...overview.categories.map((t) => `categorie-${t.id}`),
-    ...overview.outings.map(outingSliceColorKey),
-  ]);
-  const colorOf = (key: string) => colors.get(key)!;
+  log.debug("uitgaven", { termijn: range.from, pot: selectedPot ?? "alle", lines: lines.length });
 
-  const categoryRows: Row[] = overview.categories.map((t) => ({
-    key: `categorie-${t.id}`,
-    label: categoryName(t.id),
-    amount: t.amount,
-    color: colorOf(`categorie-${t.id}`),
-    href: listHref({ [CATEGORY_PARAM]: t.id === null ? NONE : String(t.id) }),
-    muted: t.id === null,
-  }));
-  const outingRows: Row[] = overview.outings.map((o) => ({
-    key: outingSliceColorKey(o),
-    label: outingLabel(o),
-    amount: o.amount,
-    color: colorOf(outingSliceColorKey(o)),
-    href: o.known ? outingHref(o.id) : undefined,
-    muted: !o.known,
-  }));
+  const chip = (label: string, value: string | undefined, warn = false) => {
+    const active = selectedPot === value;
+    return (
+      <Link
+        key={value ?? "all"}
+        href={listHref({ ...filter, potId: value === undefined ? undefined : value === NONE ? null : Number(value) })}
+        aria-current={active ? "true" : undefined}
+        className={cn(
+          "inline-flex h-8 items-center rounded-full border px-3 text-xs transition-colors",
+          active ? "bg-foreground text-background border-foreground" : "hover:border-neutral-500",
+          !active && warn && "text-amber-400",
+        )}
+      >
+        {label}
+      </Link>
+    );
+  };
 
   return (
     <>
       <TermijnHeader cycle={cycle} period={period} current={current} today={todayDay} />
-
-      <WithoutPotWarning />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Uitgegeven: {money(total)}</CardTitle>
-          <CardDescription>
-            {lines.length} {lines.length === 1 ? "uitgave" : "uitgaven"}, per categorie (uitjes inbegrepen) en wat
-            daarvan naar uitjes ging; uitjes tellen in de termijn van hun datum
-            {excluded.count > 0 &&
-              `; ${excluded.count} in uitgesloten categorieën (${money(excluded.amount)}) ${excluded.count === 1 ? "telt" : "tellen"} niet mee`}
-            .
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="grid gap-8 md:grid-cols-2">
-            <PieSection
-              title={`Per categorie: ${money(total)}`}
-              empty="Nog geen uitgaven."
-              rows={categoryRows}
-              total={total}
-            />
-            <PieSection
-              title={`Per uitje: ${money(outingTotal)}`}
-              empty="Geen uitgaven aan uitjes deze termijn."
-              rows={outingRows}
-              total={outingTotal}
-            />
-          </div>
-          <dl className="space-y-1 border-t pt-3 text-sm tabular-nums">
-            <AmountLine label="Uitgegeven" amount={money(total)} />
-            <AmountLine label="Losse inkomsten" amount={`− ${money(received)}`} />
-            <AmountLine label="Netto" amount={money(total - received)} strong />
-          </dl>
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <CategoryPeriodCard
-          isCurrent={isCurrent}
-          categories={categoryComparisons(insight, period, shiftPeriod(cycle, period, -1), asOf, shiftPeriod(cycle, period, -2)).map(
-            ({ id, comparison }) => ({ key: id === null ? "none" : String(id), name: categoryName(id), comparison }),
-          )}
-        />
-        <WeeklyCard weeks={weeklyTotals(insight, asOf)} isCurrent={isCurrent} />
-      </div>
-
-      <OutingKindsCard totals={kindTotals} href={periodHref("/uitgaven/uitjes", period, current)} />
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <OutingsCard {...outingsSummary(lookups.outings, allSpendings, asOf)} />
-        <FactsCard facts={facts(insight, todayDay, nameOf(lookups.counterparties, "Onbekend"))} />
-      </div>
+      <p className="text-muted-foreground -mt-3 text-sm tabular-nums">
+        {money(overview.total)} in {lines.length} {lines.length === 1 ? "uitgave" : "uitgaven"}
+      </p>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Losse inkomsten: {money(received)}</CardTitle>
-          <CardDescription>
-            Geld dat binnenkwam, los van de uitgaven; telt alleen mee in netto. Toevoegen bij{" "}
-            <Link href={periodHref("/uitgaven/losse-inkomsten", period, current)} className="underline">
-              Losse inkomsten
-            </Link>
-            .
-          </CardDescription>
+        <CardHeader className="flex flex-row items-baseline justify-between space-y-0">
+          <CardTitle className="text-base">Per potje</CardTitle>
+          <span className="text-muted-foreground text-xs">klik = lijst filteren</span>
         </CardHeader>
-        <CardContent>
-          <OneOffIncomeList incomes={incomes} counterparties={lookups.counterparties} today={today} />
+        <CardContent className="space-y-0.5 text-sm tabular-nums">
+          {rows.map((row) => {
+            const active = selectedPot === row.value;
+            const faded = selectedPot !== undefined && !active;
+            return (
+              <Tooltip key={row.key} content={<><span className="font-medium">{row.name}</span> <span className="text-muted-foreground">· {row.tip}</span></>} align="end" className="block">
+                <Link
+                  href={listHref({ ...filter, potId: active ? undefined : row.value === NONE ? null : Number(row.value) })}
+                  className={cn("hover:bg-muted/50 -mx-2 grid grid-cols-[9rem_minmax(0,1fr)_6rem] items-center gap-3 rounded-md px-2 py-1.5 transition-colors", active && "bg-muted/60")}
+                >
+                  <span className={cn("flex min-w-0 items-center gap-2", row.value === NONE ? "text-amber-400" : row.amount === 0 && "text-muted-foreground")}>
+                    <span className="size-2 shrink-0 rounded-sm" style={{ background: row.color }} />
+                    <span className="truncate">{row.name}</span>
+                  </span>
+                  <span className="bg-muted h-2 overflow-hidden rounded-full">
+                    <span className="block h-full transition-opacity" style={{ width: `${Math.max(0, (row.amount / max) * 100)}%`, background: row.color, opacity: faded ? 0.35 : 1 }} />
+                  </span>
+                  <span className="text-right">{money(row.amount)}</span>
+                </Link>
+              </Tooltip>
+            );
+          })}
         </CardContent>
       </Card>
 
@@ -212,127 +166,21 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         lookups={lookups}
         today={today}
         editId={editId}
-        title={listTitle}
-        clearHref={hasSpendingFilter(filter) ? listHref() : undefined}
+        title={selectedPot === undefined ? "Uitgaven" : `Uitgaven: ${rows.find((r) => r.value === selectedPot)?.name ?? "potje"}`}
+        clearHref={hasSpendingFilter(filter) ? listHref({}) : undefined}
+        potColors={Object.fromEntries(colors)}
+        missingPot={[...missing]}
+        toolbar={
+          <div role="group" aria-label="Filter op potje" className="flex flex-wrap gap-1.5">
+            {chip("Alle", undefined)}
+            {totals.map((total) => chip(total.name, total.value))}
+            {withoutTotal.count > 0 && chip(`Zonder potje · ${withoutTotal.count}`, NONE, missing.size > 0)}
+          </div>
+        }
       />
+
+      <OutingKindsCard totals={outingKindTotals(outingsNow, outingsBefore)} href={periodHref("/uitgaven/uitjes", period, current)} />
     </>
   );
 }
 
-const nameOf = (list: { id: number; name: string }[], none: string) => (id: number | null) =>
-  id === null ? none : (list.find((item) => item.id === id)?.name ?? `#${id}`);
-
-/** "Uitgaven: Boodschappen · Aboe" for a filtered list. */
-function filterTitle(
-  filter: SpendingListFilter,
-  lookups: Record<"categories" | "counterparties" | "pots", { id: number; name: string }[]>,
-): string {
-  const parts = [
-    filter.categoryId !== undefined && nameOf(lookups.categories, "Geen categorie")(filter.categoryId),
-    filter.counterpartyId !== undefined && nameOf(lookups.counterparties, "Geen tegenrekening")(filter.counterpartyId),
-    filter.potId !== undefined && nameOf(lookups.pots, "Geen potje")(filter.potId),
-  ].filter(Boolean);
-  return parts.length ? `Uitgaven: ${parts.join(" · ")}` : "Alle uitgaven";
-}
-
-function outingsSummary(
-  outings: ReturnType<typeof repository.listOutings>,
-  raw: { outingId: number | null; amount: number }[],
-  today: Day,
-) {
-  const totals = outingTotals(raw);
-  const top = mostExpensiveOuting(outings, totals);
-  return {
-    last: lastOutings(outings, totals, today),
-    mostExpensive: top && { name: top.name, day: top.date === null ? null : parseDay(top.date), total: top.total },
-    recurring: recurringOutings(outings, totals)
-      .map((group) => ({ name: group.name, count: group.points.length, average: trendStats(group.points)!.average }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "nl"))
-      .slice(0, 5),
-  };
-}
-
-function facts(spendings: InsightSpending[], today: Day, counterpartyName: (id: number | null) => string): string[] {
-  const list: string[] = [];
-  const day = mostExpensiveDay(spendings);
-  if (day) list.push(`Duurste dag ooit: ${dateLong(day.day)}, ${money(day.total)}.`);
-  const since = daysSinceLastSpending(spendings, today);
-  if (since !== null) {
-    list.push(
-      since === 0
-        ? "Laatste geboekte uitgave: vandaag."
-        : since === 1
-          ? "Laatste geboekte uitgave: gisteren."
-          : `Laatste geboekte uitgave: ${since} dagen geleden.`,
-    );
-  }
-  const visited = mostVisitedCounterparty(spendings, dayFromYMD(toYMD(today).year, 1, 1), today);
-  if (visited) {
-    list.push(
-      `Vaakst dit jaar: ${counterpartyName(visited.id)}, ${visited.count}× voor ${money(visited.amount)} in totaal.`,
-    );
-  }
-  const weekday = busiestWeekday(spendings);
-  if (weekday) {
-    list.push(`Op ${weekdayNames[weekday.weekday]} geef je het meest uit: ${money(weekday.total)} in totaal.`);
-  }
-  return list;
-}
-
-/** One pie (`rows` as slices, their own colors) with its rows below: share of `total` and amount. */
-function PieSection({ title, empty, rows, total }: { title: string; empty: string; rows: Row[]; total: number }) {
-  return (
-    <section className="flex min-w-0 flex-col items-center gap-4">
-      <h3 className="self-start text-sm font-medium">{title}</h3>
-      {total > 0 && (
-        <PieChart
-          title={title}
-          legend={false}
-          slices={rows.map((row) => ({ key: row.key, label: row.label, value: row.amount, color: row.color }))}
-        />
-      )}
-      {rows.length === 0 ? (
-        <p className="text-muted-foreground self-start text-sm">{empty}</p>
-      ) : (
-        <BucketList rows={rows} total={total} />
-      )}
-    </section>
-  );
-}
-
-function BucketList({ rows, total }: { rows: Row[]; total: number }) {
-  return (
-    <ul className="w-full divide-y text-sm tabular-nums">
-      {rows.map((row) => {
-        const label: ReactNode = (
-          <>
-            <span className="size-3 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-            <span className={row.muted ? "text-muted-foreground truncate" : "truncate"}>{row.label}</span>
-          </>
-        );
-        return (
-          <li key={row.key} className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 py-1.5">
-            {row.href ? (
-              <Link href={row.href} className="flex min-w-0 items-center gap-2 hover:underline">
-                {label}
-              </Link>
-            ) : (
-              <span className="flex min-w-0 items-center gap-2">{label}</span>
-            )}
-            <span className="text-muted-foreground w-14 text-right">{share(row.amount, total)}</span>
-            <span className="w-24 text-right font-medium">{money(row.amount)}</span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function AmountLine({ label, amount, strong }: { label: string; amount: string; strong?: boolean }) {
-  return (
-    <div className={strong ? "flex justify-between gap-4 font-semibold" : "flex justify-between gap-4"}>
-      <dt>{label}</dt>
-      <dd>{amount}</dd>
-    </div>
-  );
-}

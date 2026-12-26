@@ -1,5 +1,6 @@
 import { amountAt, highestFrom, type Amounts } from "./amounts";
 import type { Day } from "./dates";
+import type { PotReserve } from "./leftover";
 import { mainIncome } from "./period";
 import { potsPerTerm, termsPerYear, type PotInput } from "./pots";
 import {
@@ -139,14 +140,18 @@ export interface Overview {
     toWithdraw: number;
     free: number;
     perDay?: number;
+    /** What the running pots still hold of this termijn (see `runningReserves`). */
+    reserves: PotReserve[];
+    /** free − Σ reserves: no destination, goes to the savings account of the settings. Negative = the plan doesn't fit. */
+    leftover: number;
   };
   warnings: string[];
 }
 
 export interface OverviewOptions {
   fixed?: BalanceInput;
-  /** `toWithdraw`: see `Overview.current.toWithdraw`; default 0. */
-  current?: BalanceInput & { toWithdraw?: number };
+  /** `toWithdraw`, `reserves`: see `Overview.current`; default 0 and none. */
+  current?: BalanceInput & { toWithdraw?: number; reserves?: PotReserve[] };
   /** Days of upcoming movements to list. */
   window: number;
 }
@@ -306,7 +311,7 @@ export function movementsBetween(input: PlanInput, after: Day, until: Day): Move
   );
 }
 
-const sum = (movements: Movement[]) => movements.reduce((total, m) => total + m.amount, 0);
+const sum = (items: { amount: number }[]) => items.reduce((total, m) => total + m.amount, 0);
 
 export function buildOverview(input: PlanInput, today: Day, options: OverviewOptions): Overview {
   const warnings: string[] = [];
@@ -399,7 +404,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   }
 
   if (options.current) {
-    const { amount, date, toWithdraw = 0 } = options.current;
+    const { amount, date, toWithdraw = 0, reserves = [] } = options.current;
     const main = mainIncome(input.incomes);
     const periodEnd = main ? nextOccurrence(main.cycle, today) : undefined;
     // Refunds are not counted: that money is already spent on its expense. Pot purchases still to come back
@@ -408,7 +413,8 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
     const additions = movements.filter((m) => m.kind === "income");
     const deductions = movements.filter((m) => m.kind === "transfer" || m.kind === "buffer");
     const free = amount + sum(additions) - sum(deductions) + toWithdraw;
-    overview.current = { balance: amount, date, additions, deductions, toWithdraw, free };
+    const leftover = free - sum(reserves);
+    overview.current = { balance: amount, date, additions, deductions, toWithdraw, free, reserves, leftover };
     if (periodEnd !== undefined) {
       const daysLeft = periodEnd - today;
       Object.assign(overview.current, { periodEnd, daysLeft, perDay: free / daysLeft });
