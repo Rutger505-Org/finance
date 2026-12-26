@@ -9,7 +9,8 @@ import type { Cycle } from "./schemas";
 /**
  * "Over" (`Overview.current.leftover`): money on the current account without a destination, to move to the savings
  * account chosen in the settings. Free to spend minus what the running pots still hold for the rest of the termijn and what the buffer
- * account still misses.
+ * account still misses. It may stay there all termijn, spendings without a pot come off it; only what an earlier termijn
+ * left goes to savings (`leftoverToSave`).
  * When a termijn ends its running pots stop holding money, so their leftovers land in "Over" too. All amounts cents.
  */
 
@@ -35,6 +36,34 @@ export function runningReserves(
     .filter((pot) => !isSaving(pot))
     .map((pot) => ({ potId: pot.id, amount: Math.max(0, potTerm(pot, spendings, cycle, today, term).balance) }))
     .filter((reserve) => reserve.amount > 0);
+}
+
+/** Income booked on or before the balance's day while its planned day is later (paid early, e.g. before a weekend). */
+export interface EarlyIncome {
+  incomeId: number;
+  name: string;
+  /** Planned day. */
+  day: Day;
+  amount: number;
+}
+
+export function earlyIncomes(lines: PlanLine[], day: Day): EarlyIncome[] {
+  const early = new Map<string, EarlyIncome>();
+  for (const { link, day: paid, name, amount } of lines) {
+    if (link.kind !== "income" || link.day <= day || paid > day) continue;
+    const key = `${link.incomeId}:${link.day}`;
+    early.set(key, { incomeId: link.incomeId, name, day: link.day, amount: (early.get(key)?.amount ?? 0) + amount });
+  }
+  return [...early.values()];
+}
+
+/**
+ * The part of the leftover that isn't this termijn's own and so goes to savings. This termijn's own part is what the plan
+ * leaves (`toDivide`) plus extra money in (one-off incomes, taken from savings) minus spendings without a pot, all up to
+ * the balance; it stays available until the termijn ends.
+ */
+export function leftoverToSave(leftover: number, term: { toDivide: number; extra: number; withoutPot: number }): number {
+  return Math.max(0, leftover - Math.max(0, term.toDivide + term.extra - term.withoutPot));
 }
 
 /** An expense whose money is back on the current account while its payment hasn't left yet. */

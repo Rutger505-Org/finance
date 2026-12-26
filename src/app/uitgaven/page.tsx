@@ -98,7 +98,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
     color: WITHOUT_POT_COLOR,
     amount: withoutLines.reduce((total, line) => total + line.amount, 0),
     count: withoutLines.length,
-    tip: missing.size > 0 ? `${missing.size} horen een potje te hebben: klik en kies er per uitgave een` : "Van vóór de potjes",
+    tip: missing.size > 0 ? `${missing.size} ${missing.size === 1 ? "gaat" : "gaan"} van Over af; klik om er een potje bij te kiezen` : "Van vóór de potjes",
   };
   const rows = [...totals, withoutTotal].filter((row) => row.count > 0 || row.value !== NONE).sort((a, b) => b.amount - a.amount);
   const max = Math.max(1, ...rows.map((row) => row.amount));
@@ -106,7 +106,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const [outingsNow, outingsBefore] = outingTermijnen(allSpendings, lookups, cycle, period, 2);
   log.debug("uitgaven", { termijn: range.from, pot: selectedPot ?? "alle", lines: lines.length });
 
-  const chip = (label: string, value: string | undefined, warn = false) => {
+  const chip = (label: string, value: string | undefined) => {
     const active = selectedPot === value;
     return (
       <Link
@@ -116,7 +116,6 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
         className={cn(
           "inline-flex h-8 items-center rounded-full border px-3 text-xs transition-colors",
           active ? "bg-foreground text-background border-foreground" : "hover:border-neutral-500",
-          !active && warn && "text-amber-400",
         )}
       >
         {label}
@@ -174,7 +173,7 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
           <div role="group" aria-label="Filter op potje" className="flex flex-wrap gap-1.5">
             {chip("Alle", undefined)}
             {totals.map((total) => chip(total.name, total.value))}
-            {withoutTotal.count > 0 && chip(`Zonder potje · ${withoutTotal.count}`, NONE, missing.size > 0)}
+            {withoutTotal.count > 0 && chip(`Zonder potje · ${withoutTotal.count}`, NONE)}
           </div>
         }
       />
