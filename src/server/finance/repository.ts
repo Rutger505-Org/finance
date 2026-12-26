@@ -20,7 +20,7 @@ import {
   type TransferLine,
   movementsBetween,
 } from "@/lib/finance/plan";
-import { occurrencesBetween, withinBounds, type Bounds } from "@/lib/finance/schedule";
+import { nextOccurrence, occurrencesBetween, withinBounds, type Bounds } from "@/lib/finance/schedule";
 import {
   defaultSettings,
   linkedIncome,
@@ -138,7 +138,6 @@ const {
   scenario,
   settings,
   spending,
-  standingOrder,
 } = schema;
 
 type Db = BunSQLiteDatabase<typeof schema>;
@@ -1550,6 +1549,39 @@ export function createRepository(db: Db) {
 
   const linesByKey = (keys: string[]) => db.select().from(bookedLine).where(inArray(bookedLine.key, keys)).all();
 
+  /**
+   * Transfers linked to an income that moved less than that income's latest payment, from the booked bank lines up to
+   * `day` only (cents). Judged once the lines run past the transfer's day.
+   */
+  function incomeTransferShortages(day: Day): IncomeTransferShortage[] {
+    const upTo = lte(bookedLine.date, isoDay(day));
+    const last = db.select({ date: sql<string | null>`max(${bookedLine.date})` }).from(bookedLine).where(upTo).get()?.date;
+    if (!last) return [];
+    return planInput().transfers.flatMap((transfer): IncomeTransferShortage[] => {
+      if (typeof transfer.amount !== "object" || !("income" in transfer.amount)) return [];
+      const payment = db
+        .select({ date: bookedLine.planDate, amount: sql<number>`sum(${bookedLine.amount})` })
+        .from(bookedLine)
+        .where(and(eq(bookedLine.planKind, "income"), eq(bookedLine.planIncomeId, transfer.amount.income), upTo))
+        .groupBy(bookedLine.planDate)
+        .orderBy(desc(bookedLine.planDate))
+        .limit(1)
+        .get();
+      if (!payment?.date) return [];
+      const planned = nextOccurrence(transfer.cycle, parseDay(payment.date) - 1);
+      if (parseDay(last) <= planned) return [];
+      const moved = db
+        .select({ amount: sql<number>`coalesce(-sum(${bookedLine.amount}), 0)` })
+        .from(bookedLine)
+        .where(
+          and(eq(bookedLine.planKind, "transfer"), eq(bookedLine.planTransfer, transfer.name), eq(bookedLine.planDate, isoDay(planned)), upTo),
+        )
+        .get()!.amount;
+      if (moved >= payment.amount) return [];
+      return [{ name: transfer.name, account: transfer.account ?? "fixed", day: planned, received: payment.amount, moved, missing: payment.amount - moved }];
+    });
+  }
+
   /** Lazily, once: the real scenario's plan, for validating plan links. */
   function lazyPlanInput(): () => PlanInput {
     let cached: PlanInput | undefined;
@@ -2883,6 +2915,11 @@ export function createRepository(db: Db) {
           toPay,
           reserves: reservesAt(currentBalance, today),
           toBuffer,
+          toFixed: checkpoint
+            ? incomeTransferShortages(checkpoint.day)
+                .filter((item) => item.account === "fixed")
+                .reduce((total, item) => total + item.missing, 0)
+            : 0,
         },
       });
     },
@@ -2890,37 +2927,9 @@ export function createRepository(db: Db) {
     periodCycle(): Cycle | undefined {
       return mainIncome(planInput().incomes)?.cycle;
     },
-    /**
-     * Transfers whose standing order at the bank is off: its amount as last known (the first line booked on the latest
-     * occurrence, later ones are manual additions; or what was confirmed since) differs from the next planned amount.
-     * Transfers without booked lines or a confirmation are unknown and left out.
-     */
-    standingOrderChanges(today: Day): StandingOrderChange[] {
-      const confirmed = new Map(db.select().from(standingOrder).all().map((row) => [row.transfer, row]));
-      return resolveTransfers(planInput(), today).flatMap((transfer) => {
-        const line = db
-          .select({ amount: bookedLine.amount, date: bookedLine.date })
-          .from(bookedLine)
-          .where(and(eq(bookedLine.planKind, "transfer"), eq(bookedLine.planTransfer, transfer.name)))
-          .orderBy(desc(bookedLine.planDate), asc(bookedLine.date), sql`${bookedLine}.rowid`)
-          .limit(1)
-          .get();
-        const row = confirmed.get(transfer.name);
-        const known = row && (!line || row.date >= line.date) ? row.amount : line ? -line.amount : null;
-        if (known === null || transfer.amount === 0 || known === transfer.amount) return [];
-        return [{ name: transfer.name, account: transfer.account, next: transfer.next, known, amount: transfer.amount }];
-      });
-    },
-    /** The standing order of a transfer is set to its next planned amount. */
-    confirmStandingOrder(name: string, today: Day) {
-      const transfer = resolveTransfers(planInput(), today).find((item) => item.name === name);
-      if (!transfer) throw new HttpError(404, `transfer "${name}" does not exist`);
-      const values = { amount: transfer.amount, date: isoDay(today) };
-      db.insert(standingOrder)
-        .values({ transfer: name, ...values })
-        .onConflictDoUpdate({ target: standingOrder.transfer, set: values })
-        .run();
-      log.info("standing order confirmed", { next: isoDay(transfer.next) });
+    /** Income transfers that still miss money today; see `incomeTransferShortages`. */
+    incomeTransferShortages(today: Day): IncomeTransferShortage[] {
+      return incomeTransferShortages(today);
     },
     /** Resolved transfers in their saved order. */
     transfers(today: Day): TransferLine[] {
@@ -2929,13 +2938,14 @@ export function createRepository(db: Db) {
   };
 }
 
-/** A standing order at the bank to change from `known` to `amount` (cents) before `next`. */
-export interface StandingOrderChange {
+/** An income transfer that moved `moved` of the `received` income (cents) on or around its planned `day`. */
+export interface IncomeTransferShortage {
   name: string;
   account: TransferLine["account"];
-  next: Day;
-  known: number;
-  amount: number;
+  day: Day;
+  received: number;
+  moved: number;
+  missing: number;
 }
 
 export type Repository = ReturnType<typeof createRepository>;

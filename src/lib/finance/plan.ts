@@ -146,7 +146,9 @@ export interface Overview {
     reserves: PotReserve[];
     /** What the buffer account misses as of the balance and no planned transfer brings: still to be moved there. */
     toBuffer: number;
-    /** free − Σ reserves − toBuffer: no destination, goes to the savings account of the settings. Negative = the plan doesn't fit. */
+    /** Received income as of the balance that its transfer to the fixed-costs account didn't move yet. */
+    toFixed: number;
+    /** free − Σ reserves − toBuffer − toFixed: no destination, goes to the savings account of the settings. Negative = the plan doesn't fit. */
     leftover: number;
   };
   warnings: string[];
@@ -154,8 +156,8 @@ export interface Overview {
 
 export interface OverviewOptions {
   fixed?: BalanceInput;
-  /** `toWithdraw`, `toPay`, `reserves`, `toBuffer`: see `Overview.current`; default 0 and none. */
-  current?: BalanceInput & { toWithdraw?: number; toPay?: ToPay[]; reserves?: PotReserve[]; toBuffer?: number };
+  /** `toWithdraw`, `toPay`, `reserves`, `toBuffer`, `toFixed`: see `Overview.current`; default 0 and none. */
+  current?: BalanceInput & { toWithdraw?: number; toPay?: ToPay[]; reserves?: PotReserve[]; toBuffer?: number; toFixed?: number };
   /** Days of upcoming movements to list. */
   window: number;
 }
@@ -408,7 +410,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   }
 
   if (options.current) {
-    const { amount, date, toWithdraw = 0, toPay = [], reserves = [], toBuffer = 0 } = options.current;
+    const { amount, date, toWithdraw = 0, toPay = [], reserves = [], toBuffer = 0, toFixed = 0 } = options.current;
     const main = mainIncome(input.incomes);
     const periodEnd = main ? nextOccurrence(main.cycle, today) : undefined;
     // Refunds are not counted: that money is already spent on its expense, or still has to be (`toPay`). Pot purchases still to come back
@@ -417,8 +419,8 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
     const additions = movements.filter((m) => m.kind === "income");
     const deductions = movements.filter((m) => m.kind === "transfer" || m.kind === "buffer");
     const free = amount + sum(additions) - sum(deductions) + toWithdraw - sum(toPay);
-    const leftover = free - sum(reserves) - toBuffer;
-    overview.current = { balance: amount, date, additions, deductions, toWithdraw, toPay, free, reserves, toBuffer, leftover };
+    const leftover = free - sum(reserves) - toBuffer - toFixed;
+    overview.current = { balance: amount, date, additions, deductions, toWithdraw, toPay, free, reserves, toBuffer, toFixed, leftover };
     if (periodEnd !== undefined) {
       const daysLeft = periodEnd - today;
       Object.assign(overview.current, { periodEnd, daysLeft, perDay: free / daysLeft });

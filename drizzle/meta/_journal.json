@@ -176,6 +176,13 @@
       "when": 1798325021098,
       "tag": "0024_standing_order",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798327446528,
+      "tag": "0025_drop_standing_order",
+      "breakpoints": true
     }
   ]
 }
