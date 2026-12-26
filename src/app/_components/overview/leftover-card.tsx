@@ -108,6 +108,14 @@ export function LeftoverCard({
       tip: "Hoort bij je spaarpotjes, maar staat nog niet op de bufferrekening.",
     });
   }
+  if (current.toFixed > 0) {
+    rows.push({
+      label: "Nog naar vaste lasten",
+      amount: -current.toFixed,
+      sign: true,
+      tip: "Binnengekomen inkomen dat volgens je afschriften nog niet helemaal is overgeboekt.",
+    });
+  }
   const over = current.leftover;
   return (
     <Card>

@@ -54,6 +54,7 @@ export function serializeOverview(o: Overview) {
           perDay: o.current.perDay === undefined ? null : euros(o.current.perDay),
           reserves: o.current.reserves.map((r) => ({ potId: r.potId, amount: euros(r.amount) })),
           toBuffer: euros(o.current.toBuffer),
+          toFixed: euros(o.current.toFixed),
           leftover: euros(o.current.leftover),
         }
       : null,

@@ -26,7 +26,7 @@ import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import { scenarioBudget, scenarioCycle, usesSavings } from "@/server/finance/budget";
-import type { StandingOrderChange } from "@/server/finance/repository";
+import type { IncomeTransferShortage, StandingOrderChange } from "@/server/finance/repository";
 import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
 import type { Metadata } from "next";
@@ -168,6 +168,7 @@ function RealOverview({
             leftoverAccount: savingsAccounts.find((a) => a.id === settings.leftoverAccountId) ?? null,
             savingsAccounts,
             buffer: repository.potsSummary(today).buffer,
+            incomeTransfers: repository.incomeTransferShortages(today),
             standingOrders: repository.standingOrderChanges(today),
             toDivide: budget.toDivide,
             checks,
@@ -260,6 +261,7 @@ function todos(input: {
   leftoverAccount: { id: number; name: string } | null;
   savingsAccounts: { id: number; name: string }[];
   buffer: PotsSummaryDto["buffer"];
+  incomeTransfers: IncomeTransferShortage[];
   standingOrders: StandingOrderChange[];
   toDivide: number;
   checks: CheckpointCheck[];
@@ -312,6 +314,27 @@ function todos(input: {
               Naar de bufferrekening
             </Link>
           </p>
+        </div>
+      ),
+    });
+  }
+
+  for (const transfer of input.incomeTransfers) {
+    const account = accountLabel[transfer.account].toLowerCase();
+    list.push({
+      key: `income-transfer-${transfer.name}`,
+      text: `${money(transfer.missing)} overboeken naar de ${account} (${transfer.name})`,
+      action: "Overboeken",
+      body: (
+        <div className="space-y-2">
+          <TooltipRows
+            rows={[
+              { label: "Binnengekomen", value: money(transfer.received) },
+              { label: `Overgeboekt rond ${date(transfer.day)}`, value: money(transfer.moved) },
+              { label: "Over te boeken", value: money(transfer.missing), strong: true },
+            ]}
+          />
+          <p className="text-muted-foreground">Uit je geboekte bankregels. Zodra de rest geboekt is, gaat dit weg.</p>
         </div>
       ),
     });
