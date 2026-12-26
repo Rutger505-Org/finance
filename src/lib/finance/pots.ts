@@ -289,3 +289,37 @@ export function withoutPot<T extends { potId: number | null; date: string }>(spe
   if (potsFrom === null) return [];
   return spendings.filter((s) => s.potId === null && s.date >= potsFrom);
 }
+
+/** Share of `term` gone by at the end of `today`: 0 before it, 1 once it's over. The schedule marker of a running pot. */
+export function termShare(term: Period, today: Day): number {
+  if (today < term.start) return 0;
+  if (today >= term.end) return 1;
+  return (today - term.start + 1) / (term.end - term.start + 1);
+}
+
+/**
+ * A running pot against its schedule (the budget spread evenly over the termijn): what should be spent by `today`,
+ * and the difference. Positive `difference` = spent less than the schedule.
+ */
+export function potSchedule(planned: number, spent: number, term: Period, today: Day): { scheduled: number; difference: number } {
+  const scheduled = Math.round(planned * termShare(term, today));
+  return { scheduled, difference: scheduled - spent };
+}
+
+/**
+ * Pot to prefill for a spending without one: the pot of the latest earlier spending at the same counterparty (dates
+ * YYYY-MM-DD), if that pot is still in `potIds`; null otherwise. A suggestion only, the user confirms it.
+ */
+export function suggestPot(
+  target: { id: number; counterpartyId: number | null },
+  spendings: { id: number; date: string; counterpartyId: number | null; potId: number | null }[],
+  potIds: Set<number>,
+): number | null {
+  if (target.counterpartyId === null) return null;
+  let best: { date: string; potId: number } | null = null;
+  for (const s of spendings) {
+    if (s.id === target.id || s.counterpartyId !== target.counterpartyId || s.potId === null || !potIds.has(s.potId)) continue;
+    if (!best || s.date > best.date) best = { date: s.date, potId: s.potId };
+  }
+  return best?.potId ?? null;
+}

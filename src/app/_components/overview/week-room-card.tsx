@@ -1,6 +1,7 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { dayRangeLabel, moneyEuros } from "@/lib/format";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tooltip, TooltipRows } from "@/components/ui/tooltip";
 import { parseDay, type Day } from "@/lib/finance/dates";
+import { dayRangeLabel, moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 
@@ -8,37 +9,97 @@ export interface WeekRoom {
   id: number;
   name: string;
   href: string;
-  /** Available this week with rollover (`PotWeek.available`). */
-  available: number;
+  color: string;
+  /** This calendar week, with rollover (`PotWeek`). */
+  week: { budget: number; spent: number; available: number };
+  /** Number of the week in the termijn (1-based) and how many there are. */
+  weekNumber: number;
+  weeks: number;
+  /** Current termijn: budget, spent, still in the pot. */
+  planned: number;
+  spent: number;
+  left: number;
+  /** What the schedule says should be spent by today (`potSchedule`). */
+  scheduled: number;
 }
 
-/** This week's room in the running pots: what is still available per pot this calendar week, and together. */
-export function WeekRoomCard({ pots, week, today }: { pots: WeekRoom[]; week: { start: string; end: string } | null; today: Day }) {
-  const total = Math.round(pots.reduce((sum, pot) => sum + pot.available * 100, 0)) / 100;
+const total = (values: number[]) => Math.round(values.reduce((sum, value) => sum + value * 100, 0)) / 100;
+
+/**
+ * Hero: what's still free in the running pots this week and this termijn, per pot with its termijn bar and the
+ * schedule marker (where an even spread would be today). Hover on a pot: how this week's room is built.
+ */
+export function WeekRoomCard({ pots, week, share, today }: { pots: WeekRoom[]; week: { start: string; end: string } | null; share: number; today: Day }) {
+  const weekTotal = total(pots.map((pot) => pot.week.available));
+  const termTotal = total(pots.map((pot) => pot.left));
   return (
     <Card>
-      <CardHeader>
-        <CardDescription>
-          Nog deze week in lopende potjes{week && ` (${dayRangeLabel(parseDay(week.start), parseDay(week.end), today)})`}
-        </CardDescription>
-        <CardTitle className={cn("text-4xl tabular-nums", total < 0 && "text-red-400")}>{moneyEuros(total)}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2 text-sm">
-        <ul className="divide-y tabular-nums">
-          {pots.map((pot) => (
-            <li key={pot.id} className="flex justify-between gap-3 py-1.5">
-              <Link href={pot.href} className="truncate hover:underline">
-                {pot.name}
-              </Link>
-              <span className={cn(pot.available < 0 && "text-red-400")}>{moneyEuros(pot.available)}</span>
-            </li>
-          ))}
+      <CardContent className="space-y-4 pt-6">
+        <div className="flex flex-wrap gap-x-8 gap-y-2">
+          <div>
+            <p className="text-muted-foreground text-sm">
+              Nog deze week{week && ` · ${dayRangeLabel(parseDay(week.start), parseDay(week.end), today)}`}
+            </p>
+            <p className={cn("text-4xl font-semibold tabular-nums", weekTotal < 0 && "text-red-400")}>{moneyEuros(weekTotal)}</p>
+          </div>
+          <div>
+            <p className="text-muted-foreground text-sm">Nog deze termijn</p>
+            <p className={cn("text-muted-foreground text-4xl font-semibold tabular-nums", termTotal < 0 && "text-red-400")}>{moneyEuros(termTotal)}</p>
+          </div>
+        </div>
+        <ul className="space-y-1 text-sm tabular-nums">
+          {pots.map((pot) => {
+            const carried = Math.round((pot.week.available - pot.week.budget + pot.week.spent) * 100) / 100;
+            return (
+              <li key={pot.id}>
+                <Tooltip
+                  side="bottom"
+                  className="block"
+                  content={
+                    <>
+                      <span className="block font-medium">
+                        {pot.name} · week {pot.weekNumber} van {pot.weeks}
+                      </span>
+                      <TooltipRows
+                        rows={[
+                          { label: "Budget deze week", value: moneyEuros(pot.week.budget) },
+                          ...(carried !== 0
+                            ? [{ label: carried > 0 ? "Over uit vorige weken" : "Tekort uit vorige weken", value: `${carried > 0 ? "+" : "−"} ${moneyEuros(Math.abs(carried))}` }]
+                            : []),
+                          { label: "Uitgegeven deze week", value: `− ${moneyEuros(pot.week.spent)}` },
+                          { label: "Termijn: uitgegeven / schema", value: `${moneyEuros(pot.spent)} / ${moneyEuros(pot.scheduled)}` },
+                        ]}
+                      />
+                    </>
+                  }
+                >
+                  <Link href={pot.href} className="hover:bg-muted/50 -mx-2 block space-y-1.5 rounded-md px-2 py-2 transition-colors">
+                    <span className="flex justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="size-2 shrink-0 rounded-sm" style={{ background: pot.color }} />
+                        <span className="truncate">{pot.name}</span>
+                      </span>
+                      <span>
+                        <span className={cn("font-semibold", pot.week.available < 0 && "text-red-400")}>{moneyEuros(pot.week.available)}</span>{" "}
+                        <span className="text-muted-foreground">deze week · {moneyEuros(pot.left)} termijn</span>
+                      </span>
+                    </span>
+                    <span className="bg-muted relative block h-1.5 rounded-full">
+                      <span
+                        className="block h-full rounded-full"
+                        style={{ width: `${Math.min(100, pot.planned > 0 ? (pot.spent / pot.planned) * 100 : 0)}%`, background: pot.color }}
+                      />
+                      <span className="bg-foreground absolute -top-[3px] h-3 w-0.5" style={{ left: `${share * 100}%` }} />
+                    </span>
+                  </Link>
+                </Tooltip>
+              </li>
+            );
+          })}
         </ul>
-        <p className="text-muted-foreground">
-          Wat een week over is, schuift door naar de volgende; aan het eind van de termijn vervalt het.{" "}
-          <Link href="/potjes" className="underline">
-            Potjes
-          </Link>
+        <p className="text-muted-foreground text-xs">
+          Streep = waar je volgens schema zou zitten. Wat een week over is schuift door; aan het eind van de termijn gaat
+          het naar Over.
         </p>
       </CardContent>
     </Card>

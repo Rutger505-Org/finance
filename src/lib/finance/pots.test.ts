@@ -7,9 +7,12 @@ import {
   potsPerTerm,
   potSummary,
   potTerm,
+  potSchedule,
   potWeeks,
   savingPotStarts,
+  suggestPot,
   termsBetween,
+  termShare,
   termsPerYear,
   termWeeks,
   toWithdraw,
@@ -367,5 +370,35 @@ describe("planned vs actual per termijn", () => {
   test("a pot starting later in the current termijn has no budget there yet", () => {
     const starting = { ...uitgaan, from: d("2026-11-20") };
     expect(potSummary(starting, [], salary, today).current).toMatchObject({ contributed: 0, balance: 0 });
+  });
+});
+
+describe("termShare / potSchedule", () => {
+  const term = { start: d("2026-12-24"), end: d("2027-01-23") };
+  test("share of the termijn through today, 0 before and 1 after", () => {
+    expect(termShare(term, d("2027-01-08"))).toBeCloseTo(16 / 31);
+    expect(termShare(term, d("2026-12-01"))).toBe(0);
+    expect(termShare(term, d("2027-02-01"))).toBe(1);
+  });
+  test("what should be spent by today and how far under it", () => {
+    expect(potSchedule(10000, 3800, term, d("2027-01-08"))).toEqual({ scheduled: 5161, difference: 1361 });
+    expect(potSchedule(14000, 7400, term, d("2027-01-08")).difference).toBe(7226 - 7400);
+  });
+});
+
+describe("suggestPot", () => {
+  const history = [
+    { id: 1, date: "2026-10-01", counterpartyId: 7, potId: 2 },
+    { id: 2, date: "2026-10-05", counterpartyId: 7, potId: 3 },
+    { id: 3, date: "2026-10-06", counterpartyId: 8, potId: 2 },
+    { id: 4, date: "2026-10-07", counterpartyId: 7, potId: null },
+  ];
+  test("the latest pot at the same counterparty", () => {
+    expect(suggestPot({ id: 4, counterpartyId: 7 }, history, new Set([2, 3]))).toBe(3);
+  });
+  test("skips pots that are gone; null without a counterparty or history", () => {
+    expect(suggestPot({ id: 4, counterpartyId: 7 }, history, new Set([2]))).toBe(2);
+    expect(suggestPot({ id: 9, counterpartyId: null }, history, new Set([2, 3]))).toBeNull();
+    expect(suggestPot({ id: 9, counterpartyId: 99 }, history, new Set([2, 3]))).toBeNull();
   });
 });

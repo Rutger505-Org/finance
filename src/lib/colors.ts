@@ -76,3 +76,10 @@ export const HEAT_CLASSES = [
   "bg-green-500/45",
   "bg-green-500/60",
 ];
+
+/** One color per pot, by id order, so a pot looks the same on every page whatever else is shown. */
+export function potColors(pots: { id: number }[]): Map<number, string> {
+  const ids = [...new Set(pots.map((pot) => pot.id))].sort((a, b) => a - b);
+  const colors = assignColors(ids.map(String));
+  return new Map(ids.map((id) => [id, colors.get(String(id))!]));
+}

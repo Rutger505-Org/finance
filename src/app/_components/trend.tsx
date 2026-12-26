@@ -1,6 +1,6 @@
 import { MultiLineChart, TermijnChart } from "@/components/charts";
 import { parseDay, type Day } from "@/lib/finance/dates";
-import { weekdayNames } from "@/lib/finance/insights";
+import { weekdayNames } from "@/lib/finance/weeks";
 import type { TrendComparisonDto, TrendDto } from "@/lib/finance/schemas";
 import { dateCompact, dayRangeLabel, moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
