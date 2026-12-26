@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `leftover_account_id` integer REFERENCES savings_account(id);
