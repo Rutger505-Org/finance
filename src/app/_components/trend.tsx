@@ -1,4 +1,4 @@
-import { MultiLineChart, TermijnChart } from "@/components/charts";
+import { MultiLineChart } from "@/components/charts";
 import { parseDay, type Day } from "@/lib/finance/dates";
 import { weekdayNames } from "@/lib/finance/weeks";
 import type { TrendComparisonDto, TrendDto } from "@/lib/finance/schemas";
@@ -74,32 +74,6 @@ export function TrendLines({ trend, isCurrent, className }: { trend: TrendDto; i
         />
       )}
     </div>
-  );
-}
-
-/** Spent per termijn: the earlier ones in full and the chosen one so far, one line per series. */
-export function TrendTermChart({
-  title,
-  series,
-  today,
-}: {
-  title: string;
-  series: { key: string; label: string; trend: TrendDto }[];
-  today: Day;
-}) {
-  const longest = series.reduce((a, b) => (b.trend.term.earlier.length > a.trend.term.earlier.length ? b : a));
-  const periods = [...longest.trend.term.earlier, longest.trend.term].map((p) => ({ start: parseDay(p.start), end: parseDay(p.end) }));
-  const values = (trend: TrendDto) => {
-    const own = [...trend.term.earlier.map((t) => t.spent), trend.term.soFar].map(cents);
-    return [...Array<number>(periods.length - own.length).fill(0), ...own];
-  };
-  return (
-    <TermijnChart
-      title={title}
-      periods={periods}
-      today={today}
-      series={series.map((s) => ({ key: s.key, label: s.label, values: values(s.trend) }))}
-    />
   );
 }
 

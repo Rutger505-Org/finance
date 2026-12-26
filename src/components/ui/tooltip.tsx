@@ -11,15 +11,18 @@ export function Tooltip({
   side = "top",
   align = "start",
   className,
+  as: Wrapper = "span",
 }: {
   content: ReactNode;
   children: ReactNode;
   side?: "top" | "bottom";
   align?: "start" | "end";
   className?: string;
+  /** `div` when the trigger holds block content. */
+  as?: "span" | "div";
 }) {
   return (
-    <span className={cn("group/tip relative", className)} tabIndex={0}>
+    <Wrapper className={cn("group/tip relative", className)} tabIndex={0}>
       {children}
       <span
         role="tooltip"
@@ -31,7 +34,7 @@ export function Tooltip({
       >
         {content}
       </span>
-    </span>
+    </Wrapper>
   );
 }
 

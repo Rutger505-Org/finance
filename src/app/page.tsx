@@ -6,7 +6,7 @@ import { PlanCard } from "@/app/_components/overview/plan-card";
 import { PotsCard, type PotRow } from "@/app/_components/overview/pots-card";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
 import { WeekRoomCard, type WeekRoom } from "@/app/_components/overview/week-room-card";
-import { weekOf } from "@/app/potjes/planned-actual";
+import { weekOf } from "@/app/potjes/pot-weeks";
 import { ACCOUNT_PARAM, CASH_KEY, accountKey } from "@/app/saldo/_components/types";
 import { ScenarioPicker, TermijnHeader } from "@/components/pickers";
 import { Card, CardDescription, CardHeader } from "@/components/ui/card";

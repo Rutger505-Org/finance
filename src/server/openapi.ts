@@ -243,7 +243,7 @@ function potPaths() {
       get: {
         tags: ["Trends"],
         summary:
-          "Like with like: the termijn of `date` so far against up to `terms` earlier termijnen up to the same day of the termijn (whole termijnen once it's over), and its calendar week so far against up to `weeks` earlier weeks up to the same weekday. For all spending as Uitgaven counts it (`total`), without saving-pot spendings (`daily`) and per pot (every linked spending, history included), with each pot's suggested amount per termijn (average of its last 6 (running) or 12 (saving) complete termijnen, rounded up to whole euros; apply with PATCH /pots/{id} `{ amountPerTerm, amountFrom: estimate.from }`). Periods before the first data don't count.",
+          "Like with like: the termijn of `date` so far against up to `terms` earlier termijnen up to the same day of the termijn (whole termijnen once it's over), and its calendar week so far against up to `weeks` earlier weeks up to the same weekday. For all spending as Uitgaven counts it (`total`), without saving-pot spendings (`daily`) and per pot (every linked spending, history included), with each pot's suggested amount per termijn (average of its last 2 complete termijnen, rounded up to whole euros, with the termijnen it comes from in `basis`; apply with PATCH /pots/{id} `{ amountPerTerm, amountFrom: estimate.from }`). Periods before the first data don't count.",
         parameters: [
           { name: "date", in: "query", schema: { type: "string", format: "date" }, description: "Any day in the termijn to compare; default today" },
           { name: "terms", in: "query", schema: { type: "integer", minimum: 1, maximum: 24 }, description: "Earlier termijnen, default 6" },
@@ -370,17 +370,17 @@ export function openApiDocument() {
           tags: ["Config"],
           summary: "Replace settings, incomes, expenses and pots",
           description:
-            "Items with an id update that record, items without one are created, records missing from the document are deleted. Incomes, expenses and pots come with their `amounts` timeline; an item may give the one-amount shortcut (`amount`, pots `amountPerTerm`) instead. Without `pots` the pots stay as they are (a deleted pot's spendings lose it); without `settings.bufferIban` or `settings.potsFrom` the saved one stays; a pot without `kind` keeps its kind (new: saving), a kind change with linked spendings or top-ups is a 409, dropping a pot with top-ups too. Balances are not touched.",
+            "Items with an id update that record, items without one are created, records missing from the document are deleted. Incomes, expenses and pots come with their `amounts` timeline; an item may give the one-amount shortcut (`amount`, pots `amountPerTerm`) instead. Without `pots` the pots stay as they are (a deleted pot's spendings lose it); without `settings.bufferIban`, `settings.potsFrom` or `settings.leftoverAccountId` the saved one stays; a pot without `kind` keeps its kind (new: saving), a kind change with linked spendings or top-ups is a 409, dropping a pot with top-ups too. Balances are not touched.",
           requestBody: body("Config"),
           responses: { "200": ok("Config"), ...errors },
         },
       },
       "/api/v1/settings": {
-        get: { tags: ["Settings"], summary: "Transfer settings, the buffer account's IBAN and the pot model's start date (`potsFrom`)", responses: { "200": ok("Settings") } },
+        get: { tags: ["Settings"], summary: "Transfer settings, the buffer account's IBAN, the pot model's start date (`potsFrom`) and the leftover savings account (`leftoverAccountId`)", responses: { "200": ok("Settings") } },
         put: {
           tags: ["Settings"],
           summary:
-            "Replace the transfer settings. A transfer's `amount` is `auto`, euros, an amount timeline (`[{ from, amount }]`, a fixed amount that changes from a date; one that never changes is stored as euros) or `{ income }`. Its `account` is `fixed` (default) or `buffer`; `auto` on a buffer transfer is the active saving pots' contributions per termijn, spread over the auto buffer transfers. `bufferIban` and `potsFrom` omitted keep the saved ones.",
+            "Replace the transfer settings. A transfer's `amount` is `auto`, euros, an amount timeline (`[{ from, amount }]`, a fixed amount that changes from a date; one that never changes is stored as euros) or `{ income }`. Its `account` is `fixed` (default) or `buffer`; `auto` on a buffer transfer is the active saving pots' contributions per termijn, spread over the auto buffer transfers. `bufferIban`, `potsFrom` and `leftoverAccountId` omitted keep the saved ones; `leftoverAccountId` must be an existing savings account (400), deleting that account clears it.",
           requestBody: body("Settings"),
           responses: { "200": ok("Settings"), ...errors },
         },

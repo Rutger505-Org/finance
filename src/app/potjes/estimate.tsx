@@ -2,6 +2,8 @@ import { currentAmount } from "@/lib/amount-timeline";
 import { parseDay } from "@/lib/finance/dates";
 import type { PotEstimateDto, PotDto } from "@/lib/finance/schemas";
 import { dateRange, dateYear, moneyEuros } from "@/lib/format";
+import { hintClass, Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { EstimateApply } from "./estimate-apply";
 
 /** "(€ 110,20 + € 96,40) ÷ 2 = € 103,30": how the suggestion's average comes about. */
@@ -63,5 +65,29 @@ export function PotEstimate({ pot, estimate }: { pot: PotDto; estimate: PotEstim
         <p className="text-muted-foreground">Het geplande bedrag is al gelijk aan het voorstel.</p>
       )}
     </div>
+  );
+}
+
+/** A table cell's suggestion: a button that applies it when it differs from what's planned, hover shows the sum. */
+export function EstimateCell({ pot, estimate }: { pot: PotDto; estimate: PotEstimateDto | null }) {
+  if (!estimate) return <span className="text-muted-foreground">–</span>;
+  const from = parseDay(estimate.from);
+  const differs = Math.round(currentAmount(pot.amounts, from) * 100) !== Math.round(estimate.suggested * 100);
+  const tip = (
+    <>
+      <span className="block font-medium">
+        {moneyEuros(estimate.suggested)} per termijn vanaf {dateYear(from)}
+      </span>
+      <EstimateBasis estimate={estimate} />
+    </>
+  );
+  return (
+    <Tooltip content={tip} align="end" as="div" className="inline-block">
+      {differs ? (
+        <EstimateApply potId={pot.id} amount={estimate.suggested} from={estimate.from} label={`${moneyEuros(estimate.suggested)} · Toepassen`} />
+      ) : (
+        <span className={cn("text-muted-foreground", hintClass)}>{moneyEuros(estimate.suggested)} ✓</span>
+      )}
+    </Tooltip>
   );
 }

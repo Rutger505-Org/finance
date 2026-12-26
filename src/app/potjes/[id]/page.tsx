@@ -18,7 +18,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TrendLines, TrendWeekChart } from "@/app/_components/trend";
 import { PotEstimate } from "../estimate";
-import { PotWeeks, weekOf } from "../planned-actual";
+import { PotCard } from "../pot-card";
+import { PotTopUps } from "../top-ups";
+import { PotWeeks, weekOf } from "../pot-weeks";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /**
  * A pot in a termijn (`?termijn=`): planned vs spent, its weeks (running) or balance (saving), every termijn so far,
- * its spendings counting in the termijn and its amount timeline. Editing stays on Potjes.
+ * its spendings counting in the termijn, its amount timeline and top-ups. Editing and deleting happen here.
  */
 export default async function PotPage({ params, searchParams }: Props) {
   const found = await findPot(params);
@@ -57,6 +59,7 @@ export default async function PotPage({ params, searchParams }: Props) {
     (spending) => spending.date <= isoDay(today),
   );
   const topUps = pot.kind === "saving" ? repository.listPotTopUps({ potId: pot.id }) : [];
+  const kindLocked = topUps.length > 0 || repository.listSpendings({ potId: pot.id }).length > 0;
   const trends = repository.trends(today, { date: isoDay(period.start) }).pots.find((p) => p.id === pot.id)!;
   const terms = pot.perTerm.map((term) => ({ ...term, start: parseDay(term.start), end: parseDay(term.end) }));
 
@@ -84,22 +87,26 @@ export default async function PotPage({ params, searchParams }: Props) {
       <BackLink href={periodHref("/potjes", period, current)} label="Potjes" />
       <TermijnHeader cycle={cycle} period={period} current={current} today={today} />
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0 sm:flex-nowrap">
+      <PotCard
+        pot={found}
+        kindLocked={kindLocked}
+        scenarios={repository.listScenarios()}
+        today={isoDay(today)}
+        title={
+          <span className="text-xl">
+            {pot.name}
+            <Badge tone={pot.kind === "running" ? "sky" : "emerald"}>{potKindLabels[pot.kind]}</Badge>
+            {!pot.active && <Badge tone="amber">gepauzeerd</Badge>}
+          </span>
+        }
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4 sm:flex-nowrap">
           <div className="space-y-1">
-            <CardTitle className="text-xl">
-              {pot.name}
-              <Badge tone={pot.kind === "running" ? "sky" : "emerald"}>{potKindLabels[pot.kind]}</Badge>
-              {!pot.active && <Badge tone="amber">gepauzeerd</Badge>}
-            </CardTitle>
-            <CardDescription>
+            <p className="text-muted-foreground text-sm">
               {pot.kind === "running"
-                ? "Budget per termijn van de lopende rekening; wat een week over is schuift door, aan het eind van de termijn vervalt het."
-                : "Deel van de bufferrekening; het saldo gaat mee naar de volgende termijn."}{" "}
-              <Link href={`/potjes#potje-${pot.id}`} className="underline">
-                Bewerken bij Potjes
-              </Link>
-            </CardDescription>
+                ? "Budget per termijn van de lopende rekening; wat een week over is schuift door, aan het eind van de termijn gaat het naar Over."
+                : "Deel van de bufferrekening; het saldo gaat mee naar de volgende termijn."}
+            </p>
             {pot.note && <p className="text-sm">{pot.note}</p>}
           </div>
           <div className="text-right">
@@ -115,11 +122,9 @@ export default async function PotPage({ params, searchParams }: Props) {
               {pot.kind === "running" ? (isCurrent ? "nog deze termijn" : `over in ${termLabel}`) : "saldo nu"}
             </p>
           </div>
-        </CardHeader>
-        <CardContent>
-          <FactList facts={facts} />
-        </CardContent>
-      </Card>
+        </div>
+        <FactList facts={facts} />
+      </PotCard>
 
       <Card>
         <CardHeader>
@@ -200,8 +205,8 @@ export default async function PotPage({ params, searchParams }: Props) {
           <CardHeader>
             <CardTitle>Voorstel bedrag</CardTitle>
             <CardDescription>
-              Uit wat er werkelijk uitging ({pot.kind === "running" ? "laatste 6" : "laatste 12"} hele termijnen). Alleen
-              een voorstel: toepassen telt vanaf de volgende termijn.
+              Gemiddelde van wat er werkelijk uitging in de vorige twee hele termijnen. Alleen een voorstel: toepassen
+              telt vanaf de volgende termijn.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -237,7 +242,7 @@ export default async function PotPage({ params, searchParams }: Props) {
               {spendings.map((spending) => {
                 const counts = countingDate(spending, dates);
                 return (
-                  <li key={spending.id} className="flex items-center gap-3 py-1.5">
+                  <li key={spending.id} className="hover:bg-muted/50 -mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition-colors">
                     <span className="text-muted-foreground w-24 shrink-0">{dateYear(parseDay(spending.date))}</span>
                     <Link href={spendingHref(spending.id)} className="min-w-0 flex-1 truncate hover:underline">
                       {spending.description}
@@ -271,21 +276,7 @@ export default async function PotPage({ params, searchParams }: Props) {
               <CardTitle>Bijstortingen</CardTitle>
             </CardHeader>
             <CardContent>
-              {topUps.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Nog geen.</p>
-              ) : (
-                <ul className="divide-y text-sm tabular-nums">
-                  {topUps.map((topUp) => (
-                    <li key={topUp.id} className="flex justify-between gap-3 py-1.5">
-                      <span className="min-w-0 truncate">
-                        <span className="text-muted-foreground mr-2">{dateYear(parseDay(topUp.date))}</span>
-                        {topUp.description}
-                      </span>
-                      <span>{moneyEuros(topUp.amount)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PotTopUps potId={pot.id} topUps={topUps} today={isoDay(today)} />
             </CardContent>
           </Card>
         )}
