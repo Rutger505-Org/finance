@@ -232,6 +232,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             {buffer.expected !== null && <Line label="Verwacht vandaag" value={moneyEuros(buffer.expected)} />}
             <Line label="Spaarpotjes samen" value={<span className={cn(buffer.pots < 0 && "text-red-400")}>{moneyEuros(buffer.pots)}</span>} />
             <Line label="Per termijn naar de buffer" value={moneyEuros(buffer.perTerm)} />
+            {buffer.toTransfer > 0 && <Line label="Nog over te boeken van lopend" value={<span className="text-amber-400">{moneyEuros(buffer.toTransfer)}</span>} />}
             <p className={cn("flex justify-between gap-3 pt-2 font-semibold", buffer.toWithdraw > 0 ? "text-amber-400" : "text-muted-foreground")}>
               <span>{buffer.toWithdraw > 0 ? "Nog terugboeken naar lopend" : "Niets terug te boeken"}</span>
               <span>{buffer.toWithdraw !== 0 && moneyEuros(buffer.toWithdraw)}</span>

@@ -169,6 +169,13 @@
       "when": 1798291976877,
       "tag": "0023_leftover_account",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798325021098,
+      "tag": "0024_standing_order",
+      "breakpoints": true
     }
   ]
 }

@@ -92,6 +92,22 @@ export function LeftoverCard({
       tip: "Aankopen uit spaarpotjes, betaald van lopend, nog niet teruggeboekt van de bufferrekening.",
     });
   }
+  if (current.toPay.length > 0) {
+    rows.push({
+      label: "Nog te betalen vaste lasten",
+      amount: -sum(current.toPay),
+      sign: true,
+      tip: <TooltipRows rows={current.toPay.map((p) => ({ label: `${p.name} · ${date(p.day)}`, value: money(p.amount) }))} />,
+    });
+  }
+  if (current.toBuffer > 0) {
+    rows.push({
+      label: "Nog naar buffer",
+      amount: -current.toBuffer,
+      sign: true,
+      tip: "Hoort bij je spaarpotjes, maar staat nog niet op de bufferrekening.",
+    });
+  }
   const over = current.leftover;
   return (
     <Card>
@@ -130,7 +146,7 @@ export function LeftoverCard({
         )}
         <p className="text-muted-foreground">
           {over < 0
-            ? "Tekort: de lopende potjes houden meer vast dan er op je rekening staat."
+            ? "Tekort: potjes en vaste lasten hebben meer nodig dan er op je rekening staat."
             : "Vaste lasten en spaarpotjes staan al apart. Wat lopende potjes aan het eind van de termijn over hebben, komt hier ook bij."}
         </p>
       </CardContent>

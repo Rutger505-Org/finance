@@ -1172,6 +1172,7 @@ describe("pots and the buffer account", () => {
     expect(summary.buffer).toEqual({
       pots: 30,
       toWithdraw: 30,
+      toTransfer: 0,
       expected: 106,
       balance: { amount: 100, date: "2026-09-20", time: null },
       perTerm: 35,
@@ -1773,6 +1774,46 @@ describe("trends and bulk assign", () => {
     const current = repository.overview(today).current!;
     expect(current.reserves).toEqual([{ potId: boodschappen.id, amount: 7000 }]);
     expect(current.leftover).toBe(current.free - 7000);
+  });
+
+  test("a pot raised after the buffer transfer: to transfer, not left over, until booked; the standing order follows", () => {
+    const { vakantie } = setup();
+    const day = parseDay("2026-10-27");
+    const transfer = (key: string, date: string, amount: number) => ({
+      lines: [{ key, date, amount }],
+      plan: { kind: "transfer" as const, transfer: "Buffer", date: "2026-10-26" },
+    });
+    repository.putSettings({ transfers: [{ name: "Buffer", cycle: monthly(26), amount: "auto", account: "buffer" }] });
+    repository.createBalance({ account: "buffer", amount: 0, date: "2026-10-24" }, day);
+    // The transfer is still planned: nothing missing, and no known standing order.
+    expect(repository.potsSummary(today).buffer.toTransfer).toBe(0);
+    expect(repository.standingOrderChanges(today)).toEqual([]);
+
+    repository.book([transfer("a", "2026-10-26", -50)], day);
+    repository.createBalance({ account: "current", amount: 400, date: "2026-10-27", time: "06:00" }, day);
+    expect(repository.potsSummary(day).buffer.toTransfer).toBe(0);
+    expect(repository.standingOrderChanges(day)).toEqual([]);
+
+    repository.updatePot(vakantie.id, { amounts: [{ from: null, amount: 80 }] }, day);
+    const before = repository.overview(day).current!;
+    expect(repository.potsSummary(day).buffer.toTransfer).toBe(30);
+    expect(before.toBuffer).toBe(3000);
+    expect(before.leftover).toBe(before.free - 10000 - 3000);
+
+    // Moved after the checkpoint: done, but that money is still in the current balance.
+    repository.book([transfer("b", "2026-10-28", -30)], day + 1);
+    expect(repository.potsSummary(day + 1).buffer.toTransfer).toBe(0);
+    expect(repository.overview(day + 1).current!.leftover).toBe(before.leftover);
+
+    // The manual addition isn't the standing order.
+    expect(repository.standingOrderChanges(day + 1)).toEqual([
+      { name: "Buffer", account: "buffer", next: parseDay("2026-11-26"), known: 5000, amount: 8000 },
+    ]);
+    repository.confirmStandingOrder("Buffer", day + 1);
+    expect(repository.standingOrderChanges(day + 1)).toEqual([]);
+    repository.updatePot(vakantie.id, { amounts: [{ from: null, amount: 90 }] }, day + 1);
+    expect(repository.standingOrderChanges(day + 1)).toMatchObject([{ known: 8000, amount: 9000 }]);
+    expect(() => repository.confirmStandingOrder("Onbekend", day)).toThrow("does not exist");
   });
 
   test("settings: the leftover savings account must exist and is cleared when the account goes", () => {

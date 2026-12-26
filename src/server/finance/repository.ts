@@ -7,6 +7,8 @@ import {
   type PlanAccount,
   type PlanLine,
   type Reconciliation,
+  changePosition,
+  checkpointPosition,
 } from "@/lib/finance/balances";
 import {
   buildOverview,
@@ -16,6 +18,7 @@ import {
   type Overview,
   type PlanInput,
   type TransferLine,
+  movementsBetween,
 } from "@/lib/finance/plan";
 import { occurrencesBetween, withinBounds, type Bounds } from "@/lib/finance/schedule";
 import {
@@ -108,7 +111,7 @@ import {
 } from "@/lib/finance/pots";
 import { inScenario } from "@/lib/finance/savings";
 import { counted, countingDate, outingDates } from "@/lib/finance/spending";
-import { runningReserves, type PotReserve } from "@/lib/finance/leftover";
+import { refundedToPay, runningReserves, type PotReserve } from "@/lib/finance/leftover";
 import { potEstimate, trend, type Comparison, type Trend, type TrendSpending } from "@/lib/finance/trends";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
@@ -135,6 +138,7 @@ const {
   scenario,
   settings,
   spending,
+  standingOrder,
 } = schema;
 
 type Db = BunSQLiteDatabase<typeof schema>;
@@ -1502,6 +1506,28 @@ export function createRepository(db: Db) {
     return runningReserves(activePots().map((row) => potInput(row)), spendings, cycle, today);
   }
 
+  /**
+   * What the buffer account misses for the saving pots (cents, never below 0): the pots plus what is still to be
+   * withdrawn − its expected balance today − the buffer transfers still planned this termijn. `since` a
+   * current-account checkpoint: as of that balance, so money moved after it still counts as missing.
+   */
+  function bufferMissing(buffer: { pots: number; toWithdraw: number }, expected: number | null, today: Day, since?: { day: Day; time: string | null }) {
+    if (expected === null) return 0;
+    const input = planInput();
+    const planned = movementsBetween(input, since?.day ?? today, periodAt(mainIncome(input.incomes)?.cycle, today).end)
+      .filter((movement) => movement.kind === "buffer")
+      .reduce((total, movement) => total + movement.amount, 0);
+    let moved = 0;
+    if (since) {
+      const { checkpoints, since: latest } = reconcileAccount("buffer", null, today, today, today);
+      moved = [...checkpoints.flatMap((checkpoint) => checkpoint.changes), ...latest]
+        .filter((change) => change.kind === "fromCurrent" || change.kind === "potTopUp")
+        .filter((change) => changePosition(change) > checkpointPosition(since))
+        .reduce((total, change) => total + change.amount, 0);
+    }
+    return Math.max(0, buffer.pots + buffer.toWithdraw - expected + moved - planned);
+  }
+
   /** Lazily, once: the real scenario's plan, for validating plan links. */
   function lazyPlanInput(): () => PlanInput {
     let cached: PlanInput | undefined;
@@ -2248,17 +2274,21 @@ export function createRepository(db: Db) {
         .all();
       const latest = latestCheckpoint("buffer");
       const expected = latest ? reconcileAccount("buffer", null, today, today, today).expected : null;
+      const saved = Math.round(
+        pots.filter((item) => item.kind === "saving").reduce((total, item) => total + toCents(item.balance), 0),
+      );
+      // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
+      const withdraw = toWithdraw(
+        spendings.filter((row) => row.paid <= today && !row.cash),
+        withdrawals,
+        savingPotStarts(rows),
+      );
       return {
         pots,
         buffer: {
-          pots:
-            Math.round(
-              pots.filter((item) => item.kind === "saving").reduce((total, item) => total + toCents(item.balance), 0),
-            ) / 100,
-          // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
-          toWithdraw: toEuros(
-            toWithdraw(spendings.filter((row) => row.paid <= today && !row.cash), withdrawals, savingPotStarts(rows)),
-          ),
+          pots: toEuros(saved),
+          toWithdraw: toEuros(withdraw),
+          toTransfer: toEuros(bufferMissing({ pots: saved, toWithdraw: withdraw }, expected, today)),
           expected: expected === null ? null : toEuros(expected),
           balance: latest ? { amount: toEuros(latest.amount), date: latest.date, time: latest.time } : null,
           perTerm: toEuros(potsPerTerm(active.map((row) => potInput(row)), cycle, today)),
@@ -2785,14 +2815,29 @@ export function createRepository(db: Db) {
     overview(today: Day, window = 31): Overview {
       const fixedBalance = latestBalance("fixed", today);
       const currentBalance = latestBalance("current", today);
-      return buildOverview(planInput(), today, {
+      const input = planInput();
+      const checkpoint = currentBalance && { day: parseDay(currentBalance.date), time: currentBalance.time };
+      const { buffer } = this.potsSummary(today);
+      const toPay = checkpoint ? refundedToPay(input, planLines("current"), checkpoint) : [];
+      const toBuffer = checkpoint
+        ? bufferMissing(
+            { pots: toCents(buffer.pots), toWithdraw: toCents(buffer.toWithdraw) },
+            buffer.expected === null ? null : toCents(buffer.expected),
+            today,
+            checkpoint,
+          )
+        : 0;
+      log.debug("overview reserves", { toPay: toPay.map((item) => item.expenseId), bufferShort: toBuffer > 0 });
+      return buildOverview(input, today, {
         window,
         fixed: fixedBalance && { amount: fixedBalance.amount, date: parseDay(fixedBalance.date) },
         current: currentBalance && {
           amount: currentBalance.amount,
           date: parseDay(currentBalance.date),
           toWithdraw: toWithdrawAt(currentBalance),
+          toPay,
           reserves: reservesAt(currentBalance, today),
+          toBuffer,
         },
       });
     },
@@ -2800,11 +2845,52 @@ export function createRepository(db: Db) {
     periodCycle(): Cycle | undefined {
       return mainIncome(planInput().incomes)?.cycle;
     },
+    /**
+     * Transfers whose standing order at the bank is off: its amount as last known (the first line booked on the latest
+     * occurrence, later ones are manual additions; or what was confirmed since) differs from the next planned amount.
+     * Transfers without booked lines or a confirmation are unknown and left out.
+     */
+    standingOrderChanges(today: Day): StandingOrderChange[] {
+      const confirmed = new Map(db.select().from(standingOrder).all().map((row) => [row.transfer, row]));
+      return resolveTransfers(planInput(), today).flatMap((transfer) => {
+        const line = db
+          .select({ amount: bookedLine.amount, date: bookedLine.date })
+          .from(bookedLine)
+          .where(and(eq(bookedLine.planKind, "transfer"), eq(bookedLine.planTransfer, transfer.name)))
+          .orderBy(desc(bookedLine.planDate), asc(bookedLine.date), sql`${bookedLine}.rowid`)
+          .limit(1)
+          .get();
+        const row = confirmed.get(transfer.name);
+        const known = row && (!line || row.date >= line.date) ? row.amount : line ? -line.amount : null;
+        if (known === null || transfer.amount === 0 || known === transfer.amount) return [];
+        return [{ name: transfer.name, account: transfer.account, next: transfer.next, known, amount: transfer.amount }];
+      });
+    },
+    /** The standing order of a transfer is set to its next planned amount. */
+    confirmStandingOrder(name: string, today: Day) {
+      const transfer = resolveTransfers(planInput(), today).find((item) => item.name === name);
+      if (!transfer) throw new HttpError(404, `transfer "${name}" does not exist`);
+      const values = { amount: transfer.amount, date: isoDay(today) };
+      db.insert(standingOrder)
+        .values({ transfer: name, ...values })
+        .onConflictDoUpdate({ target: standingOrder.transfer, set: values })
+        .run();
+      log.info("standing order confirmed", { next: isoDay(transfer.next) });
+    },
     /** Resolved transfers in their saved order. */
     transfers(today: Day): TransferLine[] {
       return resolveTransfers(planInput(), today);
     },
   };
+}
+
+/** A standing order at the bank to change from `known` to `amount` (cents) before `next`. */
+export interface StandingOrderChange {
+  name: string;
+  account: TransferLine["account"];
+  next: Day;
+  known: number;
+  amount: number;
 }
 
 export type Repository = ReturnType<typeof createRepository>;
