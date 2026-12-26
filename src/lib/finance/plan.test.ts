@@ -322,6 +322,15 @@ describe("buffer transfers", () => {
     expect(o.current?.leftover).toBe(100000 - 3500 - 12800);
   });
 
+  test("a refund still to be paid isn't free, what the buffer misses isn't left over", () => {
+    const o = buildOverview(withBuffer, today, {
+      window: 31,
+      current: { amount: 100000, date: today, toPay: [{ name: "Telefoon", day: today + 1, amount: 2000 }], toBuffer: 1500 },
+    });
+    expect(o.current?.free).toBe(100000 - 3500 - 2000);
+    expect(o.current?.leftover).toBe(100000 - 3500 - 2000 - 1500);
+  });
+
   test("pots without a buffer transfer warn", () => {
     const o = buildOverview({ ...withBuffer, transfers: [withBuffer.transfers[0]] }, today, { window: 31 });
     expect(o.warnings.some((warning) => warning.includes("buffer"))).toBe(true);

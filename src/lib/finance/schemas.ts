@@ -564,6 +564,8 @@ export const potsSummaryDto = z.strictObject({
      * all time.
      */
     toWithdraw: signedEuros,
+    /** Still to be moved from the current to the buffer account: what the pots miss there and no planned transfer brings. */
+    toTransfer: signedEuros,
     /** Expected balance of the buffer account today from its latest checkpoint; null without one. */
     expected: signedEuros.nullable(),
     /** Its latest checkpoint, null without one. */

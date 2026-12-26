@@ -4,6 +4,7 @@ import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-accou
 import { LeftoverCard } from "@/app/_components/overview/leftover-card";
 import { PlanCard } from "@/app/_components/overview/plan-card";
 import { PotsCard, type PotRow } from "@/app/_components/overview/pots-card";
+import { StandingOrderDone } from "@/app/_components/overview/standing-order-done";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
 import { WeekRoomCard, type WeekRoom } from "@/app/_components/overview/week-room-card";
 import { weekOf } from "@/app/potjes/pot-weeks";
@@ -17,7 +18,7 @@ import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { periodHref, selectedPeriod, TERMIJN_PARAM, type Period } from "@/lib/finance/period";
 import { potSchedule, suggestPot, termShare } from "@/lib/finance/pots";
 import { savingsBalance } from "@/lib/finance/savings";
-import type { PotSummaryDto, ScenarioDto } from "@/lib/finance/schemas";
+import type { PotsSummaryDto, PotSummaryDto, ScenarioDto } from "@/lib/finance/schemas";
 import { countingDate, outingDates } from "@/lib/finance/spending";
 import { date, money, moneyEuros, periodLabel } from "@/lib/format";
 import { potHref, spendingHref } from "@/lib/routes";
@@ -25,6 +26,7 @@ import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
 import { scenarioBudget, scenarioCycle, usesSavings } from "@/server/finance/budget";
+import type { StandingOrderChange } from "@/server/finance/repository";
 import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
 import type { Metadata } from "next";
@@ -165,7 +167,8 @@ function RealOverview({
             leftover: overview.current?.leftover ?? null,
             leftoverAccount: savingsAccounts.find((a) => a.id === settings.leftoverAccountId) ?? null,
             savingsAccounts,
-            toWithdraw: repository.potsSummary(today).buffer.toWithdraw,
+            buffer: repository.potsSummary(today).buffer,
+            standingOrders: repository.standingOrderChanges(today),
             toDivide: budget.toDivide,
             checks,
           })}
@@ -256,7 +259,8 @@ function todos(input: {
   leftover: number | null;
   leftoverAccount: { id: number; name: string } | null;
   savingsAccounts: { id: number; name: string }[];
-  toWithdraw: number;
+  buffer: PotsSummaryDto["buffer"];
+  standingOrders: StandingOrderChange[];
   toDivide: number;
   checks: CheckpointCheck[];
 }): Todo[] {
@@ -282,6 +286,55 @@ function todos(input: {
             suggested: suggestPot(s, all, ids),
           }))}
         />
+      ),
+    });
+  }
+
+  const { buffer } = input;
+  if (buffer.toTransfer >= 1) {
+    list.push({
+      key: "to-buffer",
+      text: `${moneyEuros(buffer.toTransfer)} overboeken naar de bufferrekening`,
+      action: "Overboeken",
+      body: (
+        <div className="space-y-2">
+          <TooltipRows
+            rows={[
+              { label: "Hoort op de buffer (spaarpotjes)", value: moneyEuros(buffer.pots + buffer.toWithdraw) },
+              { label: "Staat er volgens de boekingen", value: moneyEuros(buffer.expected ?? 0) },
+              { label: "Over te boeken", value: moneyEuros(buffer.toTransfer), strong: true },
+            ]}
+          />
+          <p className="text-muted-foreground">
+            Geplande overboekingen deze termijn zijn er al af. Boek het over in je bank-app; zodra de regel bij de
+            bufferoverboeking geboekt is, gaat dit weg.{" "}
+            <Link href="/potjes#buffer" className="text-foreground underline">
+              Naar de bufferrekening
+            </Link>
+          </p>
+        </div>
+      ),
+    });
+  }
+
+  for (const order of input.standingOrders) {
+    list.push({
+      key: `standing-order-${order.name}`,
+      text: `Automatische overboeking "${order.name}" op ${money(order.amount)} zetten`,
+      action: "Aanpassen",
+      body: (
+        <div className="space-y-2">
+          <TooltipRows
+            rows={[
+              { label: "Laatst automatisch overgeboekt", value: money(order.known) },
+              { label: `Nodig vanaf ${date(order.next)}`, value: money(order.amount), strong: true },
+            ]}
+          />
+          <p className="text-muted-foreground">
+            Van lopend naar de {accountLabel[order.account].toLowerCase()}. Pas het bedrag aan in je bank-app.
+          </p>
+          <StandingOrderDone name={order.name} />
+        </div>
       ),
     });
   }
@@ -315,10 +368,10 @@ function todos(input: {
     });
   }
 
-  if (input.toWithdraw > 0) {
+  if (buffer.toWithdraw > 0) {
     list.push({
       key: "buffer",
-      text: `${moneyEuros(input.toWithdraw)} terugboeken van buffer naar lopend`,
+      text: `${moneyEuros(buffer.toWithdraw)} terugboeken van buffer naar lopend`,
       action: "Terugboeken",
       body: (
         <p className="text-muted-foreground">

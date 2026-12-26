@@ -225,6 +225,19 @@ export const settings = sqliteTable("settings", {
   updatedAt: timestamps.updatedAt,
 });
 
+/**
+ * What the user said a transfer's standing order at the bank is set to, by transfer name; booked lines after `date`
+ * say more.
+ */
+export const standingOrder = sqliteTable("standing_order", {
+  transfer: text("transfer").primaryKey(),
+  /** Cents. */
+  amount: integer("amount").notNull(),
+  /** YYYY-MM-DD, the day it was confirmed. */
+  date: text("date").notNull(),
+  updatedAt: timestamps.updatedAt,
+});
+
 /** What a spending was on (Drinken, Eten, ...). */
 export const category = sqliteTable("category", {
   id: integer("id").primaryKey({ autoIncrement: true }),
