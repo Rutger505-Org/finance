@@ -16,7 +16,7 @@ interface Line {
 }
 
 /**
- * What comes in and goes out per termijn and what is left to divide over the pots ("Per termijn", `termBudget`) for
+ * What comes in and goes out per termijn and what is left over ("Per termijn", `termBudget`) for
  * the shown scenario, compared with the real one (Posten; the Overzicht has `PlanCard`). Savings only show when the
  * scenario spreads them.
  */
@@ -46,6 +46,7 @@ export function TermBudgetCard({
   const lines: Line[] = [
     { label: link("/posten#inkomsten", "Inkomsten"), value: budget.incomes },
     { label: link("/posten#vaste-lasten", "Vaste lasten"), value: -budget.fixedCosts },
+    { label: "Na vaste lasten", value: budget.available, strong: true },
   ];
   if (shownPots.length > 0) {
     lines.push({ label: link("/potjes", "Potjes"), value: -budget.pots.total });
@@ -54,7 +55,7 @@ export function TermBudgetCard({
       lines.push({ label: "Sparen", value: -budget.pots.saving, muted: true });
     }
   }
-  lines.push({ label: "Nog te verdelen", value: budget.toDivide, strong: true });
+  lines.push({ label: budget.toDivide < 0 ? "Te veel verdeeld" : "Over", value: budget.toDivide, strong: true });
 
   return (
     <Card>
@@ -100,13 +101,7 @@ export function TermBudgetCard({
             <p className="text-xs text-red-400">Meer verdeeld dan er binnenkomt: verlaag een potje of een vaste last.</p>
           )}
           {budget.toDivide > 0 && (
-            <p className="text-muted-foreground text-xs">
-              Nog niet verdeeld:{" "}
-              <Link href="/potjes" className="underline">
-                verhoog een potje
-              </Link>{" "}
-              of maak er een bij.
-            </p>
+            <p className="text-muted-foreground text-xs">Vrij, zonder potje. Wat aan het eind van de termijn over is, gaat naar je spaarrekening.</p>
           )}
           {budget.savings !== null && (
             <>

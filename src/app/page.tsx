@@ -1,7 +1,5 @@
-import { AssignPotsForm } from "@/app/_components/overview/assign-pots-form";
 import { BalancesCard, type AccountBalance } from "@/app/_components/overview/balances-card";
 import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-account-select";
-import { LeftoverCard } from "@/app/_components/overview/leftover-card";
 import { PlanCard } from "@/app/_components/overview/plan-card";
 import { PotsCard, type PotRow } from "@/app/_components/overview/pots-card";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
@@ -15,7 +13,7 @@ import { potColors } from "@/lib/colors";
 import { accountLabel } from "@/lib/finance/balances";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
 import { periodHref, selectedPeriod, TERMIJN_PARAM, type Period } from "@/lib/finance/period";
-import { potSchedule, suggestPot, termShare } from "@/lib/finance/pots";
+import { potSchedule, termShare } from "@/lib/finance/pots";
 import { savingsBalance } from "@/lib/finance/savings";
 import type { PotsSummaryDto, PotSummaryDto, ScenarioDto } from "@/lib/finance/schemas";
 import { countingDate, outingDates } from "@/lib/finance/spending";
@@ -118,7 +116,6 @@ function RealOverview({
   const budget = scenarioBudget(selected, today);
   const settings = repository.getSettings();
   const savingsAccounts = repository.listSavingsAccounts().map((a) => ({ id: a.id, name: a.name }));
-  const potName = (id: number) => summary.pots.find((p) => p.id === id)?.name ?? `#${id}`;
   const checks = checkpointDifferences(today);
 
   const running = isCurrent
@@ -163,7 +160,11 @@ function RealOverview({
         <TodoCard
           todos={todos({
             today,
-            leftover: overview.current?.leftover ?? null,
+            // A current balance that's off (e.g. income in but not booked yet) makes the leftover wrong: no advice then.
+            toSave:
+              overview.current && !checks.some((c) => c.key === accountKey("current", null) && Math.abs(c.difference) >= 100)
+                ? repository.leftoverToSave(today, overview.current.leftover, cents(budget.toDivide))
+                : 0,
             leftoverAccount: savingsAccounts.find((a) => a.id === settings.leftoverAccountId) ?? null,
             savingsAccounts,
             buffer: repository.potsSummary(today).buffer,
@@ -174,10 +175,7 @@ function RealOverview({
         />
       )}
       {isCurrent && (
-        <div className="grid gap-6 md:grid-cols-2">
-          <WeekRoomCard pots={running} week={week} share={termShare(current, today)} today={today} />
-          <LeftoverCard current={overview.current} potName={potName} accounts={savingsAccounts} accountId={settings.leftoverAccountId ?? null} today={today} />
-        </div>
+        <WeekRoomCard pots={running} week={week} share={termShare(current, today)} over={overview.current?.leftover ?? null} today={today} />
       )}
       {summary.pots.length > 0 && (
         <PotsCard
@@ -255,7 +253,7 @@ function checkpointDifferences(today: Day): CheckpointCheck[] {
 
 function todos(input: {
   today: Day;
-  leftover: number | null;
+  toSave: number;
   leftoverAccount: { id: number; name: string } | null;
   savingsAccounts: { id: number; name: string }[];
   buffer: PotsSummaryDto["buffer"];
@@ -264,30 +262,6 @@ function todos(input: {
   checks: CheckpointCheck[];
 }): Todo[] {
   const list: Todo[] = [];
-
-  const without = repository.listSpendings({ withoutPot: true });
-  if (without.length > 0) {
-    const pots = repository.listPots().filter((pot) => pot.active);
-    const all = repository.listSpendings();
-    const ids = new Set(pots.map((pot) => pot.id));
-    list.push({
-      key: "without-pot",
-      text: `${without.length} ${without.length === 1 ? "uitgave" : "uitgaven"} zonder potje`,
-      action: "Toewijzen",
-      body: (
-        <AssignPotsForm
-          pots={pots.map((pot) => ({ id: pot.id, name: pot.name }))}
-          rows={without.map((s) => ({
-            id: s.id,
-            description: s.description,
-            date: date(parseDay(s.date)),
-            amount: moneyEuros(s.amount),
-            suggested: suggestPot(s, all, ids),
-          }))}
-        />
-      ),
-    });
-  }
 
   const { buffer } = input;
   if (buffer.toTransfer >= 1) {
@@ -337,16 +311,16 @@ function todos(input: {
     });
   }
 
-  if (input.leftover !== null && input.leftover >= 100) {
+  if (input.toSave >= 100) {
     const account = input.leftoverAccount;
     list.push({
       key: "leftover",
-      text: account ? `${money(input.leftover)} overboeken naar ${account.name}` : `${money(input.leftover)} over: kies een spaarrekening`,
+      text: account ? `${money(input.toSave)} van vorige termijn overboeken naar ${account.name}` : `${money(input.toSave)} over van vorige termijn: kies een spaarrekening`,
       action: account ? "Overboeken" : "Kiezen",
       body: (
         <div className="space-y-2">
           <p className="text-muted-foreground">
-            Geld op je lopende rekening zonder bestemming: geen vaste last, niet in een potje. Opbouw: zie Over hieronder.
+            Wat er vorige termijn overbleef op je lopende rekening. Wat deze termijn over is, mag blijven staan.
             {account && " Boek het over in je bank-app; zodra de regel als spaargeld geboekt is, gaat dit weg."}
           </p>
           {!account &&
@@ -408,14 +382,14 @@ function todos(input: {
     });
   }
 
-  if (Math.abs(input.toDivide) >= 0.01) {
+  if (input.toDivide <= -0.01) {
     list.push({
       key: "to-divide",
-      text: input.toDivide > 0 ? `${moneyEuros(input.toDivide)} per termijn heeft nog geen bestemming` : `${moneyEuros(-input.toDivide)} per termijn te veel verdeeld`,
-      action: input.toDivide > 0 ? "Verdelen" : "Bijstellen",
+      text: `${moneyEuros(-input.toDivide)} per termijn te veel verdeeld`,
+      action: "Bijstellen",
       body: (
         <p className="text-muted-foreground">
-          Inkomsten − vaste lasten − potjes moet op € 0 uitkomen, zodat elke euro een bestemming heeft.{" "}
+          Vaste lasten en potjes zijn samen meer dan je inkomsten: verlaag een potje of een vaste last.{" "}
           <Link href="/potjes" className="text-foreground underline">
             Potjes
           </Link>{" "}

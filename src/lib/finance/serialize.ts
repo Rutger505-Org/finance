@@ -49,6 +49,7 @@ export function serializeOverview(o: Overview) {
           additions: o.current.additions.map(movement),
           deductions: o.current.deductions.map(movement),
           toWithdraw: euros(o.current.toWithdraw),
+          early: o.current.early.map((e) => ({ incomeId: e.incomeId, name: e.name, date: isoDay(e.day), amount: euros(e.amount) })),
           toPay: o.current.toPay.map((p) => ({ expenseId: p.expenseId ?? null, name: p.name, date: isoDay(p.day), amount: euros(p.amount) })),
           free: euros(o.current.free),
           perDay: o.current.perDay === undefined ? null : euros(o.current.perDay),

@@ -1,7 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Tooltip, TooltipRows } from "@/components/ui/tooltip";
 import { parseDay, type Day } from "@/lib/finance/dates";
-import { dayRangeLabel, moneyEuros } from "@/lib/format";
+import { dayRangeLabel, money, moneyEuros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 
@@ -27,11 +27,11 @@ const total = (values: number[]) => Math.round(values.reduce((sum, value) => sum
 
 /**
  * Hero: what's still free in the running pots this week and this termijn, per pot with its termijn bar and the
- * schedule marker (where an even spread would be today). Hover on a pot: how this week's room is built. Without
+ * schedule marker (where an even spread would be today), and what's over: free without a pot. Hover on a pot: how this week's room is built. Without
  * running pots it says how to get one instead of disappearing.
  */
-export function WeekRoomCard({ pots, week, share, today }: { pots: WeekRoom[]; week: { start: string; end: string } | null; share: number; today: Day }) {
-  if (pots.length === 0) return <NoRunningPots />;
+export function WeekRoomCard({ pots, week, share, over, today }: { pots: WeekRoom[]; week: { start: string; end: string } | null; share: number; over: number | null; today: Day }) {
+  if (pots.length === 0) return <NoRunningPots over={over} />;
   const weekTotal = total(pots.map((pot) => pot.week.available));
   const termTotal = total(pots.map((pot) => pot.left));
   return (
@@ -48,6 +48,7 @@ export function WeekRoomCard({ pots, week, share, today }: { pots: WeekRoom[]; w
             <p className="text-muted-foreground text-sm">Nog deze termijn</p>
             <p className={cn("text-muted-foreground text-4xl font-semibold tabular-nums", termTotal < 0 && "text-red-400")}>{moneyEuros(termTotal)}</p>
           </div>
+          <Over amount={over} />
         </div>
         <ul className="space-y-1 text-sm tabular-nums">
           {pots.map((pot) => {
@@ -108,13 +109,27 @@ export function WeekRoomCard({ pots, week, share, today }: { pots: WeekRoom[]; w
   );
 }
 
-function NoRunningPots() {
+/** Money on the current account without a destination (`Overview.current.leftover`), cents; null without a balance. */
+function Over({ amount }: { amount: number | null }) {
+  if (amount === null) return null;
+  return (
+    <div>
+      <p className="text-muted-foreground text-sm">{amount < 0 ? "Tekort op lopend" : "Over, zonder potje"}</p>
+      <p className={cn("text-muted-foreground text-4xl font-semibold tabular-nums", amount < 0 && "text-red-400")}>{money(Math.abs(amount))}</p>
+    </div>
+  );
+}
+
+function NoRunningPots({ over }: { over: number | null }) {
   return (
     <Card>
       <CardContent className="space-y-3 pt-6">
-        <div>
-          <p className="text-muted-foreground text-sm">Nog deze week</p>
-          <p className="text-muted-foreground text-4xl font-semibold tabular-nums">–</p>
+        <div className="flex flex-wrap gap-x-8 gap-y-2">
+          <div>
+            <p className="text-muted-foreground text-sm">Nog deze week</p>
+            <p className="text-muted-foreground text-4xl font-semibold tabular-nums">–</p>
+          </div>
+          <Over amount={over} />
         </div>
         <p className="text-muted-foreground text-sm">
           Nog geen lopende potjes. Een lopend potje (zoals boodschappen of uitgaan) krijgt een budget per termijn van je
