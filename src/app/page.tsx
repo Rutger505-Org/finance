@@ -1,6 +1,5 @@
 import { BalancesCard, type AccountBalance } from "@/app/_components/overview/balances-card";
 import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-account-select";
-import { LeftoverCard } from "@/app/_components/overview/leftover-card";
 import { PlanCard } from "@/app/_components/overview/plan-card";
 import { PotsCard, type PotRow } from "@/app/_components/overview/pots-card";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
@@ -117,7 +116,6 @@ function RealOverview({
   const budget = scenarioBudget(selected, today);
   const settings = repository.getSettings();
   const savingsAccounts = repository.listSavingsAccounts().map((a) => ({ id: a.id, name: a.name }));
-  const potName = (id: number) => summary.pots.find((p) => p.id === id)?.name ?? `#${id}`;
   const checks = checkpointDifferences(today);
 
   const running = isCurrent
@@ -177,10 +175,7 @@ function RealOverview({
         />
       )}
       {isCurrent && (
-        <div className="grid gap-6 md:grid-cols-2">
-          <WeekRoomCard pots={running} week={week} share={termShare(current, today)} today={today} />
-          <LeftoverCard current={overview.current} potName={potName} accounts={savingsAccounts} accountId={settings.leftoverAccountId ?? null} today={today} />
-        </div>
+        <WeekRoomCard pots={running} week={week} share={termShare(current, today)} over={overview.current?.leftover ?? null} today={today} />
       )}
       {summary.pots.length > 0 && (
         <PotsCard

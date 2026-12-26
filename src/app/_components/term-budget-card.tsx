@@ -46,6 +46,7 @@ export function TermBudgetCard({
   const lines: Line[] = [
     { label: link("/posten#inkomsten", "Inkomsten"), value: budget.incomes },
     { label: link("/posten#vaste-lasten", "Vaste lasten"), value: -budget.fixedCosts },
+    { label: "Na vaste lasten", value: budget.available, strong: true },
   ];
   if (shownPots.length > 0) {
     lines.push({ label: link("/potjes", "Potjes"), value: -budget.pots.total });

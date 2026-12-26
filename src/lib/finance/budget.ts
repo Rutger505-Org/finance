@@ -28,6 +28,8 @@ export interface BudgetPot {
 export interface TermBudget {
   incomes: number;
   fixedCosts: number;
+  /** incomes − fixedCosts: what's there for pots and over. */
+  available: number;
   pots: { running: number; saving: number; total: number };
   /** incomes − fixedCosts − pots.total; negative: more divided than comes in. */
   toDivide: number;
@@ -60,12 +62,14 @@ export function termBudget(
     sum(amounts.filter((_, index) => isSaving(input.pots[index]) === saving));
   const saving = potTotal(true);
   const running = potTotal(false);
-  const toDivide = incomes - fixedCosts - saving - running;
+  const available = incomes - fixedCosts;
+  const toDivide = available - saving - running;
   const savings = input.savingsPerMonth === null ? null : (input.savingsPerMonth * 12) / termsPerYear(cycle);
   return {
     incomes,
     fixedCosts,
     pots: { running, saving, total: running + saving },
+    available,
     toDivide,
     savings,
     spendable: toDivide + (savings ?? 0),
