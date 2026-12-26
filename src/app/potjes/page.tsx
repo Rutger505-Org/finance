@@ -1,3 +1,4 @@
+import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-account-select";
 import { AssignPotsForm } from "@/app/_components/overview/assign-pots-form";
 import { TrendDifference } from "@/app/_components/trend";
 import { TermijnHeader } from "@/components/pickers";
@@ -70,7 +71,8 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
   const trendOf = (id: number) => trends.pots.find((p) => p.id === id)!;
   const colors = potColors(pots);
   const href = (id: number) => periodHref(potHref(id), period, current);
-  const { potsFrom = null } = repository.getSettings();
+  const { potsFrom = null, leftoverAccountId = null } = repository.getSettings();
+  const savingsAccounts = repository.listSavingsAccounts().map((account) => ({ id: account.id, name: account.name }));
   const withoutPot = repository.listSpendings({ withoutPot: true });
   const running = pots.filter((pot) => pot.kind === "running");
   const saving = pots.filter((pot) => pot.kind === "saving");
@@ -267,6 +269,11 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
         <Manage title="Uitgaven zonder potje tonen vanaf" hint={potsFrom ? fullDate(potsFrom) : "nog niet gekozen"}>
           <PotsFromForm potsFrom={potsFrom} />
         </Manage>
+        {savingsAccounts.length > 0 && (
+          <Manage title="Spaarrekening voor wat over is" hint={savingsAccounts.find((account) => account.id === leftoverAccountId)?.name ?? "nog niet gekozen"}>
+            <LeftoverAccountSelect accounts={savingsAccounts} selected={leftoverAccountId} />
+          </Manage>
+        )}
         {pots.length > 0 && (
           <Manage title="Oude uitgaven toewijzen" hint="van vóór de potjes, per categorie of uitje">
             <p className="text-muted-foreground mb-3 text-sm">

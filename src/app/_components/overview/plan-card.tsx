@@ -16,17 +16,15 @@ interface Item {
   href: string;
   amount: number;
   color?: string;
-  meta?: string;
 }
 
-function Group({ label, meta, amount, items }: { label: string; meta?: string; amount: number; items: Item[] }) {
+function Group({ label, amount, items }: { label: string; amount: number; items: Item[] }) {
   return (
     <details className="group border-b">
       <summary className="hover:bg-muted/50 -mx-2 flex cursor-pointer list-none items-center justify-between gap-3 rounded-md px-2 py-1.5 transition-colors [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-1.5">
           <ChevronRight className="text-muted-foreground size-3.5 transition-transform group-open:rotate-90" aria-hidden />
           {label}
-          {meta && <span className="text-muted-foreground">{meta}</span>}
         </span>
         <span>{moneyEuros(amount)}</span>
       </summary>
@@ -37,7 +35,6 @@ function Group({ label, meta, amount, items }: { label: string; meta?: string; a
               <span className="flex min-w-0 items-center gap-2">
                 {item.color && <span className="size-2 shrink-0 rounded-sm" style={{ background: item.color }} />}
                 <span className="truncate">{item.name}</span>
-                {item.meta && <span className="text-muted-foreground">{item.meta}</span>}
               </span>
               <span>{moneyEuros(item.amount)}</span>
             </Link>
@@ -49,8 +46,8 @@ function Group({ label, meta, amount, items }: { label: string; meta?: string; a
 }
 
 /**
- * "Plan per termijn" (`termBudget`): incomes − fixed costs − pots = over (free, or too much divided when negative). The bar
- * shows where the incomes go (hover a part); each line opens on its items. `difference`: against the real scenario.
+ * "Plan per termijn" (`termBudget`): what's left after fixed costs, and how it's divided over running pots, saving pots
+ * and over (too much divided when negative); incomes and fixed costs below. `difference`: against the real scenario.
  */
 export function PlanCard({
   budget,
@@ -64,14 +61,16 @@ export function PlanCard({
   difference?: number | null;
 }) {
   const pots = budget.pots.items.filter((item) => item.amount > 0);
+  const potItems = (kind: "running" | "saving") =>
+    pots
+      .filter(({ pot }) => pot.kind === kind)
+      .map(({ pot, amount }) => ({ key: `p${pot.id}`, name: pot.name, href: potHref(pot.id), amount, color: potColor(pot.id) }));
+  const running = potItems("running");
+  const saving = potItems("saving");
   const parts = [
-    { key: "fixed", label: "Vaste lasten", value: cents(budget.fixedCosts), color: MUTED_COLOR },
-    ...pots.map(({ pot, amount }) => ({ key: `pot-${pot.id}`, label: pot.name, value: cents(amount), color: potColor(pot.id) })),
+    ...[...running, ...saving].map((item) => ({ key: item.key, label: item.name, value: cents(item.amount), color: item.color })),
+    { key: "over", label: "Over", value: cents(budget.toDivide), color: MUTED_COLOR },
   ];
-  const potMeta =
-    budget.pots.running > 0 && budget.pots.saving > 0
-      ? `(lopend ${Math.round(budget.pots.running)} · sparen ${Math.round(budget.pots.saving)})`
-      : undefined;
   return (
     <Card>
       <CardHeader className="flex flex-row items-baseline justify-between space-y-0">
@@ -81,44 +80,20 @@ export function PlanCard({
         </Link>
       </CardHeader>
       <CardContent className="space-y-2 text-sm tabular-nums">
-        <StackedBar title="Waar de inkomsten per termijn heen gaan" parts={parts} total={Math.max(cents(budget.incomes), parts.reduce((s, p) => s + p.value, 0))} />
-        <div className="pt-1">
-          <Group
-            label="Inkomsten"
-            amount={budget.incomes}
-            items={budget.incomeItems.map(({ item, amount }) => ({ key: `i${item.id}`, name: item.name, href: incomeHref(item.id), amount }))}
-          />
-          <Group
-            label="Vaste lasten"
-            amount={-budget.fixedCosts}
-            items={budget.expenseItems
-              .filter(({ amount }) => amount > 0)
-              .map(({ item, amount }) => ({ key: `e${item.id}`, name: item.name, href: expenseHref(item.id), amount, color: MUTED_COLOR }))}
-          />
-          <Group
-            label="Potjes"
-            meta={potMeta}
-            amount={-budget.pots.total}
-            items={pots.map(({ pot, amount }) => ({
-              key: `p${pot.id}`,
-              name: pot.name,
-              href: potHref(pot.id),
-              amount,
-              color: potColor(pot.id),
-              meta: pot.kind === "running" ? "· lopend" : "· sparen",
-            }))}
-          />
+        <div>
+          <p className={cn("text-4xl font-semibold", budget.available < 0 && "text-red-400")}>{moneyEuros(budget.available)}</p>
+          <p className="text-muted-foreground">na vaste lasten, voor potjes en over</p>
         </div>
-        <p className="flex justify-between pt-1 font-semibold">
-          <span>{budget.toDivide < 0 ? "Te veel verdeeld" : "Over"}</span>
-          <span className={cn(budget.toDivide < 0 && "text-red-400")}>
-            {moneyEuros(budget.toDivide)}
-          </span>
-        </p>
+        <StackedBar title="Hoe dat verdeeld is" parts={parts} />
+        <div className="pt-1">
+          {running.length > 0 && <Group label="Lopende potjes" amount={budget.pots.running} items={running} />}
+          {saving.length > 0 && <Group label="Spaarpotjes" amount={budget.pots.saving} items={saving} />}
+          <p className="flex justify-between py-1.5 pl-5 font-semibold">
+            <span>{budget.toDivide < 0 ? "Te veel verdeeld" : "Over"}</span>
+            <span className={cn(budget.toDivide < 0 && "text-red-400")}>{moneyEuros(budget.toDivide)}</span>
+          </p>
+        </div>
         {budget.toDivide < 0 && <p className="text-xs text-red-400">Meer verdeeld dan er binnenkomt: verlaag een potje of een vaste last.</p>}
-        {budget.toDivide > 0 && (
-            <p className="text-muted-foreground text-xs">Vrij, zonder potje. Wat aan het eind van de termijn over is, gaat naar je spaarrekening.</p>
-          )}
         {budget.savings !== null && (
           <>
             <p className="flex justify-between pt-1">
@@ -131,6 +106,20 @@ export function PlanCard({
             </p>
           </>
         )}
+        <div className="text-muted-foreground pt-2">
+          <Group
+            label="Inkomsten"
+            amount={budget.incomes}
+            items={budget.incomeItems.map(({ item, amount }) => ({ key: `i${item.id}`, name: item.name, href: incomeHref(item.id), amount }))}
+          />
+          <Group
+            label="Vaste lasten"
+            amount={-budget.fixedCosts}
+            items={budget.expenseItems
+              .filter(({ amount }) => amount > 0)
+              .map(({ item, amount }) => ({ key: `e${item.id}`, name: item.name, href: expenseHref(item.id), amount }))}
+          />
+        </div>
         {difference !== null && (
           <p className="text-muted-foreground flex justify-between pt-1">
             <span>Verschil met de echte situatie</span>

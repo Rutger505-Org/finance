@@ -33,6 +33,7 @@ describe("termBudget", () => {
     expect(budget).toEqual({
       incomes: 500,
       fixedCosts: 30,
+      available: 470,
       pots: { running: 200, saving: 50, total: 250 },
       toDivide: 220,
       savings: null,
