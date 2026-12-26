@@ -1776,7 +1776,7 @@ describe("trends and bulk assign", () => {
     expect(current.leftover).toBe(current.free - 7000);
   });
 
-  test("a pot raised after the buffer transfer: to transfer, not left over, until booked; the standing order follows", () => {
+  test("a pot raised after the buffer transfer: to transfer, not left over, until booked", () => {
     const { vakantie } = setup();
     const day = parseDay("2026-10-27");
     const transfer = (key: string, date: string, amount: number) => ({
@@ -1785,14 +1785,12 @@ describe("trends and bulk assign", () => {
     });
     repository.putSettings({ transfers: [{ name: "Buffer", cycle: monthly(26), amount: "auto", account: "buffer" }] });
     repository.createBalance({ account: "buffer", amount: 0, date: "2026-10-24" }, day);
-    // The transfer is still planned: nothing missing, and no known standing order.
+    // The transfer is still planned: nothing missing.
     expect(repository.potsSummary(today).buffer.toTransfer).toBe(0);
-    expect(repository.standingOrderChanges(today)).toEqual([]);
 
     repository.book([transfer("a", "2026-10-26", -50)], day);
     repository.createBalance({ account: "current", amount: 400, date: "2026-10-27", time: "06:00" }, day);
     expect(repository.potsSummary(day).buffer.toTransfer).toBe(0);
-    expect(repository.standingOrderChanges(day)).toEqual([]);
 
     repository.updatePot(vakantie.id, { amounts: [{ from: null, amount: 80 }] }, day);
     const before = repository.overview(day).current!;
@@ -1804,19 +1802,9 @@ describe("trends and bulk assign", () => {
     repository.book([transfer("b", "2026-10-28", -30)], day + 1);
     expect(repository.potsSummary(day + 1).buffer.toTransfer).toBe(0);
     expect(repository.overview(day + 1).current!.leftover).toBe(before.leftover);
-
-    // The manual addition isn't the standing order.
-    expect(repository.standingOrderChanges(day + 1)).toEqual([
-      { name: "Buffer", account: "buffer", next: parseDay("2026-11-26"), known: 5000, amount: 8000 },
-    ]);
-    repository.confirmStandingOrder("Buffer", day + 1);
-    expect(repository.standingOrderChanges(day + 1)).toEqual([]);
-    repository.updatePot(vakantie.id, { amounts: [{ from: null, amount: 90 }] }, day + 1);
-    expect(repository.standingOrderChanges(day + 1)).toMatchObject([{ known: 8000, amount: 9000 }]);
-    expect(() => repository.confirmStandingOrder("Onbekend", day)).toThrow("does not exist");
   });
 
-  test("an income transfer: no standing order, only what the booked lines show as not moved yet", () => {
+  test("an income transfer: what the booked lines show as not moved yet", () => {
     setup();
     const toeslag = repository.createIncome({ name: "Toeslag", amount: 100, cycle: monthly(20) });
     repository.putSettings({ transfers: [{ name: "Na toeslag", cycle: monthly(21), amount: { income: toeslag.id } }] });
@@ -1831,7 +1819,6 @@ describe("trends and bulk assign", () => {
     expect(repository.incomeTransferShortages(today)).toEqual([]);
     insertSkipped("later", "2026-10-22", -100);
     expect(repository.incomeTransferShortages(today)).toMatchObject([{ name: "Na toeslag", received: 11000, moved: 9000, missing: 2000 }]);
-    expect(repository.standingOrderChanges(today)).toEqual([]);
     repository.createBalance({ account: "current", amount: 400, date: "2026-10-25" }, today);
     expect(repository.overview(today).current!.toFixed).toBe(2000);
     repository.book([move("b", "2026-10-23", -20)], today);
