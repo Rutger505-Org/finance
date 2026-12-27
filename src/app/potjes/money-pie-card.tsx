@@ -3,7 +3,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { MUTED_COLOR } from "@/lib/colors";
 import { moneyEuros } from "@/lib/format";
 import type { ScenarioBudget } from "@/server/finance/budget";
-import Link from "next/link";
 
 const cents = (euros: number) => Math.round(euros * 100);
 
@@ -14,10 +13,7 @@ export function MoneyPieCard({ budget, potColor }: { budget: ScenarioBudget; pot
       <CardHeader>
         <CardTitle className="text-base">Waar je geld naartoe gaat</CardTitle>
         <CardDescription>
-          {moneyEuros(budget.available)} per termijn na vaste lasten, verdeeld over je{" "}
-          <Link href="/potjes" className="underline">
-            potjes
-          </Link>
+          {moneyEuros(budget.available)} per termijn na vaste lasten, verdeeld over je potjes
           {budget.toDivide < 0 && <span className="text-red-400"> · {moneyEuros(-budget.toDivide)} te veel verdeeld</span>}
         </CardDescription>
       </CardHeader>

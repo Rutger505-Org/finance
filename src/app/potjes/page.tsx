@@ -4,7 +4,7 @@ import { TrendDifference } from "@/app/_components/trend";
 import { TermijnHeader } from "@/components/pickers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { hintClass, Tooltip, TooltipRows } from "@/components/ui/tooltip";
-import { potColors } from "@/lib/colors";
+import { MUTED_COLOR, potColors } from "@/lib/colors";
 import { isoDay, parseDay } from "@/lib/finance/dates";
 import { periodHref, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { potSchedule, suggestPot, termShare } from "@/lib/finance/pots";
@@ -14,12 +14,14 @@ import { potHref } from "@/lib/routes";
 import { param, type SearchParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
+import { scenarioBudget } from "@/server/finance/budget";
 import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AssignPotForm } from "./assign-pot-form";
-import { EstimateCell } from "./estimate";
+import { EstimateCell, EstimateInfo } from "./estimate";
+import { MoneyPieCard } from "./money-pie-card";
 import { NewPot } from "./pot-card";
 import { weekOf } from "./pot-weeks";
 import { PotsFromForm } from "./pots-from-form";
@@ -29,11 +31,17 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Potjes" };
 
-/** `?nieuw` opens "Potje toevoegen" (link from Overzicht's week card without running pots). */
+/** `?nieuw` opens "Potje toevoegen" (link from Overzicht's Potjes card without running pots). */
 const NEW_POT_PARAM = "nieuw";
 
 const cents = (euros: number) => Math.round(euros * 100);
 const fullDate = (iso: string) => dateYear(parseDay(iso));
+
+const estimateHead = (
+  <span className="inline-flex items-center gap-1">
+    Voorstel <EstimateInfo />
+  </span>
+);
 
 /** Why a pot gets nothing now, or null when it contributes. */
 function pausedReason(pot: PotSummaryDto, real: ScenarioDto | undefined, today: string): string | null {
@@ -48,7 +56,7 @@ const runningCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(2,minmax(5.5rem,1
 const savingCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(4,minmax(5.5rem,1fr))_minmax(8rem,1.1fr)] items-center gap-x-3";
 
 /**
- * Potjes: one table per kind, each row → the pot's page. Running: this week, left in the termijn, spent against the
+ * Potjes: a pie of the money after fixed costs, then one table per kind, each row → the pot's page. Running: this week, left in the termijn, spent against the
  * schedule, against earlier termijnen, the suggestion. Saving: balance, contribution, spent, average, the suggestion.
  * Then the buffer account and spendings without a pot; adding a pot, the pots' start date and bulk assigning old
  * spendings fold away at the bottom. Editing and top-ups are on the pot's page.
@@ -67,6 +75,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
   const { pots, buffer } = repository.potsSummary(todayDay, period.start);
   const scenarios = repository.listScenarios();
   const real = scenarios.find((s) => s.real);
+  const budget = real && scenarioBudget(real, todayDay);
   const trends = repository.trends(todayDay, { date: isoDay(period.start) });
   const trendOf = (id: number) => trends.pots.find((p) => p.id === id)!;
   const colors = potColors(pots);
@@ -96,6 +105,8 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
       <h1 className="text-2xl font-semibold">Potjes</h1>
       <TermijnHeader cycle={cycle} period={period} current={current} today={todayDay} />
 
+      {budget && budget.pots.items.length > 0 && <MoneyPieCard budget={budget} potColor={(id) => colors.get(id) ?? MUTED_COLOR} />}
+
       {running.length > 0 && (
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2 space-y-0">
@@ -108,7 +119,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             </span>
           </CardHeader>
           <CardContent>
-            <Table cols={runningCols} head={["Potje", isCurrent ? "Deze week" : "", "Over termijn", "Uitgegeven van gepland", `Eerder op dag ${day}`, "Voorstel"]} wide="min-w-[48rem]">
+            <Table cols={runningCols} head={["Potje", isCurrent ? "Deze week" : "", "Over termijn", "Uitgegeven van gepland", `Eerder op dag ${day}`, estimateHead]} wide="min-w-[48rem]">
               {running.map((pot) => {
                 const term = pot.selected;
                 const planned = term.contributed + term.toppedUp;
@@ -182,7 +193,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             <span className="text-muted-foreground text-sm tabular-nums">{moneyEuros(buffer.pots)} samen</span>
           </CardHeader>
           <CardContent>
-            <Table cols={savingCols} head={["Potje", "Saldo", "Inleg per termijn", `Uitgegeven ${termLabel}`, "Gem. per termijn", "Voorstel"]} wide="min-w-[44rem]">
+            <Table cols={savingCols} head={["Potje", "Saldo", "Inleg per termijn", `Uitgegeven ${termLabel}`, "Gem. per termijn", estimateHead]} wide="min-w-[44rem]">
               {saving.map((pot) => {
                 const trend = trendOf(pot.id);
                 return (
@@ -295,7 +306,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
   );
 }
 
-function Table({ cols, head, wide, children }: { cols: string; head: string[]; wide: string; children: ReactNode }) {
+function Table({ cols, head, wide, children }: { cols: string; head: ReactNode[]; wide: string; children: ReactNode }) {
   return (
     <div className="overflow-x-auto md:overflow-visible">
       <div role="table" className={cn(wide, "text-sm tabular-nums")}>
