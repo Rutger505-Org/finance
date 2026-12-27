@@ -12,7 +12,7 @@ const query = z.object({
 });
 
 export function GET(request: Request) {
-  return handle(() => {
+  return handle(request, () => {
     const params = new URL(request.url).searchParams;
     const filter = query.parse({
       account: params.get("account") ?? undefined,
@@ -24,7 +24,7 @@ export function GET(request: Request) {
 }
 
 export function POST(request: Request) {
-  return handle(async () =>
+  return handle(request, async () =>
     json(repository.createBalance(balanceCreate.parse(await readJson(request)), today()), 201),
   );
 }

@@ -431,6 +431,33 @@ function planColumns(plan: PlanBooking | null) {
   };
 }
 
+/** What booked lines became, for the log: ids and counts only (a line key holds balances, a transfer name is free text). */
+function bookedTargets(rows: BookedLineRow[]) {
+  const targets = new Map<string, { target: string; id: number | null; lines: number }>();
+  for (const row of rows) {
+    const [target, id] =
+      row.planKind !== null
+        ? [`plan ${row.planKind}`, row.planIncomeId ?? row.planExpenseId]
+        : row.spendingId !== null
+          ? ["spending", row.spendingId]
+          : row.oneOffIncomeId !== null
+            ? ["oneOffIncome", row.oneOffIncomeId]
+            : row.savingsTransferId !== null
+              ? ["savingsTransfer", row.savingsTransferId]
+              : row.bufferWithdrawalId !== null
+                ? ["bufferWithdrawal", row.bufferWithdrawalId]
+                : row.cashMovementId !== null
+                  ? ["cashMovement", row.cashMovementId]
+                  : row.potTopUpId !== null
+                    ? ["potTopUp", row.potTopUpId]
+                    : ["skipped", null];
+    const entry = targets.get(`${target}-${id}`) ?? { target, id, lines: 0 };
+    entry.lines++;
+    targets.set(`${target}-${id}`, entry);
+  }
+  return [...targets.values()];
+}
+
 function bookedLineDto(row: BookedLineRow): BookedLineDto {
   return {
     key: row.key,
@@ -606,13 +633,6 @@ export function createRepository(db: Db) {
       );
     }
     log.info("pot kind changed", { id, from: current, to: next });
-  }
-
-  /** Top-ups are real money on the buffer account: a pot with them can't go. */
-  function assertNoTopUps(target: Db | Tx, ids: number[], path = "") {
-    if (!ids.length) return;
-    const row = target.select({ potId: potTopUp.potId }).from(potTopUp).where(inArray(potTopUp.potId, ids)).get();
-    if (row) throw new HttpError(409, `${path}pot ${row.potId} has top-ups; delete them first`);
   }
 
   /** A transfer may only take its amount from an income that exists. */
@@ -1527,6 +1547,8 @@ export function createRepository(db: Db) {
     return Math.max(0, buffer.pots + buffer.toWithdraw - expected + moved - planned);
   }
 
+  const linesByKey = (keys: string[]) => db.select().from(bookedLine).where(inArray(bookedLine.key, keys)).all();
+
   /**
    * Transfers linked to an income that moved less than that income's latest payment, from the booked bank lines up to
    * `day` only (cents). Judged once the lines run past the transfer's day.
@@ -1597,46 +1619,58 @@ export function createRepository(db: Db) {
     }
   }
 
-  /** Items with booked lines linked to them can't go: their lines would lose their meaning. */
-  function assertNotLinked(
+  /** A booked line linked to one of `values`, or undefined: such an item can't go, its lines would lose their meaning. */
+  function linkedLine(
     target: Db | Tx,
-    incomeIds: number[],
-    expenseIds: number[],
-    transfers: string[],
+    column: typeof bookedLine.planIncomeId | typeof bookedLine.planExpenseId | typeof bookedLine.planTransfer,
+    values: (number | string)[],
   ) {
-    const linked = (
-      column:
-        | typeof bookedLine.planIncomeId
-        | typeof bookedLine.planExpenseId
-        | typeof bookedLine.planTransfer,
-      values: (number | string)[],
-    ) =>
-      values.length
-        ? target
-            .select({ value: column, key: bookedLine.key })
-            .from(bookedLine)
-            .where(inArray(column, values))
-            .all()
-        : [];
-    const income = linked(bookedLine.planIncomeId, incomeIds)[0];
-    if (income) {
-      throw new HttpError(
-        409,
-        `Income ${income.value} has booked lines linked to it; deactivate it instead or rebook ${income.key}`,
-      );
+    if (!values.length) return undefined;
+    return target.select({ value: column, key: bookedLine.key }).from(bookedLine).where(inArray(column, values)).get();
+  }
+
+  /**
+   * `removeIncomes`, `removeExpenses` and `removePots` are the only way these items are deleted: on their own, with
+   * their scenario or by `replaceConfig`. They return how many there were. Incomes: 409 while booked lines are linked
+   * to one or a transfer of `value` takes its amount from one.
+   */
+  function removeIncomes(tx: Tx, ids: number[], value: Settings = getSettings()): number {
+    if (!ids.length) return 0;
+    const taken = linkedIncomeIds(value).find((id) => ids.includes(id));
+    if (taken !== undefined) throw new HttpError(409, `Income ${taken} is linked to a transfer; change that transfer first`);
+    const line = linkedLine(tx, bookedLine.planIncomeId, ids);
+    if (line) {
+      throw new HttpError(409, `Income ${line.value} has booked lines linked to it; deactivate it instead or rebook ${line.key}`);
     }
-    const expenseLine = linked(bookedLine.planExpenseId, expenseIds)[0];
-    if (expenseLine) {
-      throw new HttpError(
-        409,
-        `Expense ${expenseLine.value} has booked lines linked to it; deactivate it instead or rebook ${expenseLine.key}`,
-      );
+    return tx.delete(income).where(inArray(income.id, ids)).returning({ id: income.id }).all().length;
+  }
+
+  /** 409 while booked lines are linked to one. */
+  function removeExpenses(tx: Tx, ids: number[]): number {
+    if (!ids.length) return 0;
+    const line = linkedLine(tx, bookedLine.planExpenseId, ids);
+    if (line) {
+      throw new HttpError(409, `Expense ${line.value} has booked lines linked to it; deactivate it instead or rebook ${line.key}`);
     }
-    const transfer = linked(bookedLine.planTransfer, transfers)[0];
-    if (transfer) {
+    return tx.delete(expense).where(inArray(expense.id, ids)).returning({ id: expense.id }).all().length;
+  }
+
+  /** Their spendings stay, without pot. 409 when one has top-ups: those are real money on the buffer account. */
+  function removePots(tx: Tx, ids: number[], path = ""): number {
+    if (!ids.length) return 0;
+    const topUp = tx.select({ potId: potTopUp.potId }).from(potTopUp).where(inArray(potTopUp.potId, ids)).get();
+    if (topUp) throw new HttpError(409, `${path}pot ${topUp.potId} has top-ups; delete them first`);
+    tx.update(spending).set({ potId: null }).where(inArray(spending.potId, ids)).run();
+    return tx.delete(pot).where(inArray(pot.id, ids)).returning({ id: pot.id }).all().length;
+  }
+
+  /** Booked lines link a transfer by name: one that `next` drops can't have any. */
+  function assertDroppedTransfers(target: Db | Tx, next: Settings) {
+    const line = linkedLine(target, bookedLine.planTransfer, droppedTransfers(next));
+    if (line) {
       throw new HttpError(
         409,
-        `Transfer "${transfer.value}" has booked lines linked to it by name; keep the name or rebook ${transfer.key}`,
+        `Transfer "${line.value}" has booked lines linked to it by name; keep the name or rebook ${line.key}`,
       );
     }
   }
@@ -1825,9 +1859,10 @@ export function createRepository(db: Db) {
     /** Its statement lines count as not booked again. */
     deleteSpending(id: number): void {
       db.transaction((tx) => {
-        tx.delete(bookedLine).where(eq(bookedLine.spendingId, id)).run();
+        const freed = tx.delete(bookedLine).where(eq(bookedLine.spendingId, id)).returning().all().length;
         const row = tx.delete(spending).where(eq(spending.id, id)).returning().get();
         if (!row) notFound("Spending", id);
+        log.info("spending deleted", { id, freedLines: freed });
       });
     },
 
@@ -1869,9 +1904,10 @@ export function createRepository(db: Db) {
     /** Its statement lines count as not booked again. */
     deleteOneOffIncome(id: number): void {
       db.transaction((tx) => {
-        tx.delete(bookedLine).where(eq(bookedLine.oneOffIncomeId, id)).run();
+        const freed = tx.delete(bookedLine).where(eq(bookedLine.oneOffIncomeId, id)).returning().all().length;
         const row = tx.delete(oneOffIncome).where(eq(oneOffIncome.id, id)).returning().get();
         if (!row) notFound("One-off income", id);
+        log.info("one-off income deleted", { id, freedLines: freed });
       });
     },
 
@@ -1911,9 +1947,11 @@ export function createRepository(db: Db) {
       const prepared = items.map((item, index) =>
         prepareBooking(item, `[${index}]`, input),
       );
-      return db.transaction((tx) =>
+      const result = db.transaction((tx) =>
         prepared.map((item) => insertBooking(tx, item, today)),
       );
+      log.info("lines booked", { lines: keys.length, to: bookedTargets(linesByKey(keys)) });
+      return result;
     },
     /**
      * Book lines anew, atomically: their current booking goes (its spending, one-off income, savings transfer, buffer
@@ -1921,7 +1959,8 @@ export function createRepository(db: Db) {
      * saved key, date and amount, in the order of `keys`.
      */
     rebook(input: Rebook, today: Day): Booked {
-      return db.transaction((tx) => {
+      const before = bookedTargets(linesByKey(input.keys));
+      const result = db.transaction((tx) => {
         const rows = tx
           .select()
           .from(bookedLine)
@@ -1979,6 +2018,8 @@ export function createRepository(db: Db) {
         );
         return insertBooking(tx, item, today);
       });
+      log.info("lines rebooked", { lines: input.keys.length, from: before, to: bookedTargets(linesByKey(input.keys)) });
+      return result;
     },
     /** Skipped lines (old bookings): they count nowhere. */
     countSkippedLines(): number {
@@ -2017,6 +2058,7 @@ export function createRepository(db: Db) {
         throw new HttpError(409, `Line belongs to pot top-up ${row.potTopUpId}; delete that top-up instead`);
       }
       db.delete(bookedLine).where(eq(bookedLine.key, key)).run();
+      log.info("line unbooked", { date: row.date, from: bookedTargets([row]) });
     },
 
     listIncomes(): IncomeDto[] {
@@ -2057,12 +2099,10 @@ export function createRepository(db: Db) {
       });
     },
     deleteIncome(id: number): void {
-      if (linkedIncomeIds(getSettings()).includes(id)) {
-        throw new HttpError(409, `Income ${id} is linked to a transfer; change that transfer first`);
-      }
-      assertNotLinked(db, [id], [], []);
-      const row = db.delete(income).where(eq(income.id, id)).returning().get();
-      if (!row) notFound("Income", id);
+      db.transaction((tx) => {
+        if (!removeIncomes(tx, [id])) notFound("Income", id);
+      });
+      log.info("income deleted", { id });
     },
 
     listExpenses(): ExpenseDto[] {
@@ -2107,13 +2147,10 @@ export function createRepository(db: Db) {
       return row ? expenseDto(row) : notFound("Expense", id);
     },
     deleteExpense(id: number): void {
-      assertNotLinked(db, [], [id], []);
-      const row = db
-        .delete(expense)
-        .where(eq(expense.id, id))
-        .returning()
-        .get();
-      if (!row) notFound("Expense", id);
+      db.transaction((tx) => {
+        if (!removeExpenses(tx, [id])) notFound("Expense", id);
+      });
+      log.info("expense deleted", { id });
     },
 
     listScenarios,
@@ -2156,25 +2193,45 @@ export function createRepository(db: Db) {
         conflict(error, `Scenario "${patch.name}" already exists`);
       }
     },
-    /** Not the real one. Items only in this scenario go with it; others just lose it. */
+    /**
+     * Not the real one. Items only in this scenario go with it, under the same rules as deleting them on their own;
+     * others just lose it. 409 when a savings account is only in it: a real account doesn't go with a scenario.
+     */
     deleteScenario(id: number): void {
       const current = listScenarios().find((row) => row.id === id) ?? notFound("Scenario", id);
       if (current.real) throw new HttpError(409, "The real scenario can't be deleted; make another one real first");
-      const linked = new Set(linkedIncomeIds(getSettings()));
-      db.transaction((tx) => {
-        for (const table of [income, expense, pot] as const) {
-          for (const row of tx.select({ id: table.id, name: table.name, scenarioIds: table.scenarioIds }).from(table).all()) {
-            if (!row.scenarioIds?.includes(id)) continue;
-            const rest = row.scenarioIds.filter((value) => value !== id);
-            if (rest.length === 0 && table === income && linked.has(row.id)) {
-              throw new HttpError(409, `Income ${row.name} is linked to a transfer; change that transfer first`);
-            }
-            if (rest.length === 0) tx.delete(table).where(eq(table.id, row.id)).run();
-            else tx.update(table).set({ scenarioIds: rest }).where(eq(table.id, row.id)).run();
-          }
+      const removed = db.transaction((tx) => {
+        /** Takes the scenario off every item that has others too; returns the ids of those that don't. */
+        const onlyHere = (table: typeof income | typeof expense | typeof pot | typeof savingsAccount): number[] =>
+          tx
+            .select({ id: table.id, scenarioIds: table.scenarioIds })
+            .from(table)
+            .all()
+            .filter((row) => {
+              if (!row.scenarioIds?.includes(id)) return false;
+              const rest = row.scenarioIds.filter((value) => value !== id);
+              if (rest.length === 0) return true;
+              tx.update(table).set({ scenarioIds: rest }).where(eq(table.id, row.id)).run();
+              return false;
+            })
+            .map((row) => row.id);
+        const [account] = onlyHere(savingsAccount);
+        if (account !== undefined) {
+          throw new HttpError(409, `Savings account ${account} is only in this scenario; add it to another one first`);
+        }
+        const only = { incomes: onlyHere(income), expenses: onlyHere(expense), pots: onlyHere(pot) };
+        try {
+          removeIncomes(tx, only.incomes);
+          removeExpenses(tx, only.expenses);
+          removePots(tx, only.pots);
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          throw new HttpError(error.status, `Only in this scenario, add it to another one first: ${error.message}`);
         }
         tx.delete(scenario).where(eq(scenario.id, id)).run();
+        return only;
       });
+      log.info("scenario deleted", { id, ...removed });
     },
 
     listPots(): PotDto[] {
@@ -2220,11 +2277,9 @@ export function createRepository(db: Db) {
     /** Its spendings stay, without pot: they count as normal spendings again. 409 with top-ups. */
     deletePot(id: number): void {
       db.transaction((tx) => {
-        assertNoTopUps(tx, [id]);
-        tx.update(spending).set({ potId: null }).where(eq(spending.potId, id)).run();
-        const row = tx.delete(pot).where(eq(pot.id, id)).returning().get();
-        if (!row) notFound("Pot", id);
+        if (!removePots(tx, [id])) notFound("Pot", id);
       });
+      log.info("pot deleted", { id });
     },
     /**
      * Every pot with what it has had and spent through `today`, and the buffer account: the saving pots together,
@@ -2493,9 +2548,10 @@ export function createRepository(db: Db) {
     /** Its statement lines count as not booked again. */
     deleteBufferWithdrawal(id: number): void {
       db.transaction((tx) => {
-        tx.delete(bookedLine).where(eq(bookedLine.bufferWithdrawalId, id)).run();
+        const freed = tx.delete(bookedLine).where(eq(bookedLine.bufferWithdrawalId, id)).returning().all().length;
         const row = tx.delete(bufferWithdrawal).where(eq(bufferWithdrawal.id, id)).returning().get();
         if (!row) notFound("Buffer withdrawal", id);
+        log.info("buffer withdrawal deleted", { id, freedLines: freed });
       });
     },
 
@@ -2653,9 +2709,10 @@ export function createRepository(db: Db) {
     /** Its statement lines count as not booked again. */
     deleteSavingsTransfer(id: number): void {
       db.transaction((tx) => {
-        tx.delete(bookedLine).where(eq(bookedLine.savingsTransferId, id)).run();
+        const freed = tx.delete(bookedLine).where(eq(bookedLine.savingsTransferId, id)).returning().all().length;
         const row = tx.delete(savingsTransfer).where(eq(savingsTransfer.id, id)).returning().get();
         if (!row) notFound("Savings transfer", id);
+        log.info("savings transfer deleted", { id, freedLines: freed });
       });
     },
 
@@ -2672,7 +2729,7 @@ export function createRepository(db: Db) {
             .map((r) => r.id),
         ),
       );
-      assertNotLinked(db, [], [], droppedTransfers(value));
+      assertDroppedTransfers(db, value);
       assertLeftoverAccount(db, value);
       writeSettings(db, value);
       return getSettings();
@@ -2731,7 +2788,7 @@ export function createRepository(db: Db) {
     },
     /** Replace every income, expense, pot (when given) and the settings in one transaction. */
     replaceConfig(config: Config, today: Day): void {
-      db.transaction((tx) => {
+      const removed = db.transaction((tx) => {
         const knownIncomes = new Set(tx.select({ id: income.id }).from(income).all().map((r) => r.id));
         const knownExpenses = new Set(tx.select({ id: expense.id }).from(expense).all().map((r) => r.id));
         const potKinds = new Map(tx.select({ id: pot.id, kind: pot.kind }).from(pot).all().map((r) => [r.id, r.kind]));
@@ -2764,26 +2821,19 @@ export function createRepository(db: Db) {
           }
         });
 
-        const keepIncomes = config.incomes.flatMap((item) => item.id ?? []);
-        const keepExpenses = config.expenses.flatMap((item) => item.id ?? []);
-        assertNotLinked(
-          tx,
-          [...knownIncomes].filter((id) => !keepIncomes.includes(id)),
-          [...knownExpenses].filter((id) => !keepExpenses.includes(id)),
-          droppedTransfers(config.settings),
-        );
-        tx.delete(income)
-          .where(
-            keepIncomes.length ? notInArray(income.id, keepIncomes) : undefined,
-          )
-          .run();
-        tx.delete(expense)
-          .where(
-            keepExpenses.length
-              ? notInArray(expense.id, keepExpenses)
-              : undefined,
-          )
-          .run();
+        const dropped = (known: Iterable<number>, items: { id?: number }[]) => {
+          const kept = new Set(items.map((item) => item.id));
+          return [...known].filter((id) => !kept.has(id));
+        };
+        const removed = {
+          incomes: dropped(knownIncomes, config.incomes),
+          expenses: dropped(knownExpenses, config.expenses),
+          pots: config.pots ? dropped(knownPots, config.pots) : [],
+        };
+        assertDroppedTransfers(tx, config.settings);
+        removeIncomes(tx, removed.incomes, config.settings);
+        removeExpenses(tx, removed.expenses);
+        removePots(tx, removed.pots, "pots: ");
 
         for (const { id, ...item } of config.incomes) {
           const values = {
@@ -2815,13 +2865,6 @@ export function createRepository(db: Db) {
         }
 
         if (config.pots) {
-          const keepPots = config.pots.flatMap((item) => item.id ?? []);
-          const dropped = [...knownPots].filter((id) => !keepPots.includes(id));
-          if (dropped.length) {
-            assertNoTopUps(tx, dropped, "pots: ");
-            tx.update(spending).set({ potId: null }).where(inArray(spending.potId, dropped)).run();
-            tx.delete(pot).where(inArray(pot.id, dropped)).run();
-          }
           for (const { id, ...item } of config.pots) {
             const values = {
               name: item.name,
@@ -2841,7 +2884,9 @@ export function createRepository(db: Db) {
 
         assertLeftoverAccount(tx, config.settings, "settings.leftoverAccountId");
         writeSettings(tx, config.settings);
+        return removed;
       });
+      log.info("config replaced", { removed });
     },
 
     overview(today: Day, window = 31): Overview {

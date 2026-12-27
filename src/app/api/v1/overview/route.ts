@@ -13,7 +13,7 @@ const query = z.object({
 });
 
 export function GET(request: Request) {
-  return handle(() => {
+  return handle(request, () => {
     const params = new URL(request.url).searchParams;
     const { date, days } = query.parse({
       date: params.get("date") ?? undefined,

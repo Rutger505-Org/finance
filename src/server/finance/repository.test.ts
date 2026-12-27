@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { env } from "@/env";
 import { parseDay } from "@/lib/finance/dates";
 import {
   configSchema,
@@ -99,6 +100,88 @@ describe("repository", () => {
     expect(() => repository.getExpense(only.id)).toThrow(HttpError);
     expect(repository.getExpense(both.id).scenarioIds).toEqual([real.id]);
     expect(repository.listScenarios()).toHaveLength(1);
+  });
+
+  describe("deleting a scenario follows the rules of deleting its items", () => {
+    /** The first scenario, no longer the real one: its items have history. */
+    function formerScenario() {
+      const old = repository.realScenarioId();
+      const next = repository.createScenario({ name: "Nieuw", real: true });
+      return { old, next: next.id, scenarioIds: [old] };
+    }
+    const refused = (id: number, message: RegExp) => {
+      expect(() => repository.deleteScenario(id)).toThrow(message);
+      expect(repository.listScenarios()).toHaveLength(2);
+    };
+
+    test("booked lines and transfers keep their expense and income", () => {
+      const real = repository.realScenarioId();
+      const phone = repository.createExpense({ name: "Telefoon", amount: 20, cycle: monthly(5), account: "current", scenarioIds: [real] });
+      const salary = repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), scenarioIds: [real] });
+      const shared = repository.createExpense({ name: "Sport", amount: 30, cycle: monthly(1), account: "current" });
+      repository.book([{ lines: [{ key: "phone", date: "2026-10-05", amount: -20 }], plan: { kind: "expense", expenseId: phone.id, date: "2026-10-05" } }], today);
+      repository.book([{ lines: [{ key: "salary", date: "2026-09-25", amount: 500 }], plan: { kind: "income", incomeId: salary.id, date: "2026-09-25" } }], today);
+      const { old, next } = formerScenario();
+      repository.updateExpense(shared.id, { scenarioIds: [old, next] }, today);
+
+      refused(old, /Income \d+ has booked lines/);
+      expect(repository.getExpense(shared.id).scenarioIds).toEqual([old, next]);
+      repository.updateIncome(salary.id, { scenarioIds: [old, next] }, today);
+      refused(old, /Expense \d+ has booked lines/);
+      repository.updateExpense(phone.id, { scenarioIds: [old, next] }, today);
+      repository.deleteScenario(old);
+      expect(repository.getExpense(phone.id).scenarioIds).toEqual([next]);
+      expect(repository.listBookedLines()).toHaveLength(2);
+    });
+
+    test("an income a transfer takes its amount from", () => {
+      const { old, scenarioIds } = formerScenario();
+      const salary = repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), scenarioIds });
+      repository.putSettings({ transfers: [{ name: "Vast", cycle: monthly(25), amount: { income: salary.id } }] });
+      refused(old, /linked to a transfer/);
+    });
+
+    test("a pot with top-ups stays; without them its spendings lose it", () => {
+      const { old, scenarioIds } = formerScenario();
+      const pot = repository.createPot({ name: "Tech", amountPerTerm: 10, from: "2026-09-01", scenarioIds }, today);
+      const spending = repository.createSpending({ date: "2026-10-02", amount: 5, description: "Kabel", potId: pot.id }, today);
+      const topUp = repository.createPotTopUp({ potId: pot.id, date: "2026-10-03", amount: 50, description: "Bijstorting" }, today);
+      refused(old, /has top-ups/);
+      expect(repository.getSpending(spending.id).potId).toBe(pot.id);
+      repository.deletePotTopUp(topUp.id);
+      repository.deleteScenario(old);
+      expect(repository.listPots()).toEqual([]);
+      expect(repository.getSpending(spending.id).potId).toBeNull();
+    });
+
+    test("a savings account loses the scenario, or blocks when it has no other", () => {
+      const { old, next, scenarioIds } = formerScenario();
+      const account = repository.createSavingsAccount({ name: "Buffer", scenarioIds }, today);
+      refused(old, /only in this scenario/);
+      repository.updateSavingsAccount(account.id, { scenarioIds: [old, next] });
+      repository.deleteScenario(old);
+      expect(repository.getSavingsAccount(account.id).scenarioIds).toEqual([next]);
+    });
+  });
+
+  test.skipIf(!["debug", "info"].includes(env.LOG_LEVEL))("booking logs ids and counts, never keys, amounts or descriptions", () => {
+    const info = spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      const [booked] = repository.book(
+        [{ lines: [{ key: "secret-key", date: "2026-10-05", amount: -20 }], spending: { date: "2026-10-05", amount: 20, description: "Telefoon" } }],
+        today,
+      );
+      repository.rebook({ keys: ["secret-key"], booking: { plan: { kind: "fixed" } } }, today);
+      repository.deleteBookedLine("secret-key");
+      const logged = info.mock.calls.map(([line]) => String(line));
+      expect(logged).toEqual([
+        `[info] repository: lines booked {"lines":1,"to":[{"target":"spending","id":${booked!.id},"lines":1}]}`,
+        `[info] repository: lines rebooked {"lines":1,"from":[{"target":"spending","id":${booked!.id},"lines":1}],"to":[{"target":"plan fixed","id":null,"lines":1}]}`,
+        '[info] repository: line unbooked {"date":"2026-10-05","from":[{"target":"plan fixed","id":null,"lines":1}]}',
+      ]);
+    } finally {
+      info.mockRestore();
+    }
   });
 
   test("savings accounts: first checkpoint, latest one is the balance, deleted with the account", () => {

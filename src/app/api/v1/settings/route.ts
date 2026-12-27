@@ -4,10 +4,10 @@ import { handle, json, readJson } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export function GET() {
-  return handle(() => json(repository.getSettings()));
+export function GET(request: Request) {
+  return handle(request, () => json(repository.getSettings()));
 }
 
 export function PUT(request: Request) {
-  return handle(async () => json(repository.putSettings(settingsSchema.parse(await readJson(request)))));
+  return handle(request, async () => json(repository.putSettings(settingsSchema.parse(await readJson(request)))));
 }

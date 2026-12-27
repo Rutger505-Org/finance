@@ -4,19 +4,19 @@ import { handle, type IdContext, json, noContent, parseId, readJson } from "@/se
 
 export const dynamic = "force-dynamic";
 
-export function GET(_request: Request, { params }: IdContext) {
-  return handle(async () => json(repository.getOneOffIncome(parseId((await params).id))));
+export function GET(request: Request, { params }: IdContext) {
+  return handle(request, async () => json(repository.getOneOffIncome(parseId((await params).id))));
 }
 
 export function PATCH(request: Request, { params }: IdContext) {
-  return handle(async () => {
+  return handle(request, async () => {
     const id = parseId((await params).id);
     return json(repository.updateOneOffIncome(id, oneOffIncomePatch.parse(await readJson(request))));
   });
 }
 
-export function DELETE(_request: Request, { params }: IdContext) {
-  return handle(async () => {
+export function DELETE(request: Request, { params }: IdContext) {
+  return handle(request, async () => {
     repository.deleteOneOffIncome(parseId((await params).id));
     return noContent();
   });

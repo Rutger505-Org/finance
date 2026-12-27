@@ -36,7 +36,7 @@ const change = (c: Change) => ({
 
 /** Checkpoints compared with what they should have been, and the expected balance per day. */
 export function GET(request: Request) {
-  return handle(() => {
+  return handle(request, () => {
     const params = new URL(request.url).searchParams;
     const input = query.parse(Object.fromEntries(params));
     if ((input.account === "savings") !== (input.savingsAccountId !== undefined)) {

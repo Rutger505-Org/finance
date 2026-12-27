@@ -1,8 +1,12 @@
 import { formatIssues } from "@/lib/finance/schemas";
+import { logFailure } from "@/server/failure";
 import { HttpError } from "@/server/http-error";
+import { logger } from "@/server/log";
 import { ZodError } from "zod";
 
 export { HttpError };
+
+const log = logger("api");
 
 export function json(data: unknown, status = 200): Response {
   return Response.json(data, { status });
@@ -12,16 +16,16 @@ export function noContent(): Response {
   return new Response(null, { status: 204 });
 }
 
-/** Turns thrown errors into JSON error responses. */
-export async function handle(fn: () => Response | Promise<Response>): Promise<Response> {
+/** Turns thrown errors into JSON error responses and logs them, without the query (it can hold a line key). */
+export async function handle(request: Request, fn: () => Response | Promise<Response>): Promise<Response> {
   try {
     return await fn();
   } catch (error) {
+    logFailure(log, { method: request.method, path: new URL(request.url).pathname }, error);
     if (error instanceof ZodError) {
       return json({ error: "Invalid input", issues: formatIssues(error) }, 400);
     }
     if (error instanceof HttpError) return json({ error: error.message }, error.status);
-    console.error(error);
     return json({ error: "Internal server error" }, 500);
   }
 }

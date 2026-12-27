@@ -404,8 +404,8 @@ export function openApiDocument() {
         },
         delete: {
           tags: ["Scenario"],
-          summary: "Delete a scenario (not the real one). Items only in it are deleted, others lose it.",
-          responses: { "204": { description: "Deleted" }, "409": ok("Error", "Real scenario or linked income"), ...errors },
+          summary: "Delete a scenario (not the real one). Items only in it are deleted, others lose it. 409, and nothing changes, when such an item can't be deleted on its own either or a savings account is only in it.",
+          responses: { "204": { description: "Deleted" }, "409": ok("Error", "Real scenario, or an item only in it is still linked"), ...errors },
         },
       },
       ...savingsPaths(),

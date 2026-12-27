@@ -5,7 +5,7 @@ import { handle, HttpError, json, noContent } from "@/server/http";
 export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
-  return handle(() => {
+  return handle(request, () => {
     const params = Object.fromEntries(new URL(request.url).searchParams);
     return json(repository.listBookedLines(bookedLineFilter.parse(params)));
   });
@@ -13,7 +13,7 @@ export function GET(request: Request) {
 
 /** `?key=`: keys contain spaces and slashes, so not a path segment. */
 export function DELETE(request: Request) {
-  return handle(() => {
+  return handle(request, () => {
     const key = new URL(request.url).searchParams.get("key");
     if (!key) throw new HttpError(400, "key is required");
     repository.deleteBookedLine(key);

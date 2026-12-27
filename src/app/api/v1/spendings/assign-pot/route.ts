@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 /** Bulk assign spendings without a pot (by category, outing, period); `apply: false` previews. */
 export function POST(request: Request) {
-  return handle(async () => json(repository.assignPot(potAssign.parse(await readJson(request)))));
+  return handle(request, async () => json(repository.assignPot(potAssign.parse(await readJson(request)))));
 }
