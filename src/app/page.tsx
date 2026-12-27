@@ -1,5 +1,4 @@
 import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-account-select";
-import { MoneyPieCard } from "@/app/_components/overview/money-pie-card";
 import { PlanCard } from "@/app/_components/overview/plan-card";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
 import { TopicCard, type TopicRow } from "@/app/_components/overview/topic-card";
@@ -39,8 +38,7 @@ const cents = (euros: number) => Math.round(euros * 100);
 
 /**
  * Overzicht, level 1 of Overzicht → Posten/Potjes/Uitgaven/Spaargeld/Saldo → detail. What there is to do, then every
- * topic of the app in a card of the same shape and weight (no topic takes over; more detail goes on its own page), then
- * where the money after fixed costs goes. Real numbers only for the real scenario; another scenario shows its plan.
+ * topic of the app in a card of the same shape and weight (no topic takes over; more detail goes on its own page). Real numbers only for the real scenario; another scenario shows its plan.
  */
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -158,7 +156,6 @@ function RealOverview({
         <SavingsTopic accounts={savingsAccounts} checks={checks} period={current} today={today} />
         <BalancesTopic accounts={balances(today, checks)} />
       </div>
-      {budget.pots.items.length > 0 && <MoneyPieCard budget={budget} potColor={potColor} />}
     </>
   );
 }

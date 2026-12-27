@@ -4,7 +4,25 @@ import type { PotEstimateDto, PotDto } from "@/lib/finance/schemas";
 import { dateRange, dateYear, moneyEuros } from "@/lib/format";
 import { hintClass, Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { ESTIMATE_TERMS } from "@/lib/finance/trends";
+import { InfoTip } from "@/components/ui/info-tip";
 import { EstimateApply } from "./estimate-apply";
+
+/** The "i" next to "Voorstel": how the suggested amount works. */
+export function EstimateInfo() {
+  return (
+    <InfoTip label="Hoe werkt het voorstel?">
+      <span className="block space-y-1">
+        <span className="block font-medium">Voorgesteld bedrag per termijn</span>
+        <span className="block">
+          Het gemiddelde van wat je er de laatste {ESTIMATE_TERMS} hele termijnen uit uitgaf, naar boven afgerond op hele euro’s.
+        </span>
+        <span className="block">Toepassen verandert het bedrag vanaf de volgende termijn; eerder blijft alles gelijk.</span>
+        <span className="text-muted-foreground block">– = nog geen hele termijn om van uit te gaan. ✓ = je bedrag is al gelijk.</span>
+      </span>
+    </InfoTip>
+  );
+}
 
 /** "(€ 110,20 + € 96,40) ÷ 2 = € 103,30": how the suggestion's average comes about. */
 export function estimateSum(estimate: PotEstimateDto): string {
