@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { constantAmount } from "./amounts";
 import { parseDay } from "./dates";
-import { bookedLineDescription, upcomingOccurrences } from "./occurrences";
+import { bookedLineDescription, nextOccurrences, upcomingOccurrences } from "./occurrences";
 
 const d = parseDay;
 const today = d("2026-10-25");
@@ -47,4 +47,22 @@ describe("bookedLineDescription", () => {
   test("another shape: the key itself", () => {
     expect(bookedLineDescription("legacy-key")).toBe("legacy-key");
   });
+});
+
+test("nextOccurrences: all items together, earliest first, an ended one left out", () => {
+  const monthly = (day: number, amount: number, until: number | null = null) => ({
+    cycle: { type: "monthly", day } as const,
+    amounts: constantAmount(amount),
+    until,
+  });
+  const items = [
+    { item: "Telefoon", recurring: monthly(28, 20) },
+    { item: "Huur", recurring: monthly(26, 300) },
+    { item: "Oud", recurring: monthly(27, 5, d("2026-09-30")) },
+  ];
+  expect(nextOccurrences(items, today, 3)).toEqual([
+    { day: d("2026-10-26"), amount: 300, item: "Huur" },
+    { day: d("2026-10-28"), amount: 20, item: "Telefoon" },
+    { day: d("2026-11-26"), amount: 300, item: "Huur" },
+  ]);
 });

@@ -28,6 +28,14 @@ export function upcomingOccurrences(item: RecurringItem, today: Day, count: numb
   return result;
 }
 
+/** The next `count` occurrences over all `items` together, earliest first (same day: in the order given). */
+export function nextOccurrences<T>(items: { item: T; recurring: RecurringItem }[], today: Day, count: number): (Occurrence & { item: T })[] {
+  return items
+    .flatMap(({ item, recurring }) => upcomingOccurrences(recurring, today, count).map((occurrence) => ({ ...occurrence, item })))
+    .sort((a, b) => a.day - b.day)
+    .slice(0, count);
+}
+
 /**
  * The bank description in a booked line's key (account|date|balance before|balance after|description); the key itself
  * when it has another shape. The description may contain "|" itself.
