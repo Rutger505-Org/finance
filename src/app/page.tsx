@@ -1,28 +1,28 @@
-import { BalancesCard, type AccountBalance } from "@/app/_components/overview/balances-card";
 import { LeftoverAccountSelect } from "@/app/_components/overview/leftover-account-select";
+import { MoneyPieCard } from "@/app/_components/overview/money-pie-card";
 import { PlanCard } from "@/app/_components/overview/plan-card";
-import { PotsCard, type PotRow } from "@/app/_components/overview/pots-card";
 import { TodoCard, type Todo } from "@/app/_components/overview/todo-card";
-import { WeekRoomCard, type WeekRoom } from "@/app/_components/overview/week-room-card";
+import { TopicCard, type TopicRow } from "@/app/_components/overview/topic-card";
 import { weekOf } from "@/app/potjes/pot-weeks";
 import { ACCOUNT_PARAM, CASH_KEY, accountKey } from "@/app/saldo/_components/types";
 import { ScenarioPicker, TermijnHeader } from "@/components/pickers";
 import { Card, CardDescription, CardHeader } from "@/components/ui/card";
-import { hintClass, Tooltip, TooltipRows } from "@/components/ui/tooltip";
+import { TooltipRows } from "@/components/ui/tooltip";
 import { potColors } from "@/lib/colors";
 import { accountLabel } from "@/lib/finance/balances";
 import { isoDay, parseDay, type Day } from "@/lib/finance/dates";
-import { periodHref, selectedPeriod, TERMIJN_PARAM, type Period } from "@/lib/finance/period";
-import { potSchedule, termShare } from "@/lib/finance/pots";
+import { nextOccurrences } from "@/lib/finance/occurrences";
+import { outingHref } from "@/lib/finance/outing-calendar";
+import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM, type Period } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
-import type { PotsSummaryDto, PotSummaryDto, ScenarioDto } from "@/lib/finance/schemas";
-import { countingDate, outingDates } from "@/lib/finance/spending";
-import { date, money, moneyEuros, periodLabel } from "@/lib/format";
-import { potHref, spendingHref } from "@/lib/routes";
+import type { OutingDto, PotsSummaryDto, PotSummaryDto, SavingsAccountDto, ScenarioDto, SpendingDto } from "@/lib/finance/schemas";
+import { termijnSpendings, type TermijnSpendings } from "@/lib/finance/spending-overview";
+import { date, lastTerms, money, moneyEuros, relativeDate } from "@/lib/format";
+import { expenseHref, potHref, spendingHref } from "@/lib/routes";
 import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
-import { scenarioBudget, scenarioCycle, usesSavings } from "@/server/finance/budget";
+import { expenseItem, scenarioBudget, scenarioCycle, type ScenarioBudget } from "@/server/finance/budget";
 import type { IncomeTransferShortage } from "@/server/finance/repository";
 import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
@@ -38,10 +38,9 @@ const log = logger("overview");
 const cents = (euros: number) => Math.round(euros * 100);
 
 /**
- * Overzicht, level 1 of Overzicht → Posten/Potjes/Uitgaven/Spaargeld/Saldo → detail. Answers, in order: is there
- * anything to do (Te doen, only when there is), how much can I still spend (running pots this week and termijn; "Over"
- * on the current account, which goes to savings), and do the plan and the accounts add up (pots against the schedule,
- * the plan per termijn, balances). Real numbers only for the real scenario; another scenario shows its plan.
+ * Overzicht, level 1 of Overzicht → Posten/Potjes/Uitgaven/Spaargeld/Saldo → detail. What there is to do, then every
+ * topic of the app in a card of the same shape and weight (no topic takes over; more detail goes on its own page), then
+ * where the money after fixed costs goes. Real numbers only for the real scenario; another scenario shows its plan.
  */
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -106,53 +105,23 @@ function RealOverview({
   potColor: (id: number) => string;
 }) {
   const isCurrent = period.start === current.start;
-  const termLabel = isCurrent ? "deze termijn" : periodLabel(period, today);
   const href = (path: string) => periodHref(path, period, current);
-  const asOf = Math.max(period.start, Math.min(today, period.end));
-  const share = termShare(period, asOf);
-
   const summary = repository.potsSummary(today, period.start);
   const overview = repository.overview(today);
   const budget = scenarioBudget(selected, today);
   const settings = repository.getSettings();
-  const savingsAccounts = repository.listSavingsAccounts().map((a) => ({ id: a.id, name: a.name }));
+  const savingsAccounts = repository.listSavingsAccounts();
   const checks = checkpointDifferences(today);
+  const outings = repository.listOutings();
+  const spent = termijnSpendings(repository.listSpendings(), { categories: repository.listCategories(), outings }, periodRange(period));
 
-  const running = isCurrent
-    ? repository
-        .potsSummary(today)
-        .pots.filter((pot) => pot.kind === "running" && pot.current.weeks.length > 0)
-        .flatMap((pot): WeekRoom[] => {
-          const week = weekOf(pot.current.weeks, today);
-          if (!week) return [];
-          const planned = cents(pot.current.contributed + pot.current.toppedUp);
-          return [
-            {
-              id: pot.id,
-              name: pot.name,
-              href: potHref(pot.id),
-              color: potColor(pot.id),
-              week: { budget: week.budget, spent: week.spent, available: week.available },
-              weekNumber: pot.current.weeks.indexOf(week) + 1,
-              weeks: pot.current.weeks.length,
-              planned: pot.current.contributed + pot.current.toppedUp,
-              spent: pot.current.spent,
-              left: pot.current.balance,
-              scheduled: potSchedule(planned, cents(pot.current.spent), current, today).scheduled / 100,
-            },
-          ];
-        })
-    : [];
-  const firstRunning = running.length > 0 ? repository.potsSummary(today).pots.find((p) => p.id === running[0].id) : undefined;
-  const week = firstRunning ? (weekOf(firstRunning.current.weeks, today) ?? null) : null;
-
-  const trends = repository.trends(today, { date: isoDay(period.start) });
-  const compared = trends.pots.filter((pot) => pot.trend.term.average !== null);
-  const potsSpent = Math.round(compared.reduce((total, pot) => total + cents(pot.trend.term.soFar), 0));
-  const earlier = Math.round(compared.reduce((total, pot) => total + cents(pot.trend.term.average!), 0));
-  const day = asOf - period.start + 1;
-
-  log.debug("overview", { termStart: isoDay(period.start), isCurrent, runningPots: running.length, checks: checks.length });
+  log.debug("overview", {
+    termStart: isoDay(period.start),
+    isCurrent,
+    spendings: spent.lines.length,
+    pots: summary.pots.length,
+    checks: checks.length,
+  });
 
   return (
     <>
@@ -166,61 +135,255 @@ function RealOverview({
                 ? repository.leftoverToSave(today, overview.current.leftover, cents(budget.toDivide))
                 : 0,
             leftoverAccount: savingsAccounts.find((a) => a.id === settings.leftoverAccountId) ?? null,
-            savingsAccounts,
-            buffer: repository.potsSummary(today).buffer,
+            savingsAccounts: savingsAccounts.map((a) => ({ id: a.id, name: a.name })),
+            buffer: summary.buffer,
             incomeTransfers: repository.incomeTransferShortages(today),
             toDivide: budget.toDivide,
             checks,
           })}
         />
       )}
-      {isCurrent && (
-        <WeekRoomCard pots={running} week={week} share={termShare(current, today)} over={overview.current?.leftover ?? null} today={today} />
-      )}
-      {summary.pots.length > 0 && (
-        <PotsCard
-          pots={potRows(summary.pots, period, asOf, share, potColor)}
-          label={termLabel}
-          summary={
-            compared.length > 0 && (
-              <Tooltip
-                align="end"
-                side="bottom"
-                className="text-muted-foreground text-sm"
-                content={
-                  <>
-                    <span className="block font-medium">Op dag {day} van eerdere termijnen</span>
-                    <TooltipRows
-                      rows={[
-                        { label: termLabel === "deze termijn" ? "Deze termijn" : termLabel, value: money(potsSpent) },
-                        { label: `Gemiddeld, ${Math.max(...compared.map((p) => p.trend.term.earlier.length))} termijnen`, value: money(earlier) },
-                      ]}
-                    />
-                  </>
-                }
-              >
-                <span className={hintClass}>
-                  {money(potsSpent)} uitgegeven ·{" "}
-                  <span className={potsSpent <= earlier ? "text-green-400" : "text-amber-400"}>
-                    {money(Math.abs(potsSpent - earlier))} {potsSpent <= earlier ? "minder" : "meer"}
-                  </span>{" "}
-                  dan eerdere termijnen op dag {day}
-                </span>
-              </Tooltip>
-            )
-          }
-          footer={
-            <Link href={href("/potjes")} className="text-muted-foreground text-xs underline">
-              Alle potjes
-            </Link>
-          }
-        />
-      )}
       <div className="grid gap-6 md:grid-cols-2">
-        <PlanCard budget={budget} potColor={potColor} />
-        <BalancesCard accounts={balances(today, usesSavings(selected, today), checks)} savings={usesSavings(selected, today)} />
+        <SpendingTopic spent={spent} period={period} today={today} href={href("/uitgaven")} />
+        <FixedCostsTopic budget={budget} today={today} />
+        <PotsTopic
+          pots={summary.pots.filter((pot) => parseDay(pot.from) <= period.end)}
+          isCurrent={isCurrent}
+          over={isCurrent ? (overview.current?.leftover ?? null) : null}
+          today={today}
+          potColor={potColor}
+          href={href}
+        />
+        <OutingsTopic outings={outings} spent={spent} isCurrent={isCurrent} today={today} href={href("/uitgaven/uitjes")} />
+        <SavingsTopic accounts={savingsAccounts} checks={checks} period={current} today={today} />
+        <BalancesTopic accounts={balances(today, checks)} />
       </div>
+      {budget.pots.items.length > 0 && <MoneyPieCard budget={budget} potColor={potColor} />}
     </>
+  );
+}
+
+const ROWS = 4;
+
+function SpendingTopic({ spent, period, today, href }: { spent: TermijnSpendings<SpendingDto>; period: Period; today: Day; href: string }) {
+  const { average, difference, earlier } = repository.trends(today, { date: isoDay(period.start) }).total.term;
+  const day = Math.min(today, period.end) - period.start + 1;
+  const latest = spent.lines
+    .toSorted((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? "") || b.id - a.id)
+    .slice(0, ROWS);
+  return (
+    <TopicCard
+      title="Uitgaven"
+      href={href}
+      amount={money(spent.overview.total)}
+      description={
+        average === null || difference === null ? (
+          "uitgegeven"
+        ) : (
+          <>
+            uitgegeven,{" "}
+            <span className={difference <= 0 ? "text-green-400" : "text-amber-400"}>
+              {moneyEuros(Math.abs(difference))} {difference <= 0 ? "minder" : "meer"}
+            </span>{" "}
+            dan {lastTerms(earlier.length)} {today >= period.end ? "gemiddeld" : `op dag ${day}`}
+          </>
+        )
+      }
+      rowsTitle="Laatste"
+      rows={latest.map((s) => ({ key: String(s.id), label: s.description, href: spendingHref(s.id), meta: date(parseDay(s.date)), value: money(s.amount) }))}
+      empty="Nog geen uitgaven."
+    />
+  );
+}
+
+function FixedCostsTopic({ budget, today }: { budget: ScenarioBudget; today: Day }) {
+  const next = nextOccurrences(
+    budget.expenseItems.map(({ item }) => ({ item, recurring: expenseItem(item) })),
+    today,
+    ROWS,
+  );
+  return (
+    <TopicCard
+      title="Vaste lasten"
+      href="/posten"
+      amount={moneyEuros(budget.fixedCosts)}
+      description={
+        <>
+          per termijn, van {moneyEuros(budget.incomes)} inkomsten blijft{" "}
+          <span className={budget.available < 0 ? "text-red-400" : "text-foreground"}>{moneyEuros(budget.available)}</span>
+        </>
+      }
+      rowsTitle="Volgende"
+      rows={next.map(({ item, day, amount }) => ({
+        key: `${item.id}-${day}`,
+        label: item.name,
+        href: expenseHref(item.id),
+        meta: relativeDate(day, today),
+        value: moneyEuros(amount),
+      }))}
+      empty="Nog geen vaste lasten."
+    />
+  );
+}
+
+const sumEuros = (values: number[]) => values.reduce((total, value) => total + cents(value), 0) / 100;
+
+function PotsTopic({
+  pots,
+  isCurrent,
+  over,
+  today,
+  potColor,
+  href,
+}: {
+  pots: PotSummaryDto[];
+  isCurrent: boolean;
+  /** Cents on the current account without a pot; null when unknown. */
+  over: number | null;
+  today: Day;
+  potColor: (id: number) => string;
+  href: (path: string) => string;
+}) {
+  const running = pots.filter((pot) => pot.kind === "running" && (pot.active || pot.selected.spent !== 0));
+  const week = (pot: PotSummaryDto) => weekOf(pot.current.weeks, today)?.available ?? 0;
+  const weekLeft = sumEuros(running.map(week));
+  const termLeft = sumEuros(running.map((pot) => pot.selected.balance));
+  const shown = isCurrent ? weekLeft : termLeft;
+  return (
+    <TopicCard
+      title="Potjes"
+      href={href("/potjes")}
+      amount={running.length > 0 ? moneyEuros(shown) : "–"}
+      negative={shown < 0}
+      description={
+        isCurrent ? (
+          <>
+            nog deze week, {moneyEuros(termLeft)} deze termijn
+            {over !== null && (over < 0 ? <span className="text-red-400"> · {money(-over)} tekort op lopend</span> : ` · ${money(over)} over`)}
+          </>
+        ) : (
+          "over in de lopende potjes"
+        )
+      }
+      rowsTitle={isCurrent ? "Nog deze week" : undefined}
+      rows={running.slice(0, ROWS).map((pot) => {
+        const left = isCurrent ? week(pot) : pot.selected.balance;
+        return { key: String(pot.id), label: pot.name, href: href(potHref(pot.id)), color: potColor(pot.id), value: moneyEuros(left), negative: left < 0 };
+      })}
+      empty={
+        <>
+          Geen lopende potjes.{" "}
+          <Link href="/potjes?nieuw#potje-toevoegen" className="underline">
+            Potje toevoegen
+          </Link>
+        </>
+      }
+    />
+  );
+}
+
+/** Upcoming outings first (current termijn only), then the ones money went to in the shown termijn. */
+function OutingsTopic({
+  outings,
+  spent,
+  isCurrent,
+  today,
+  href,
+}: {
+  outings: OutingDto[];
+  spent: TermijnSpendings<SpendingDto>;
+  isCurrent: boolean;
+  today: Day;
+  href: string;
+}) {
+  const buckets = spent.overview.outings.filter((bucket) => bucket.known);
+  const upcoming = isCurrent
+    ? outings.filter((o) => o.date !== null && parseDay(o.endDate ?? o.date) >= today).sort((a, b) => a.date!.localeCompare(b.date!))
+    : [];
+  const ahead = new Set(upcoming.map((o) => o.id));
+  const rows: TopicRow[] = [
+    ...upcoming.map((o) => {
+      const amount = buckets.find((bucket) => bucket.id === o.id)?.amount;
+      return {
+        key: String(o.id),
+        label: o.name,
+        href: outingHref(o.id),
+        meta: relativeDate(parseDay(o.date!), today),
+        value: amount === undefined ? undefined : money(amount),
+      };
+    }),
+    ...buckets
+      .filter((bucket) => !ahead.has(bucket.id))
+      .map((bucket) => ({
+        key: String(bucket.id),
+        label: bucket.name,
+        href: outingHref(bucket.id),
+        meta: bucket.date === null ? undefined : date(parseDay(bucket.date)),
+        value: money(bucket.amount),
+      })),
+  ];
+  return (
+    <TopicCard
+      title="Uitjes"
+      href={href}
+      amount={money(spent.overview.outingTotal)}
+      description={buckets.length === 0 ? "nog niets uitgegeven aan uitjes" : `uitgegeven aan ${buckets.length} ${buckets.length === 1 ? "uitje" : "uitjes"}`}
+      rows={rows.slice(0, ROWS)}
+      empty="Geen uitjes."
+    />
+  );
+}
+
+function checkNote(difference: number | null | undefined): TopicRow["note"] {
+  if (difference === null || difference === undefined) return undefined;
+  return Math.abs(difference) < 1 ? { text: "klopt", tone: "good" } : { text: `${difference > 0 ? "+" : "−"} ${money(Math.abs(difference))}`, tone: "warn" };
+}
+
+function SavingsTopic({ accounts, checks, period, today }: { accounts: SavingsAccountDto[]; checks: CheckpointCheck[]; period: Period; today: Day }) {
+  // A transfer's amount is what came off the savings account; negative = put in.
+  const saved = -sumEuros(
+    accounts.flatMap((a) => a.transfers.filter((t) => parseDay(t.date) >= period.start && parseDay(t.date) <= today).map((t) => t.amount)),
+  );
+  return (
+    <TopicCard
+      title="Spaargeld"
+      href="/spaargeld"
+      amount={moneyEuros(sumEuros(accounts.map((a) => savingsBalance(a) ?? 0)))}
+      description={saved === 0 ? "nu, deze termijn niets veranderd" : `nu, deze termijn ${moneyEuros(Math.abs(saved))} ${saved > 0 ? "erbij" : "eraf"}`}
+      rows={accounts.slice(0, ROWS).map((account) => {
+        const balance = savingsBalance(account);
+        const key = accountKey("savings", account.id);
+        return {
+          key,
+          label: account.name,
+          href: saldoHref(key),
+          value: balance === null ? "–" : moneyEuros(balance),
+          note: checkNote(checks.find((c) => c.key === key)?.difference),
+        };
+      })}
+      empty="Nog geen spaarrekening."
+    />
+  );
+}
+
+function BalancesTopic({ accounts }: { accounts: AccountBalance[] }) {
+  const known = accounts.filter((a) => a.amount !== null);
+  return (
+    <TopicCard
+      title="Saldo"
+      href="/saldo"
+      amount={known.length > 0 ? money(known.reduce((total, a) => total + a.amount!, 0)) : "–"}
+      description="laatst ingevoerd, zonder spaargeld"
+      rows={known.map((a) => ({
+        key: a.key,
+        label: a.label,
+        href: a.href,
+        meta: a.day === null ? undefined : date(a.day),
+        value: money(a.amount!),
+        note: checkNote(a.difference),
+      }))}
+      empty="Nog geen saldo ingevoerd."
+    />
   );
 }
 
@@ -404,61 +567,15 @@ function todos(input: {
   return list;
 }
 
-function potRows(pots: PotSummaryDto[], period: Period, asOf: Day, share: number, potColor: (id: number) => string): PotRow[] {
-  const outings = repository.listOutings();
-  const dates = outingDates(outings);
-  const outingName = new Map(outings.map((o) => [o.id, o.name]));
-  const inTerm = repository
-    .listSpendings()
-    .filter((s) => s.potId !== null)
-    .map((s) => ({ ...s, day: parseDay(countingDate(s, dates)) }))
-    .filter((s) => s.day >= period.start && s.day <= period.end && parseDay(s.date) <= asOf);
-  const day = asOf - period.start + 1;
-  const days = period.end - period.start + 1;
-  return pots
-    .filter((pot) => pot.active || pot.selected.spent !== 0)
-    .map((pot) => {
-      const term = pot.selected;
-      const planned = term.contributed + term.toppedUp;
-      let status: PotRow["status"] = null;
-      if (pot.kind === "running") {
-        const { scheduled, difference } = potSchedule(cents(planned), cents(term.spent), period, asOf);
-        const tip = `Schema op dag ${day} van ${days}: ${money(scheduled)} · uitgegeven ${moneyEuros(term.spent)}`;
-        status =
-          Math.abs(difference) < 100
-            ? { text: share >= 1 ? "precies op" : "op schema", tone: "muted", tip }
-            : difference > 0
-              ? { text: `${money(difference)} onder schema`, tone: "good", tip }
-              : { text: `${money(-difference)} boven schema`, tone: "warn", tip };
-      } else if (term.spent > planned) {
-        status = {
-          text: `${moneyEuros(term.spent - planned)} meer dan inleg`,
-          tone: "warn",
-          tip: `Inleg ${moneyEuros(planned)}, uitgegeven ${moneyEuros(term.spent)}: het saldo zakt deze termijn.`,
-        };
-      }
-      return {
-        id: pot.id,
-        name: pot.name,
-        kind: pot.kind,
-        color: potColor(pot.id),
-        href: periodHref(potHref(pot.id), period, period),
-        planned,
-        spent: term.spent,
-        left: pot.kind === "running" ? term.balance : pot.balance,
-        status,
-        spendings: inTerm
-          .filter((s) => s.potId === pot.id)
-          .sort((a, b) => b.day - a.day)
-          .map((s) => ({
-            id: s.id,
-            href: spendingHref(s.id),
-            description: s.description,
-            meta: [s.outingId === null ? null : outingName.get(s.outingId), date(s.day)].filter(Boolean).join(" · "),
-            amount: s.amount,
-          })),
-      };
-    });
+interface AccountBalance {
+  key: string;
+  label: string;
+  href: string;
+  /** Cents, null without a checkpoint. */
+  amount: number | null;
+  day: Day | null;
+  /** Latest checkpoint minus what the bookings said it should be (cents); null without a check. */
+  difference?: number | null;
 }
 
 /** Cash, only once there is a cash movement or cash spending; dated by the latest of them through `today`. */
@@ -477,8 +594,8 @@ function cashBalance(today: Day): AccountBalance[] {
   ];
 }
 
-/** Latest checkpoint per account with its check; savings accounts only when the scenario uses them. */
-function balances(today: Day, savings: boolean, checks: CheckpointCheck[]): AccountBalance[] {
+/** Latest checkpoint per account with its check, and cash; savings accounts have their own topic. */
+function balances(today: Day, checks: CheckpointCheck[]): AccountBalance[] {
   const difference = (key: string) => checks.find((c) => c.key === key)?.difference ?? null;
   const latest = (account: "current" | "fixed" | "buffer"): AccountBalance => {
     const row = repository.listBalances({ account, limit: 1 })[0];
@@ -496,20 +613,6 @@ function balances(today: Day, savings: boolean, checks: CheckpointCheck[]): Acco
     latest("current"),
     latest("fixed"),
     ...(hasBufferAccount() ? [latest("buffer")] : []),
-    ...(savings
-      ? repository.listSavingsAccounts().map((account): AccountBalance => {
-          const amount = savingsBalance(account);
-          const dates = [account.balance?.date, ...account.transfers.map((t) => t.date)].filter((d) => d !== undefined);
-          return {
-            key: `savings-${account.id}`,
-            label: account.name,
-            href: saldoHref(accountKey("savings", account.id)),
-            amount: amount === null ? null : cents(amount),
-            day: amount === null ? null : parseDay(dates.sort().at(-1)!),
-            difference: difference(accountKey("savings", account.id)),
-          };
-        })
-      : []),
     ...cashBalance(today),
   ];
 }
