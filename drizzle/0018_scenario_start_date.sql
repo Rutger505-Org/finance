@@ -1,1 +1,0 @@
-ALTER TABLE `scenario` ADD `start_date` text;

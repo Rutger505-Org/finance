@@ -25,17 +25,17 @@ export const expenseItem = (item: ExpenseDto): BudgetItem => ({
 const potItem = (pot: PotDto) => ({ kind: pot.kind, amounts: parseAmounts(pot.amounts), until: optionalDay(pot.until) });
 
 /** Active incomes, expenses and pots of a scenario. */
-export function scenarioItems(scenarioId: number) {
+export async function scenarioItems(scenarioId: number) {
   return {
-    incomes: inScenario(repository.listIncomes(), scenarioId).filter((income) => income.active),
-    expenses: inScenario(repository.listExpenses(), scenarioId).filter((expense) => expense.active),
-    pots: inScenario(repository.listPots(), scenarioId).filter((pot) => pot.active),
+    incomes: inScenario(await repository.listIncomes(), scenarioId).filter((income) => income.active),
+    expenses: inScenario(await repository.listExpenses(), scenarioId).filter((expense) => expense.active),
+    pots: inScenario(await repository.listPots(), scenarioId).filter((pot) => pot.active),
   };
 }
 
 /** The termijn of a scenario: the cycle of its main income, undefined = calendar months. */
-export const scenarioCycle = (scenarioId: number): Cycle | undefined =>
-  mainIncome(scenarioItems(scenarioId).incomes)?.cycle;
+export const scenarioCycle = async (scenarioId: number): Promise<Cycle | undefined> =>
+  mainIncome((await scenarioItems(scenarioId)).incomes)?.cycle;
 
 export interface ScenarioBudget extends TermBudget {
   /** The scenario's active pots with their amount this termijn (0 once ended). */
@@ -47,14 +47,15 @@ export interface ScenarioBudget extends TermBudget {
 
 /**
  * Posten's "Per termijn" for a scenario (`termBudget`): its active incomes, expenses and pots, its savings spread.
- * `cycle` defaults to the scenario's own termijn; pass another scenario's to compare like with like.
+ * `termijn` defaults to the scenario's own termijn; pass another scenario's to compare like with like.
  */
-export function scenarioBudget(
+export async function scenarioBudget(
   scenario: ScenarioDto,
   today: Day,
-  cycle: Cycle | undefined = scenarioCycle(scenario.id),
-): ScenarioBudget {
-  const { incomes, expenses, pots } = scenarioItems(scenario.id);
+  termijn?: Cycle,
+): Promise<ScenarioBudget> {
+  const cycle = termijn ?? (await scenarioCycle(scenario.id));
+  const { incomes, expenses, pots } = await scenarioItems(scenario.id);
   log.debug("term budget", { scenarioId: scenario.id, potIds: pots.map((pot) => pot.id), cycle: cycle?.type ?? "calendar" });
   const potItems = pots.map(potItem);
   const budget = termBudget(
@@ -62,7 +63,7 @@ export function scenarioBudget(
       incomes: incomes.map(incomeItem),
       expenses: expenses.map(expenseItem),
       pots: potItems,
-      savingsPerMonth: savingsPerMonth(repository.listSavingsAccounts(), scenario, today),
+      savingsPerMonth: savingsPerMonth(await repository.listSavingsAccounts(), scenario, today),
     },
     cycle,
     today,
@@ -77,5 +78,5 @@ export function scenarioBudget(
 }
 
 /** Whether a scenario spreads savings accounts ("Uit spaargeld"); only then do savings show. */
-export const usesSavings = (scenario: ScenarioDto, today: Day): boolean =>
-  savingsPerMonth(repository.listSavingsAccounts(), scenario, today) !== null;
+export const usesSavings = async (scenario: ScenarioDto, today: Day): Promise<boolean> =>
+  savingsPerMonth(await repository.listSavingsAccounts(), scenario, today) !== null;

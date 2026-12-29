@@ -6,9 +6,9 @@ import { handle, json } from "@/server/http";
 export const dynamic = "force-dynamic";
 
 /** Every pot with its balance, planned vs spent per termijn and week, and the buffer account's totals. */
-export function GET(request: Request) {
-  return handle(request, () => {
+export async function GET(request: Request) {
+  return await handle(request, async () => {
     const { date } = potsSummaryFilter.parse(Object.fromEntries(new URL(request.url).searchParams));
-    return json(repository.potsSummary(today(), date === undefined ? undefined : parseDay(date)));
+    return json(await repository.potsSummary(today(), date === undefined ? undefined : parseDay(date)));
   });
 }

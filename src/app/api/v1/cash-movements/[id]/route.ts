@@ -4,9 +4,9 @@ import { handle, type IdContext, noContent, parseId } from "@/server/http";
 export const dynamic = "force-dynamic";
 
 /** Its statement lines count as not booked again. */
-export function DELETE(request: Request, { params }: IdContext) {
-  return handle(request, async () => {
-    repository.deleteCashMovement(parseId((await params).id));
+export async function DELETE(request: Request, { params }: IdContext) {
+  return await handle(request, async () => {
+    await repository.deleteCashMovement(parseId((await params).id));
     return noContent();
   });
 }

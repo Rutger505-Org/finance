@@ -34,7 +34,7 @@ const decoded = (segment: string) => {
 
 const findTransfer = async (params: Props["params"]) => {
   const name = decoded((await params).naam);
-  return repository.transfers(getToday()).find((transfer) => transfer.name === name);
+  return (await repository.transfers(getToday())).find((transfer) => transfer.name === name);
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -48,7 +48,7 @@ export default async function TransferPage({ params }: Props) {
   const today = getToday();
   // Amounts here are cents (resolved plan transfers).
   const amounts = transfer.amounts ?? constantAmount(transfer.amount);
-  const linkedIncome = transfer.source === "income" ? repository.getSettings().transfers.find((t) => t.name === transfer.name) : undefined;
+  const linkedIncome = transfer.source === "income" ? (await repository.getSettings()).transfers.find((t) => t.name === transfer.name) : undefined;
   const incomeId = linkedIncome && typeof linkedIncome.amount === "object" && "income" in linkedIncome.amount ? linkedIncome.amount.income : null;
   const facts: Fact[] = [
     { label: "Naar", value: accountLabel[transfer.account] },
@@ -103,7 +103,7 @@ export default async function TransferPage({ params }: Props) {
         )}
         <UpcomingCard occurrences={upcomingOccurrences({ amounts, cycle: transfer.cycle }, today, UPCOMING)} today={today} format={money} />
       </div>
-      <BookedLinesCard lines={repository.listBookedLines({ transfer: transfer.name })} />
+      <BookedLinesCard lines={await repository.listBookedLines({ transfer: transfer.name })} />
     </>
   );
 }

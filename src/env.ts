@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const env = createEnv({
   server: {
-    DATABASE_SQLITE_PATH: z.string().optional().default("./data/db.sqlite"),
+    DATABASE_URL: z.string().url(),
     /** "Today" is this time zone's calendar day. */
     TIME_ZONE: z.string().optional().default("Europe/Amsterdam"),
     /** Server log level: debug, info (default), warn or error. */

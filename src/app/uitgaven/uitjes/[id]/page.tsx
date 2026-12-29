@@ -26,7 +26,7 @@ const cents = (euros: number) => Math.round(euros * 100);
 
 const findOuting = async (params: Props["params"]) => {
   const { id } = await params;
-  return /^\d+$/.test(id) ? repository.listOutings().find((o) => o.id === Number(id)) : undefined;
+  return /^\d+$/.test(id) ? (await repository.listOutings()).find((o) => o.id === Number(id)) : undefined;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -42,24 +42,24 @@ export default async function OutingPage({ params, searchParams }: Props) {
   const today = isoDay(todayDay);
 
   const lookups = {
-    categories: repository.listCategories(),
-    outings: repository.listOutings(),
-    counterparties: repository.listCounterparties(),
-    pots: repository.listPots(),
+    categories: await repository.listCategories(),
+    outings: await repository.listOutings(),
+    counterparties: await repository.listCounterparties(),
+    pots: await repository.listPots(),
   };
-  const spendings = repository.listSpendings({ outingId: outing.id });
+  const spendings = await repository.listSpendings({ outingId: outing.id });
   const lines = spendings.map((s) => ({ ...s, amount: cents(s.amount) }));
   const total = sum(lines);
 
   const group = recurringOutings(
     lookups.outings,
-    outingTotals(repository.listSpendings().filter((s) => s.outingId !== null)),
+    outingTotals((await repository.listSpendings()).filter((s) => s.outingId !== null)),
   ).find((g) => g.points.some((p) => p.outingId === outing.id));
   const average = group && trendStats(group.points)!.average;
   const difference = average === undefined ? 0 : total - average;
 
   // Back to the termijn the outing starts in, in the view it came from.
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const termijn = outing.date === null ? null : periodAt(cycle, parseDay(outing.date)).start;
   const termijnParam = termijn === null || termijn === periodAt(cycle, todayDay).start ? null : isoDay(termijn);
   const back =

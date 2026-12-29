@@ -51,9 +51,9 @@ export type ActionResult =
 
 const log = logger("actions");
 
-function run(action: string, fn: () => unknown, message?: string): ActionResult {
+async function run(action: string, fn: () => Promise<unknown>, message?: string): Promise<ActionResult> {
   try {
-    fn();
+    await fn();
   } catch (error) {
     logFailure(log, { action }, error);
     if (error instanceof ZodError) {
@@ -67,41 +67,41 @@ function run(action: string, fn: () => unknown, message?: string): ActionResult 
 }
 
 export async function saveIncome(id: number | null, input: unknown) {
-  return run("saveIncome", () =>
+  return await run("saveIncome", async () =>
     id === null
-      ? repository.createIncome(incomeCreate.parse(input))
-      : repository.updateIncome(id, incomePatch.parse(input), today()),
+      ? await repository.createIncome(incomeCreate.parse(input))
+      : await repository.updateIncome(id, incomePatch.parse(input), today()),
   );
 }
 
 export async function deleteIncome(id: number) {
-  return run("deleteIncome", () => repository.deleteIncome(id));
+  return await run("deleteIncome", async () => await repository.deleteIncome(id));
 }
 
 export async function saveExpense(id: number | null, input: unknown) {
-  return run("saveExpense", () =>
+  return await run("saveExpense", async () =>
     id === null
-      ? repository.createExpense(expenseCreate.parse(input))
-      : repository.updateExpense(id, expensePatch.parse(input), today()),
+      ? await repository.createExpense(expenseCreate.parse(input))
+      : await repository.updateExpense(id, expensePatch.parse(input), today()),
   );
 }
 
 export async function deleteExpense(id: number) {
-  return run("deleteExpense", () => repository.deleteExpense(id));
+  return await run("deleteExpense", async () => await repository.deleteExpense(id));
 }
 
 export async function saveSettings(input: unknown) {
-  return run("saveSettings", () => repository.putSettings(settingsSchema.parse(input)), "Opgeslagen");
+  return await run("saveSettings", async () => await repository.putSettings(settingsSchema.parse(input)), "Opgeslagen");
 }
 
 /** Saves a checkpoint; the message says how far off the expected balance was. */
 export async function addBalance(input: unknown) {
   let message = "Checkpoint opgeslagen";
-  const result = run("addBalance", () => {
-    const saved = repository.createBalance(balanceCreate.parse(input), today());
+  const result = await run("addBalance", async () => {
+    const saved = await repository.createBalance(balanceCreate.parse(input), today());
     const day = parseDay(saved.date);
-    const checked = repository
-      .reconcile(saved.account, saved.savingsAccountId, day, day, today())
+    const checked = (await repository
+      .reconcile(saved.account, saved.savingsAccountId, day, day, today()))
       .checkpoints.find((checkpoint) => checkpoint.id === saved.id);
     if (checked?.difference != null) {
       message =
@@ -114,49 +114,49 @@ export async function addBalance(input: unknown) {
 }
 
 export async function deleteBalance(id: number) {
-  return run("deleteBalance", () => repository.deleteBalance(id));
+  return await run("deleteBalance", async () => await repository.deleteBalance(id));
 }
 
 export async function saveSpending(id: number | null, input: unknown) {
-  return run("saveSpending", () =>
+  return await run("saveSpending", async () =>
     id === null
-      ? repository.createSpending(spendingCreate.parse(input), today())
-      : repository.updateSpending(id, spendingPatch.parse(input)),
+      ? await repository.createSpending(spendingCreate.parse(input), today())
+      : await repository.updateSpending(id, spendingPatch.parse(input)),
   );
 }
 
 export async function deleteSpending(id: number) {
-  return run("deleteSpending", () => repository.deleteSpending(id));
+  return await run("deleteSpending", async () => await repository.deleteSpending(id));
 }
 
 export async function saveDebt(id: number | null, input: unknown) {
-  return run("saveDebt", () =>
-    id === null ? repository.createDebt(debtCreate.parse(input), today()) : repository.updateDebt(id, debtPatch.parse(input), today()),
+  return await run("saveDebt", async () =>
+    id === null ? await repository.createDebt(debtCreate.parse(input), today()) : await repository.updateDebt(id, debtPatch.parse(input), today()),
   );
 }
 
 export async function deleteDebt(id: number) {
-  return run("deleteDebt", () => repository.deleteDebt(id));
+  return await run("deleteDebt", async () => await repository.deleteDebt(id));
 }
 
 export async function saveOneOffIncome(id: number | null, input: unknown) {
-  return run("saveOneOffIncome", () =>
+  return await run("saveOneOffIncome", async () =>
     id === null
-      ? repository.createOneOffIncome(oneOffIncomeCreate.parse(input), today())
-      : repository.updateOneOffIncome(id, oneOffIncomePatch.parse(input)),
+      ? await repository.createOneOffIncome(oneOffIncomeCreate.parse(input), today())
+      : await repository.updateOneOffIncome(id, oneOffIncomePatch.parse(input)),
   );
 }
 
 export async function deleteOneOffIncome(id: number) {
-  return run("deleteOneOffIncome", () => repository.deleteOneOffIncome(id));
+  return await run("deleteOneOffIncome", async () => await repository.deleteOneOffIncome(id));
 }
 
 /** Returns the outing's id, so a form can select an outing it just created. */
 export async function saveOuting(id: number | null, input: unknown): Promise<ActionResult & { id?: number }> {
   let saved: number | undefined;
-  const result = run("saveOuting", () => {
+  const result = await run("saveOuting", async () => {
     saved = (
-      id === null ? repository.createOuting(outingCreate.parse(input)) : repository.updateOuting(id, outingPatch.parse(input))
+      id === null ? await repository.createOuting(outingCreate.parse(input)) : await repository.updateOuting(id, outingPatch.parse(input))
     ).id;
   });
   return result.ok ? { ...result, id: saved } : result;
@@ -164,50 +164,50 @@ export async function saveOuting(id: number | null, input: unknown): Promise<Act
 
 /** With `redirectTo` (an outings page), navigates there once deleted, e.g. away from the outing's own page. */
 export async function deleteOuting(id: number, redirectTo?: string) {
-  const result = run("deleteOuting", () => repository.deleteOuting(id));
+  const result = await run("deleteOuting", async () => await repository.deleteOuting(id));
   if (result.ok && redirectTo?.startsWith("/uitgaven/uitjes")) redirect(redirectTo);
   return result;
 }
 
 export async function saveCounterparty(id: number | null, input: unknown) {
-  return run("saveCounterparty", () =>
+  return await run("saveCounterparty", async () =>
     id === null
-      ? repository.createCounterparty(counterpartyCreate.parse(input))
-      : repository.updateCounterparty(id, counterpartyPatch.parse(input)),
+      ? await repository.createCounterparty(counterpartyCreate.parse(input))
+      : await repository.updateCounterparty(id, counterpartyPatch.parse(input)),
   );
 }
 
 export async function deleteCounterparty(id: number) {
-  return run("deleteCounterparty", () => repository.deleteCounterparty(id));
+  return await run("deleteCounterparty", async () => await repository.deleteCounterparty(id));
 }
 
 export async function saveCategory(id: number | null, input: unknown) {
-  return run("saveCategory", () =>
+  return await run("saveCategory", async () =>
     id === null
-      ? repository.createCategory(categoryCreate.parse(input))
-      : repository.updateCategory(id, categoryPatch.parse(input)),
+      ? await repository.createCategory(categoryCreate.parse(input))
+      : await repository.updateCategory(id, categoryPatch.parse(input)),
   );
 }
 
 export async function deleteCategory(id: number) {
-  return run("deleteCategory", () => repository.deleteCategory(id));
+  return await run("deleteCategory", async () => await repository.deleteCategory(id));
 }
 
 /** Returns the scenario's id, so the switch can select one it just created. */
 export async function saveScenario(id: number | null, input: unknown): Promise<ActionResult & { id?: number }> {
   let saved: number | undefined;
-  const result = run("saveScenario", () => {
+  const result = await run("saveScenario", async () => {
     saved = (
       id === null
-        ? repository.createScenario(scenarioCreate.parse(input))
-        : repository.updateScenario(id, scenarioPatch.parse(input))
+        ? await repository.createScenario(scenarioCreate.parse(input))
+        : await repository.updateScenario(id, scenarioPatch.parse(input))
     ).id;
   });
   return result.ok ? { ...result, id: saved } : result;
 }
 
 export async function deleteScenario(id: number) {
-  return run("deleteScenario", () => repository.deleteScenario(id));
+  return await run("deleteScenario", async () => await repository.deleteScenario(id));
 }
 
 /** On an existing account, a changed `balance` is saved as a new checkpoint. */
@@ -216,101 +216,101 @@ export async function saveSavingsAccount(
   input: unknown,
   balance?: { amount: number; date: string },
 ) {
-  return run("saveSavingsAccount", () => {
-    if (id === null) return repository.createSavingsAccount(savingsAccountCreate.parse(input), today());
+  return await run("saveSavingsAccount", async () => {
+    if (id === null) return await repository.createSavingsAccount(savingsAccountCreate.parse(input), today());
     const patch = savingsAccountPatch.parse(input);
-    const current = repository.getSavingsAccount(id).balance;
+    const current = (await repository.getSavingsAccount(id)).balance;
     if (balance && (current?.amount !== balance.amount || current.date !== balance.date)) {
-      repository.createBalance(
+      await repository.createBalance(
         balanceCreate.parse({ account: "savings", savingsAccountId: id, amount: balance.amount, date: balance.date }),
         today(),
       );
     }
-    return repository.updateSavingsAccount(id, patch);
+    return await repository.updateSavingsAccount(id, patch);
   }, "Opgeslagen");
 }
 
 export async function deleteSavingsAccount(id: number) {
-  return run("deleteSavingsAccount", () => repository.deleteSavingsAccount(id));
+  return await run("deleteSavingsAccount", async () => await repository.deleteSavingsAccount(id));
 }
 
 export async function addSavingsTransfer(input: unknown) {
-  return run("addSavingsTransfer", () => repository.createSavingsTransfer(savingsTransferCreate.parse(input), today()), "Overboeking opgeslagen");
+  return await run("addSavingsTransfer", async () => await repository.createSavingsTransfer(savingsTransferCreate.parse(input), today()), "Overboeking opgeslagen");
 }
 
 export async function deleteSavingsTransfer(id: number) {
-  return run("deleteSavingsTransfer", () => repository.deleteSavingsTransfer(id));
+  return await run("deleteSavingsTransfer", async () => await repository.deleteSavingsTransfer(id));
 }
 
 export async function savePot(id: number | null, input: unknown) {
-  return run("savePot",
-    () => (id === null ? repository.createPot(potCreate.parse(input), today()) : repository.updatePot(id, potPatch.parse(input), today())),
+  return await run("savePot",
+    async () => (id === null ? await repository.createPot(potCreate.parse(input), today()) : await repository.updatePot(id, potPatch.parse(input), today())),
     "Opgeslagen",
   );
 }
 
 /** Its spendings stay, without pot. */
 export async function deletePot(id: number) {
-  return run("deletePot", () => repository.deletePot(id));
+  return await run("deletePot", async () => await repository.deletePot(id));
 }
 
 /** Bulk assign spendings without a pot; `apply: false` only previews (`assigned` lists the matches either way). */
 export async function assignPot(input: unknown): Promise<ActionResult & { assigned?: PotAssignResult }> {
   let assigned: PotAssignResult | undefined;
-  const result = run("assignPot", () => (assigned = repository.assignPot(potAssign.parse(input))));
+  const result = await run("assignPot", async () => (assigned = await repository.assignPot(potAssign.parse(input))));
   if (!result.ok || !assigned) return result;
   return { ...result, message: assigned.applied ? `${assigned.count} uitgaven toegewezen` : undefined, assigned };
 }
 
 /** A top-up of a saving pot: money from the current to the buffer account. */
 export async function savePotTopUp(id: number | null, input: unknown) {
-  return run("savePotTopUp",
-    () =>
+  return await run("savePotTopUp",
+    async () =>
       id === null
-        ? repository.createPotTopUp(potTopUpCreate.parse(input), today())
-        : repository.updatePotTopUp(id, potTopUpPatch.parse(input), today()),
+        ? await repository.createPotTopUp(potTopUpCreate.parse(input), today())
+        : await repository.updatePotTopUp(id, potTopUpPatch.parse(input), today()),
     "Bijstorting opgeslagen",
   );
 }
 
 /** Its statement lines count as not booked again. */
 export async function deletePotTopUp(id: number) {
-  return run("deletePotTopUp", () => repository.deletePotTopUp(id));
+  return await run("deletePotTopUp", async () => await repository.deletePotTopUp(id));
 }
 
 /** Only `potsFrom` (YYYY-MM-DD or null); the other settings stay. */
 export async function savePotsFrom(potsFrom: string | null) {
-  return run("savePotsFrom",
-    () => repository.putSettings(settingsSchema.parse({ transfers: repository.getSettings().transfers, potsFrom })),
+  return await run("savePotsFrom",
+    async () => await repository.putSettings(settingsSchema.parse({ transfers: (await repository.getSettings()).transfers, potsFrom })),
     "Opgeslagen",
   );
 }
 
 /** Only `leftoverAccountId` (savings account for "Over", or null); the other settings stay. */
 export async function saveLeftoverAccount(leftoverAccountId: number | null) {
-  return run("saveLeftoverAccount",
-    () => repository.putSettings(settingsSchema.parse({ transfers: repository.getSettings().transfers, leftoverAccountId })),
+  return await run("saveLeftoverAccount",
+    async () => await repository.putSettings(settingsSchema.parse({ transfers: (await repository.getSettings()).transfers, leftoverAccountId })),
     "Opgeslagen",
   );
 }
 
 export async function addBufferWithdrawal(input: unknown) {
-  return run("addBufferWithdrawal",
-    () => repository.createBufferWithdrawal(bufferWithdrawalCreate.parse(input), today()),
+  return await run("addBufferWithdrawal",
+    async () => await repository.createBufferWithdrawal(bufferWithdrawalCreate.parse(input), today()),
     "Overboeking opgeslagen",
   );
 }
 
 export async function deleteBufferWithdrawal(id: number) {
-  return run("deleteBufferWithdrawal", () => repository.deleteBufferWithdrawal(id));
+  return await run("deleteBufferWithdrawal", async () => await repository.deleteBufferWithdrawal(id));
 }
 
 /** A withdrawal (into cash), a deposit (cash back on the current account) or a set (correction to the counted amount). */
 export async function addCashMovement(input: unknown) {
-  return run("addCashMovement", () => repository.createCashMovement(cashMovementCreate.parse(input), today()), "Opgeslagen");
+  return await run("addCashMovement", async () => await repository.createCashMovement(cashMovementCreate.parse(input), today()), "Opgeslagen");
 }
 
 /** Its statement lines count as not booked again. */
 export async function deleteCashMovement(id: number) {
-  return run("deleteCashMovement", () => repository.deleteCashMovement(id));
+  return await run("deleteCashMovement", async () => await repository.deleteCashMovement(id));
 }

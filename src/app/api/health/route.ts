@@ -2,7 +2,7 @@ import { client } from "@/server/db";
 
 export const dynamic = "force-dynamic";
 
-export function GET() {
-  client.query("SELECT 1").get();
+export async function GET() {
+  await client`select 1`;
   return Response.json({ status: "ok" });
 }

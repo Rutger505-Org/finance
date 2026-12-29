@@ -12,10 +12,10 @@ export function today() {
 }
 
 /** Whether to show the buffer account: once there are pots, its IBAN is set or it has a checkpoint. */
-export function hasBufferAccount(): boolean {
+export async function hasBufferAccount(): Promise<boolean> {
   return (
-    repository.listPots().length > 0 ||
-    Boolean(repository.getSettings().bufferIban) ||
-    repository.listBalances({ account: "buffer", limit: 1 }).length > 0
+    (await repository.listPots()).length > 0 ||
+    Boolean((await repository.getSettings()).bufferIban) ||
+    (await repository.listBalances({ account: "buffer", limit: 1 })).length > 0
   );
 }

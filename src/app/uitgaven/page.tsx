@@ -53,16 +53,16 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const todayDay = getToday();
   const today = isoDay(todayDay);
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), todayDay);
   const range = periodRange(period);
   const lookups = {
-    categories: repository.listCategories(),
-    outings: repository.listOutings(),
-    counterparties: repository.listCounterparties(),
-    pots: repository.listPots(),
+    categories: await repository.listCategories(),
+    outings: await repository.listOutings(),
+    counterparties: await repository.listCounterparties(),
+    pots: await repository.listPots(),
   };
-  const allSpendings = repository.listSpendings();
+  const allSpendings = await repository.listSpendings();
   const { spendings, lines, overview } = termijnSpendings(allSpendings, lookups, range);
   const editId = Number(param(params, EDIT_PARAM)) || undefined;
   const filter = parseSpendingFilter((name) => param(params, name));
@@ -70,10 +70,10 @@ export default async function SpendingPage({ searchParams }: { searchParams: Pro
   const listHref = (next: SpendingListFilter) =>
     `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: termijnParam, ...spendingFilterParams(next) })}#lijst`;
   const colors = potColors(lookups.pots);
-  const { potsFrom = null } = repository.getSettings();
+  const { potsFrom = null } = await repository.getSettings();
   const missing = new Set(withoutPot(spendings, potsFrom).map((s) => s.id));
 
-  const summary = repository.potsSummary(todayDay, period.start).pots;
+  const summary = (await repository.potsSummary(todayDay, period.start)).pots;
   const totals: PotTotal[] = lookups.pots
     .map((pot) => {
       const own = lines.filter((line) => line.potId === pot.id);

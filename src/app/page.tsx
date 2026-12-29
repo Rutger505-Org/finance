@@ -45,9 +45,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const today = getToday();
   const { scenarios, selected } = await selectedScenario(param(params, SCENARIO_PARAM));
   const real = scenarios.find((s) => s.real);
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), today);
-  const colors = potColors(repository.listPots());
+  const colors = potColors(await repository.listPots());
   const potColor = (id: number) => colors.get(id) ?? "#a3a3a3";
 
   return (
@@ -81,15 +81,15 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   );
 }
 
-function OtherPlan({ scenario, real, today, potColor }: { scenario: ScenarioDto; real?: ScenarioDto; today: Day; potColor: (id: number) => string }) {
+async function OtherPlan({ scenario, real, today, potColor }: { scenario: ScenarioDto; real?: ScenarioDto; today: Day; potColor: (id: number) => string }) {
   // Both in the shown scenario's termijnen, so the difference compares like with like.
-  const cycle = scenarioCycle(scenario.id);
-  const budget = scenarioBudget(scenario, today, cycle);
-  const difference = real ? budget.spendable - scenarioBudget(real, today, cycle).spendable : null;
+  const cycle = await scenarioCycle(scenario.id);
+  const budget = await scenarioBudget(scenario, today, cycle);
+  const difference = real ? budget.spendable - (await scenarioBudget(real, today, cycle)).spendable : null;
   return <PlanCard budget={budget} potColor={potColor} title={`Plan per termijn · ${scenario.name}`} difference={difference} />;
 }
 
-function RealOverview({
+async function RealOverview({
   selected,
   period,
   current,
@@ -104,14 +104,14 @@ function RealOverview({
 }) {
   const isCurrent = period.start === current.start;
   const href = (path: string) => periodHref(path, period, current);
-  const summary = repository.potsSummary(today, period.start);
-  const overview = repository.overview(today);
-  const budget = scenarioBudget(selected, today);
-  const settings = repository.getSettings();
-  const savingsAccounts = repository.listSavingsAccounts();
-  const checks = checkpointDifferences(today);
-  const outings = repository.listOutings();
-  const spent = termijnSpendings(repository.listSpendings(), { categories: repository.listCategories(), outings }, periodRange(period));
+  const summary = await repository.potsSummary(today, period.start);
+  const overview = await repository.overview(today);
+  const budget = await scenarioBudget(selected, today);
+  const settings = await repository.getSettings();
+  const savingsAccounts = await repository.listSavingsAccounts();
+  const checks = await checkpointDifferences(today);
+  const outings = await repository.listOutings();
+  const spent = termijnSpendings(await repository.listSpendings(), { categories: await repository.listCategories(), outings }, periodRange(period));
 
   log.debug("overview", {
     termStart: isoDay(period.start),
@@ -130,13 +130,13 @@ function RealOverview({
             // A current balance that's off (e.g. income in but not booked yet) makes the leftover wrong: no advice then.
             toSave:
               overview.current && !checks.some((c) => c.key === accountKey("current", null) && Math.abs(c.difference) >= 100)
-                ? repository.leftoverToSave(today, overview.current.leftover, cents(budget.toDivide))
+                ? await repository.leftoverToSave(today, overview.current.leftover, cents(budget.toDivide))
                 : 0,
             leftoverAccount: savingsAccounts.find((a) => a.id === settings.leftoverAccountId) ?? null,
             savingsAccounts: savingsAccounts.map((a) => ({ id: a.id, name: a.name })),
             buffer: summary.buffer,
-            incomeTransfers: repository.incomeTransferShortages(today),
-            debts: repository.listDebts({ open: true }),
+            incomeTransfers: await repository.incomeTransferShortages(today),
+            debts: await repository.listDebts({ open: true }),
             toDivide: budget.toDivide,
             checks,
           })}
@@ -155,7 +155,7 @@ function RealOverview({
         />
         <OutingsTopic outings={outings} spent={spent} isCurrent={isCurrent} today={today} href={href("/uitgaven/uitjes")} />
         <SavingsTopic accounts={savingsAccounts} checks={checks} period={current} today={today} />
-        <BalancesTopic accounts={balances(today, checks)} />
+        <BalancesTopic accounts={await balances(today, checks)} />
       </div>
     </>
   );
@@ -163,8 +163,8 @@ function RealOverview({
 
 const ROWS = 4;
 
-function SpendingTopic({ spent, period, today, href }: { spent: TermijnSpendings<SpendingDto>; period: Period; today: Day; href: string }) {
-  const { average, difference, earlier } = repository.trends(today, { date: isoDay(period.start) }).total.term;
+async function SpendingTopic({ spent, period, today, href }: { spent: TermijnSpendings<SpendingDto>; period: Period; today: Day; href: string }) {
+  const { average, difference, earlier } = (await repository.trends(today, { date: isoDay(period.start) })).total.term;
   const day = Math.min(today, period.end) - period.start + 1;
   const latest = spent.lines
     .toSorted((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? "") || b.id - a.id)
@@ -398,18 +398,19 @@ interface CheckpointCheck {
 const saldoHref = (key: string) => `/saldo?${ACCOUNT_PARAM}=${key}`;
 
 /** The latest checkpoint of every account with a check (one before it to compare with). */
-function checkpointDifferences(today: Day): CheckpointCheck[] {
+async function checkpointDifferences(today: Day): Promise<CheckpointCheck[]> {
   const accounts: { account: "current" | "fixed" | "buffer" | "savings"; id: number | null; label: string }[] = [
     { account: "current", id: null, label: accountLabel.current },
     { account: "fixed", id: null, label: accountLabel.fixed },
-    ...(hasBufferAccount() ? [{ account: "buffer" as const, id: null, label: accountLabel.buffer }] : []),
-    ...repository.listSavingsAccounts().map((a) => ({ account: "savings" as const, id: a.id, label: a.name })),
+    ...(await hasBufferAccount() ? [{ account: "buffer" as const, id: null, label: accountLabel.buffer }] : []),
+    ...(await repository.listSavingsAccounts()).map((a) => ({ account: "savings" as const, id: a.id, label: a.name })),
   ];
-  return accounts.flatMap(({ account, id, label }) => {
-    const last = repository.reconcile(account, id, today, today, today).checkpoints.at(-1);
+  const checks = await Promise.all(accounts.map(async ({ account, id, label }): Promise<CheckpointCheck[]> => {
+    const last = (await repository.reconcile(account, id, today, today, today)).checkpoints.at(-1);
     if (last?.difference == null) return [];
     return [{ key: accountKey(account, id), label, href: saldoHref(accountKey(account, id)), date: last.day, amount: last.amount, difference: last.difference }];
-  });
+  }));
+  return checks.flat();
 }
 
 function todos(input: {
@@ -611,8 +612,8 @@ interface AccountBalance {
 }
 
 /** Cash, only once there is a cash movement or cash spending; dated by the latest of them through `today`. */
-function cashBalance(today: Day): AccountBalance[] {
-  const cash = repository.cashSummary(today);
+async function cashBalance(today: Day): Promise<AccountBalance[]> {
+  const cash = await repository.cashSummary(today);
   if (!cash.any) return [];
   const last = cash.entries.filter((entry) => entry.date <= isoDay(today)).at(-1);
   return [
@@ -627,10 +628,10 @@ function cashBalance(today: Day): AccountBalance[] {
 }
 
 /** Latest checkpoint per account with its check, and cash; savings accounts have their own topic. */
-function balances(today: Day, checks: CheckpointCheck[]): AccountBalance[] {
+async function balances(today: Day, checks: CheckpointCheck[]): Promise<AccountBalance[]> {
   const difference = (key: string) => checks.find((c) => c.key === key)?.difference ?? null;
-  const latest = (account: "current" | "fixed" | "buffer"): AccountBalance => {
-    const row = repository.listBalances({ account, limit: 1 })[0];
+  const latest = async (account: "current" | "fixed" | "buffer"): Promise<AccountBalance> => {
+    const row = (await repository.listBalances({ account, limit: 1 }))[0];
     const key = accountKey(account, null);
     return {
       key: account,
@@ -642,9 +643,9 @@ function balances(today: Day, checks: CheckpointCheck[]): AccountBalance[] {
     };
   };
   return [
-    latest("current"),
-    latest("fixed"),
-    ...(hasBufferAccount() ? [latest("buffer")] : []),
-    ...cashBalance(today),
+    await latest("current"),
+    await latest("fixed"),
+    ...(await hasBufferAccount() ? [await latest("buffer")] : []),
+    ...await cashBalance(today),
   ];
 }

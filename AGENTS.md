@@ -1,6 +1,6 @@
 # finance: agent notes
 
-Personal finance app: Next.js 16 (App Router) + SQLite/Drizzle on bun, no auth, one user. README = domain spec (what every number means, every API route, pages, Docker, deploy), 9k tokens: `grep -n '<term>' README.md | cut -c1-300`, never read it whole; this file = where and how to change things.
+Personal finance app: Next.js 16 (App Router) + PostgreSQL/Drizzle on bun, no auth, one user. README = domain spec (what every number means, every API route, pages, Docker, deploy), 9k tokens: `grep -n '<term>' README.md | cut -c1-300`, never read it whole; this file = where and how to change things.
 
 ## Commands
 
@@ -12,9 +12,10 @@ bun test -t "only one main income"              # tests matching a name
 bun run --silent typecheck                      # bun check
 bun run --silent lint                           # bun lint, needs bun >= 1.5 (older: calls itself until E2BIG)
 bun db:generate                                 # after changing src/server/db/schema.ts; commit SQL + drizzle/meta
-bun db:migrate                                  # creates/updates ./data/db.sqlite
+docker compose up -d db                         # local PostgreSQL on localhost:5432
+bun db:migrate                                  # applies drizzle/ to DATABASE_URL
 bun dev                                         # http://localhost:3000; --port N for another
-DATABASE_SQLITE_PATH=/tmp/f.sqlite bun db:migrate && DATABASE_SQLITE_PATH=/tmp/f.sqlite bun dev --port 3917   # throwaway DB
+docker compose exec db createdb -U postgres tmp && export DATABASE_URL=postgres://postgres@localhost:5432/tmp && bun db:migrate && bun dev --port 3917   # throwaway DB
 docker compose up -d --build                    # prod image + migrate service, http://localhost:3000
 ```
 
@@ -22,7 +23,7 @@ docker compose up -d --build                    # prod image + migrate service, 
 
 ## Map
 
-- `src/server/db/schema.ts`: all drizzle tables (`scenario`, `income`, `expense`, `savingsAccount`, `savingsTransfer`, `pot` (`kind` running|saving), `potTopUp`, `bufferWithdrawal`, `cashMovement`, `balance` (checkpoints), `settings` (single row id 1, `potsFrom`), `category`, `outing`, `counterparty`, `counterpartyAlias`, `spending`, `debt` (owed, `spendingId` = settled), `oneOffIncome`, `bookedLine`). Amounts in cents, cycles JSON; income/expense/pot amounts are a JSON timeline `amounts` (`StoredAmounts`, cents, ISO `from`). `src/server/db/index.ts` `db` (bun:sqlite, WAL).
+- `src/server/db/schema.ts`: all drizzle tables (`scenario`, `income`, `expense`, `savingsAccount`, `savingsTransfer`, `pot` (`kind` running|saving), `potTopUp`, `bufferWithdrawal`, `cashMovement`, `balance` (checkpoints), `settings` (single row id 1, `potsFrom`), `category`, `outing`, `counterparty`, `counterpartyAlias`, `spending`, `debt` (owed, `spendingId` = settled), `oneOffIncome`, `bookedLine`). Amounts in cents, cycles JSON; income/expense/pot amounts are a JSON timeline `amounts` (`StoredAmounts`, cents, ISO `from`). `src/server/db/index.ts` `db` (postgres.js). `src/server/db/query.ts`: `first`/`one` row, `inOrder` (sequential writes), `binary`/`byName` ordering, `transactional` (helpers that use `db` join the running transaction; one at a time).
 - `drizzle/NNNN_*.sql` + `drizzle/meta/`: generated migrations; run on every start (compose `migrate` service, k8s init container in `deploy/main.tf`).
 - `src/lib/finance/schemas.ts`: zod for every input/output: `xCreate`, `xPatch` (partial), `xDto`, `xFilter`, `booking`/`bookings`/`rebook`, `configSchema`, `settingsSchema`, `formatIssues`. All `strictObject`; euros, `YYYY-MM-DD`, `HH:MM`.
 - `src/server/finance/repository.ts` `createRepository(db)`: all DB access + DB-bound rules (2.8k lines: `grep -nE '^    (async )?\w+\(|^  (async )?function ' src/server/finance/repository.ts`, then `sed -n` that function); `xDto(row)` / `xValues(input)` convert cents↔euros; `list/get/create/update/deleteX`, `book`/`rebook`/`prepareBooking`, `reconcile` (= inner `reconcileAccount`: builds `changes` per account → lib `reconcile`), `planInput` → `overview`, `getConfig`/`replaceConfig`, `potsSummary(today, day?)` (pot spendings on `countingDate`), `trends(today, filter)` (total/daily/per pot + estimates), `assignPot` (bulk assign, preview/apply), `cashSummary`. Throws `HttpError` (404 `notFound`, 409 `conflict`, 400). `src/server/finance/index.ts`: app-wide `repository`, `today()` (TIME_ZONE), `hasBufferAccount`. `src/server/finance/budget.ts`: per scenario `scenarioItems`, `scenarioCycle`, `scenarioBudget` (termBudget + each pot's amount), `usesSavings`, `incomeItem`/`expenseItem` (DTO → `BudgetItem`). `listBookedLines` filters by `spendingId`/`incomeId`/`expenseId`/`transfer` (detail pages).
@@ -43,7 +44,7 @@ docker compose up -d --build                    # prod image + migrate service, 
   - `/saldo` (`_components/saldo-view`, checkpoint form/list; cash as `?rekening=contant`: `cash-section`, `cash`), `/spaargeld`, `/potjes` (`?termijn=`; `money-pie-card` (after fixed costs per pot + Over), Lopend/Sparen tables, buffer, Zonder potje, Beheer folded; `pot-card` (`PotCard` = edit/delete on the pot page, `NewPot`) + `pot-form`, `pot-weeks` (`PotWeeks`, `weekOf`), `top-ups` (pot page), `pots-from-form`, `withdrawals`, `estimate` (`PotEstimate` on the pot page, `EstimateCell` in the tables, `EstimateInfo` the "i") + `estimate-apply`, `assign-pot-form` (bulk assign), `overview/assign-pots-form` for Zonder potje): page-local components next to `page.tsx`. `/contant` redirects (`next.config.ts`).
   - `/uitgaven` overview (total, per pot, list with pot chips/filter, outing kinds) + `_components/` (spending form/list, outing kinds; `spending-fields.tsx` shared with the debt form); subpages `schuldig` (+ `[id]`, debts), `losse-inkomsten`, `uitjes` (+ `[id]`, `verloop`, `_components/` calendar, recurring table, loose outings), `tegenrekeningen`, `categorieen`.
 - `src/components/charts` (`PieChart`, `StackedBar`, `LineChart`, `MultiLineChart`, `EventLineChart`, `TermijnChart`, `BalanceChart`, `XYChart`, `ChartEmpty`), `src/components/pickers` (`TermijnPicker`, `TermijnHeader`, `ScenarioPicker`, `ParamPicker`, `Segmented`), `src/components/ui` shadcn + `tooltip.tsx` (CSS-only hover `Tooltip`, `hintClass`, `TooltipRows`; works in server components), `info-tip.tsx` (`InfoTip`, an "i" with a tooltip), `add-toggle.tsx` (Toevoegen collapse), `amount-timeline.tsx` (timeline editor for item/pot/transfer forms; pure row parsing + hints in `src/lib/amount-timeline.ts`).
-- `src/server/log.ts` `logger(scope)`; `src/env.ts` env (`DATABASE_SQLITE_PATH`, `TIME_ZONE`, `LOG_LEVEL`); `deploy/` OpenTofu (MetalLB, PVC, migrate init container); `Dockerfile` + `compose.yaml`.
+- `src/server/log.ts` `logger(scope)`; `src/env.ts` env (`DATABASE_URL`, `TIME_ZONE`, `LOG_LEVEL`); `deploy/` OpenTofu (MetalLB, migrate init container); `Dockerfile` + `compose.yaml`.
 
 ## Data flow
 
@@ -77,7 +78,7 @@ docker compose up -d --build                    # prod image + migrate service, 
 
 ## Testing
 
-- `repository.test.ts` runs every `drizzle/` migration on an in-memory bun:sqlite per test: a missing/broken migration fails there. Fixed `today = parseDay("2026-10-25")`.
+- `repository.test.ts` runs every `drizzle/` migration on an in-memory PostgreSQL (PGlite) and empties it before each test: a missing/broken migration fails there. Fixed `today = parseDay("2026-10-25")`.
 - Lib tests: plain unit tests on `Day` values; no UI/e2e tests. Check UI on the dev server with a throwaway DB (Commands) and mock data; API via `curl -s localhost:<port>/api/v1/...`.
 - Compose: `git clone` to `/tmp`, `docker compose -p <name> up -d --build`, `curl /api/health`, then `down -v` + `docker rmi finance`.
 
@@ -87,8 +88,8 @@ docker compose up -d --build                    # prod image + migrate service, 
 - Amount timelines: never read "the" amount of an income/expense/transfer/pot; take `amountAt` on the occurrence's day (pots: termijn start), `highestFrom` for forward-looking needs. Changes from a date must leave earlier numbers unchanged (tests in `plan`/`pots`/`repository`). API: `amounts`, shortcuts `amount`/`amountPerTerm` (+ `amountFrom` on PATCH) resolved in the repository (`createdAmounts`/`patchedAmounts`).
 - zod `strictObject`: an unknown key is a 400, so a new field missing from the schema breaks the API and `PUT /config`.
 - Parallel branches can both generate `NNNN_*.sql` with the same number (happened: pots vs scenario start date). After merging main: drop your migration + its snapshot/journal entry, `bun db:generate` again. Never edit a migration already on main.
-- Prod SQLite (`local-path` PVC) has no backups: migrations must not lose data; check drizzle's table-rebuild SQL for column changes.
-- Prod image installs its own pinned `drizzle-kit@0.31.1 drizzle-orm@0.43.1` for migrations (Dockerfile), not the package.json versions.
+- Migrations run on real data: read the SQL drizzle generates. A list without `orderBy` comes back in any order.
+- Prod image installs its own pinned `drizzle-kit`, `drizzle-orm` and `postgres` for migrations (Dockerfile), not the package.json versions.
 - `docker compose build` fails inside a git worktree (`.git` is a file, the `git-dir` context needs a directory): test compose from a real clone.
 - "Today" = `today()` (TIME_ZONE calendar day); never `new Date()` in `src/lib/finance`.
 - Pages/routes need `export const dynamic = "force-dynamic"` (build runs without DB, `SKIP_ENV_VALIDATION=1`).

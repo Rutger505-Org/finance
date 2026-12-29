@@ -4,15 +4,15 @@ import { handle, json, readJson } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: Request) {
-  return handle(request, () => {
+export async function GET(request: Request) {
+  return await handle(request, async () => {
     const params = Object.fromEntries(new URL(request.url).searchParams);
-    return json(repository.listSavingsTransfers(savingsTransferFilter.parse(params)));
+    return json(await repository.listSavingsTransfers(savingsTransferFilter.parse(params)));
   });
 }
 
-export function POST(request: Request) {
-  return handle(request, async () =>
-    json(repository.createSavingsTransfer(savingsTransferCreate.parse(await readJson(request)), today()), 201),
+export async function POST(request: Request) {
+  return await handle(request, async () =>
+    json(await repository.createSavingsTransfer(savingsTransferCreate.parse(await readJson(request)), today()), 201),
   );
 }

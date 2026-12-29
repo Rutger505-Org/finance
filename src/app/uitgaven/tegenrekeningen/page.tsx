@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Tegenrekeningen" };
 
-export default function CounterpartiesPage() {
+export default async function CounterpartiesPage() {
   return (
     <Card>
       <CardHeader>
@@ -17,7 +17,7 @@ export default function CounterpartiesPage() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Counterparties counterparties={repository.listCounterparties()} categories={repository.listCategories()} />
+        <Counterparties counterparties={await repository.listCounterparties()} categories={await repository.listCategories()} />
       </CardContent>
     </Card>
   );

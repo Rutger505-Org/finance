@@ -16,7 +16,7 @@ type Props = { params: Promise<{ id: string }> };
 
 const findDebt = async (params: Props["params"]) => {
   const id = routeId((await params).id);
-  return id === null ? undefined : repository.listDebts().find((debt) => debt.id === id);
+  return id === null ? undefined : (await repository.listDebts()).find((debt) => debt.id === id);
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -27,9 +27,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function DebtPage({ params }: Props) {
   const debt = await findDebt(params);
   if (!debt) notFound();
-  const pot = repository.listPots().find((p) => p.id === debt.potId);
-  const outing = repository.listOutings().find((o) => o.id === debt.outingId);
-  const spending = repository.listSpendings().find((s) => s.id === debt.spendingId);
+  const pot = (await repository.listPots()).find((p) => p.id === debt.potId);
+  const outing = (await repository.listOutings()).find((o) => o.id === debt.outingId);
+  const spending = (await repository.listSpendings()).find((s) => s.id === debt.spendingId);
   const link = (href: string, label: string) => (
     <Link href={href} className="underline">
       {label}
@@ -38,7 +38,7 @@ export default async function DebtPage({ params }: Props) {
   const facts: Fact[] = [
     { label: "Uitgegeven", value: dateLong(parseDay(debt.date)) },
     { label: "Aan wie", value: debt.creditor ?? "Onbekend" },
-    { label: "Categorie", value: repository.listCategories().find((c) => c.id === debt.categoryId)?.name ?? "Geen categorie" },
+    { label: "Categorie", value: (await repository.listCategories()).find((c) => c.id === debt.categoryId)?.name ?? "Geen categorie" },
     { label: "Potje", value: pot ? link(potHref(pot.id), pot.name) : "Geen potje", hint: pot ? potKindLabels[pot.kind] : undefined },
     { label: "Uitje", value: outing ? link(outingHref(outing.id), outing.name) : "Geen uitje" },
   ];

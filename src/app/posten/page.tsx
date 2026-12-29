@@ -37,8 +37,8 @@ export default async function PostenPage({
       ? parseDay(datum)
       : today;
   const { scenarios, selected } = await selectedScenario(scenarioParam);
-  const incomes = inScenario(repository.listIncomes(), selected.id);
-  const expenses = inScenario(repository.listExpenses(), selected.id);
+  const incomes = inScenario(await repository.listIncomes(), selected.id);
+  const expenses = inScenario(await repository.listExpenses(), selected.id);
   return (
     <>
       <div className="space-y-3">

@@ -10,7 +10,7 @@ const log = logger("scenario");
  * ScenarioPicker), else the real one.
  */
 export async function selectedScenario(param?: string) {
-  const scenarios = repository.listScenarios();
+  const scenarios = await repository.listScenarios();
   const cookie = (await cookies()).get(SCENARIO_COOKIE)?.value;
   const picked = pickScenario(scenarios, param, cookie);
   if (!picked) {

@@ -4,12 +4,12 @@ import { handle, json, readJson } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: Request) {
-  return handle(request, () => json(repository.listIncomes()));
+export async function GET(request: Request) {
+  return await handle(request, async () => json(await repository.listIncomes()));
 }
 
-export function POST(request: Request) {
-  return handle(request, async () =>
-    json(repository.createIncome(incomeCreate.parse(await readJson(request))), 201),
+export async function POST(request: Request) {
+  return await handle(request, async () =>
+    json(await repository.createIncome(incomeCreate.parse(await readJson(request))), 201),
   );
 }

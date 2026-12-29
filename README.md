@@ -1,6 +1,6 @@
 # finance
 
-Overview of fixed costs, the transfers to the fixed-costs account and what's free to spend on the current account, plus one-off spendings. Next.js + SQLite (Drizzle), no authentication: there is one user and the app is only reachable on the LAN and tailnet, at https://finance.homelab.rutgerpronk.com.
+Overview of fixed costs, the transfers to the fixed-costs account and what's free to spend on the current account, plus one-off spendings. Next.js + PostgreSQL (Drizzle), no authentication: there is one user and the app is only reachable on the LAN and tailnet, at https://finance.homelab.rutgerpronk.com.
 
 ## What it calculates
 
@@ -85,7 +85,7 @@ docker compose up -d --build   # http://localhost:3000, migrates on every start
 git pull && docker compose up -d --build   # update
 ```
 
-Data lives in the `finance-data` volume (`docker compose down -v` deletes it). The app restarts with Docker; enable "Start Docker Desktop when you sign in" to have it running after boot. `PORT`, `TIME_ZONE` and `LOG_LEVEL` (debug, info, warn, error; default info) can be overridden in a `.env` next to `compose.yaml`. There is no auth: keep it local.
+Data lives in the `finance-database` volume (`docker compose down -v` deletes it). A version that still used SQLite had it in `finance-data`: the first start copies that over, provided the app was on the last SQLite version (commit `16f0f22`). The app restarts with Docker; enable "Start Docker Desktop when you sign in" to have it running after boot. `PORT`, `DATABASE_PORT`, `TIME_ZONE` and `LOG_LEVEL` (debug, info, warn, error; default info) can be overridden in a `.env` next to `compose.yaml`. There is no auth: keep it local.
 
 Update banner: compose passes `.git` to the build (`git-dir` context), the image keeps the commit in `commit.txt`, and `/api/update` compares it hourly with `main` on GitHub (`src/server/update.ts`). Behind → a banner above the header with the update command. Images built without it (CI, plain `docker build`) have no commit and never show it. Needs BuildKit (buildx, part of Docker Desktop).
 
@@ -93,7 +93,8 @@ Update banner: compose passes `.git` to the build (`git-dir` context), the image
 
 ```sh
 bun install
-bun db:migrate      # creates ./data/db.sqlite
+docker compose up -d db
+bun db:migrate
 bun dev
 bun test && bun run typecheck && bun run lint
 bun db:generate     # after changing src/server/db/schema.ts
@@ -106,7 +107,7 @@ Pure calculation code is in `src/lib/finance`, database access in `src/server/fi
 Work happens on `main`; every push deploys production through the shared workflow in `kubernetes-infrastructure`. There are no PR previews.
 
 - The service is a MetalLB LoadBalancer on `192.168.178.234`, no ingress. The homelab Caddy (`caddy_routes` in `homelab-infrastructure`) proxies `finance.homelab.rutgerpronk.com` to it.
-- The SQLite database lives on a `local-path` PVC. There are no backups.
+- The database is `finance` on the PostgreSQL container of `homelab-infrastructure` (`postgres_databases` in its `postgres` role), backed up every night. Its URL is the secret `DEPLOYMENT_DATABASE_URL` in the GitHub environment `production`.
 - Repo variables: `APPLICATION_NAME=finance`, `BASE_DOMAIN=finance.homelab.rutgerpronk.com`. `TIME_ZONE` (default `Europe/Amsterdam`) can be set as `DEPLOYMENT_TIME_ZONE`.
 
 ## Checking automatic surplus transfers

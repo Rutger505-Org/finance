@@ -23,10 +23,10 @@ export default async function OneOffIncomesPage({ searchParams }: { searchParams
   const params = await searchParams;
   const todayDay = getToday();
   const today = isoDay(todayDay);
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), todayDay);
-  const counterparties = repository.listCounterparties();
-  const all = repository.listOneOffIncomes();
+  const counterparties = await repository.listCounterparties();
+  const all = await repository.listOneOffIncomes();
   const from = isoDay(period.start);
   const to = isoDay(period.end);
   const incomes = all.filter((income) => income.date >= from && income.date <= to);

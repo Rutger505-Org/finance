@@ -4,12 +4,12 @@ import { handle, json, readJson } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: Request) {
-  return handle(request, () => json(repository.listExpenses()));
+export async function GET(request: Request) {
+  return await handle(request, async () => json(await repository.listExpenses()));
 }
 
-export function POST(request: Request) {
-  return handle(request, async () =>
-    json(repository.createExpense(expenseCreate.parse(await readJson(request))), 201),
+export async function POST(request: Request) {
+  return await handle(request, async () =>
+    json(await repository.createExpense(expenseCreate.parse(await readJson(request))), 201),
   );
 }

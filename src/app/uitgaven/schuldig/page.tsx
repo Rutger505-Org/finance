@@ -12,12 +12,12 @@ export const metadata: Metadata = { title: "Schuldig" };
 const total = (debts: { amount: number }[]) => Math.round(debts.reduce((sum, debt) => sum + debt.amount * 100, 0)) / 100;
 
 /** Schuldig: what someone advanced and still has to be paid back, and what was. */
-export default function DebtsPage() {
+export default async function DebtsPage() {
   const today = isoDay(getToday());
-  const open = repository.listDebts({ open: true });
-  const settled = repository.listDebts({ open: false });
-  const spendings = repository.listSpendings();
-  const lookups = { categories: repository.listCategories(), outings: repository.listOutings(), pots: repository.listPots() };
+  const open = await repository.listDebts({ open: true });
+  const settled = await repository.listDebts({ open: false });
+  const spendings = await repository.listSpendings();
+  const lookups = { categories: await repository.listCategories(), outings: await repository.listOutings(), pots: await repository.listPots() };
   const options = Object.fromEntries(
     open.map((debt) => [
       debt.id,

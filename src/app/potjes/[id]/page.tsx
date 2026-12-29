@@ -32,7 +32,7 @@ const tone = (euros: number) => cn(euros < 0 && "text-red-400", euros > 0 && "te
 
 const findPot = async (params: Props["params"]) => {
   const id = routeId((await params).id);
-  return id === null ? undefined : repository.listPots().find((pot) => pot.id === id);
+  return id === null ? undefined : (await repository.listPots()).find((pot) => pot.id === id);
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -47,23 +47,23 @@ export default async function PotPage({ params, searchParams }: Props) {
   const found = await findPot(params);
   if (!found) notFound();
   const today = getToday();
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const { period, current } = selectedPeriod(cycle, param(await searchParams, TERMIJN_PARAM), today);
   const isCurrent = period.start === current.start;
   const termLabel = isCurrent ? "deze termijn" : periodLabel(period, today);
-  const pot = repository.potsSummary(today, period.start).pots.find((p) => p.id === found.id)!;
+  const pot = (await repository.potsSummary(today, period.start)).pots.find((p) => p.id === found.id)!;
   const selected = pot.selected;
   const thisWeek = isCurrent ? weekOf(selected.weeks, today) : undefined;
-  const dates = outingDates(repository.listOutings());
-  const spendings = inCountingRange(repository.listSpendings({ potId: pot.id }), dates, periodRange(period)).filter(
+  const dates = outingDates(await repository.listOutings());
+  const spendings = inCountingRange(await repository.listSpendings({ potId: pot.id }), dates, periodRange(period)).filter(
     (spending) => spending.date <= isoDay(today),
   );
-  const debts = inCountingRange(repository.listDebts({ open: true, potId: pot.id }), dates, periodRange(period)).filter(
+  const debts = inCountingRange(await repository.listDebts({ open: true, potId: pot.id }), dates, periodRange(period)).filter(
     (debt) => debt.date >= pot.from,
   );
-  const topUps = pot.kind === "saving" ? repository.listPotTopUps({ potId: pot.id }) : [];
-  const kindLocked = topUps.length > 0 || repository.listSpendings({ potId: pot.id }).length > 0;
-  const trends = repository.trends(today, { date: isoDay(period.start) }).pots.find((p) => p.id === pot.id)!;
+  const topUps = pot.kind === "saving" ? await repository.listPotTopUps({ potId: pot.id }) : [];
+  const kindLocked = topUps.length > 0 || (await repository.listSpendings({ potId: pot.id })).length > 0;
+  const trends = (await repository.trends(today, { date: isoDay(period.start) })).pots.find((p) => p.id === pot.id)!;
   const terms = pot.perTerm.map((term) => ({ ...term, start: parseDay(term.start), end: parseDay(term.end) }));
 
   const facts: Fact[] = [
@@ -93,7 +93,7 @@ export default async function PotPage({ params, searchParams }: Props) {
       <PotCard
         pot={found}
         kindLocked={kindLocked}
-        scenarios={repository.listScenarios()}
+        scenarios={await repository.listScenarios()}
         today={isoDay(today)}
         title={
           <span className="text-xl">

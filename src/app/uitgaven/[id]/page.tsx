@@ -22,7 +22,7 @@ type Props = { params: Promise<{ id: string }> };
 
 const findSpending = async (params: Props["params"]) => {
   const id = routeId((await params).id);
-  return id === null ? undefined : repository.listSpendings().find((spending) => spending.id === id);
+  return id === null ? undefined : (await repository.listSpendings()).find((spending) => spending.id === id);
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -34,18 +34,18 @@ export default async function SpendingDetailPage({ params }: Props) {
   const spending = await findSpending(params);
   if (!spending) notFound();
   const today = getToday();
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const current = periodAt(cycle, today);
-  const outings = repository.listOutings();
+  const outings = await repository.listOutings();
   const counts = countingDate(spending, outingDates(outings));
   const termijn = periodAt(cycle, parseDay(counts));
   const termijnParam = termijn.start === current.start ? null : isoDay(termijn.start);
   // Lists in the termijn the spending counts in.
   const listHref = (changes: Record<string, string | null> = {}) =>
     withParams("/uitgaven", "", { [TERMIJN_PARAM]: termijnParam, ...changes });
-  const category = repository.listCategories().find((c) => c.id === spending.categoryId);
-  const counterparty = repository.listCounterparties().find((c) => c.id === spending.counterpartyId);
-  const pot = repository.listPots().find((p) => p.id === spending.potId);
+  const category = (await repository.listCategories()).find((c) => c.id === spending.categoryId);
+  const counterparty = (await repository.listCounterparties()).find((c) => c.id === spending.counterpartyId);
+  const pot = (await repository.listPots()).find((p) => p.id === spending.potId);
   const outing = outings.find((o) => o.id === spending.outingId);
   const link = (href: string, label: string) => (
     <Link href={href} className="underline">
@@ -72,7 +72,7 @@ export default async function SpendingDetailPage({ params }: Props) {
       value: counterparty ? link(listHref({ [COUNTERPARTY_PARAM]: String(counterparty.id) }), counterparty.name) : "Onbekend",
     },
   ];
-  const debts = repository.listDebts({ spendingId: spending.id });
+  const debts = await repository.listDebts({ spendingId: spending.id });
   if (debts.length > 0) {
     facts.push({
       label: "Schuld afbetaald",
@@ -114,7 +114,7 @@ export default async function SpendingDetailPage({ params }: Props) {
         </CardContent>
       </Card>
       <BookedLinesCard
-        lines={repository.listBookedLines({ spendingId: spending.id })}
+        lines={await repository.listBookedLines({ spendingId: spending.id })}
         empty="Geen geboekte regels: met de hand ingevoerd."
       />
     </>

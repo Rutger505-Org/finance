@@ -12,14 +12,14 @@ const query = z.object({
   days: z.coerce.number().int().min(0).max(366).optional(),
 });
 
-export function GET(request: Request) {
-  return handle(request, () => {
+export async function GET(request: Request) {
+  return await handle(request, async () => {
     const params = new URL(request.url).searchParams;
     const { date, days } = query.parse({
       date: params.get("date") ?? undefined,
       days: params.get("days") ?? undefined,
     });
-    const overview = repository.overview(date ? parseDay(date) : today(), days ?? 31);
+    const overview = await repository.overview(date ? parseDay(date) : today(), days ?? 31);
     return json(serializeOverview(overview));
   });
 }
