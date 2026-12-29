@@ -61,8 +61,8 @@ resource "kubernetes_deployment" "app" {
   }
 
   timeouts {
-    create = "1m"
-    update = "1m"
+    create = "5m"
+    update = "5m"
     delete = "1m"
   }
 

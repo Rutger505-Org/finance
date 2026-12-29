@@ -1,6 +1,23 @@
 # Run the app locally with Docker: docker compose up -d --build
-# Data lives in the finance-data volume; `docker compose down -v` deletes it.
+# Only the database, for development: docker compose up -d db
+# Data lives in the finance-database volume; `docker compose down -v` deletes it.
 services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: finance
+    ports:
+      - "127.0.0.1:${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - finance-database:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the server that initializes the data only has a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
   migrate:
     image: finance
     build:
@@ -8,9 +25,18 @@ services:
       target: production
       additional_contexts:
         git-dir: .git
-    command: ["bun", "db:migrate"]
+    environment:
+      DATABASE_URL: &database-url postgres://postgres@db:5432/finance
+    # Moves the data of a version that still used SQLite, once.
+    command:
+      - sh
+      - -c
+      - bun db:migrate && if [ -f /sqlite/db.sqlite ]; then SQLITE_IMPORT_PATH=/sqlite/db.sqlite bun scripts/import-sqlite.ts; fi
     volumes:
-      - finance-data:/app/data
+      - finance-data:/sqlite:ro
+    depends_on:
+      db:
+        condition: service_healthy
 
   app:
     image: finance
@@ -23,13 +49,13 @@ services:
     ports:
       - "${PORT:-3000}:3000"
     environment:
+      DATABASE_URL: *database-url
       TIME_ZONE: ${TIME_ZONE:-Europe/Amsterdam}
       LOG_LEVEL: ${LOG_LEVEL:-info}
-    volumes:
-      - finance-data:/app/data
     depends_on:
       migrate:
         condition: service_completed_successfully
 
 volumes:
+  finance-database:
   finance-data:

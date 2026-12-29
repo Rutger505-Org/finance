@@ -55,6 +55,11 @@ resource "kubernetes_deployment" "preview_database" {
             container_port = 5432
           }
 
+          volume_mount {
+            name       = "data"
+            mount_path = "/var/lib/postgresql/data"
+          }
+
           # Over TCP: the server that initializes the data only has a socket.
           readiness_probe {
             exec {
@@ -72,6 +77,11 @@ resource "kubernetes_deployment" "preview_database" {
               memory = "256Mi"
             }
           }
+        }
+
+        volume {
+          name = "data"
+          empty_dir {}
         }
       }
     }
