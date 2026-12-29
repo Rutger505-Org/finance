@@ -52,7 +52,6 @@ resource "kubernetes_deployment" "app" {
     kubernetes_secret.app,
     kubernetes_deployment.preview_database,
     kubernetes_service.preview_database,
-    kubernetes_persistent_volume_claim.sqlite_db,
   ]
 
   metadata {
@@ -68,12 +67,6 @@ resource "kubernetes_deployment" "app" {
 
   spec {
     replicas = var.replicas
-
-    # The old version must be gone before its SQLite data is copied, or what it
-    # writes after that is lost.
-    strategy {
-      type = "Recreate"
-    }
 
     selector {
       match_labels = {
@@ -109,31 +102,12 @@ resource "kubernetes_deployment" "app" {
           command = [
             "sh",
             "-c",
-            "cd /app && bun db:migrate && bun scripts/import-sqlite.ts"
+            "cd /app && bun db:migrate"
           ]
 
           env_from {
             secret_ref {
               name = kubernetes_secret.app.metadata[0].name
-            }
-          }
-
-          dynamic "env" {
-            for_each = kubernetes_persistent_volume_claim.sqlite_db
-
-            content {
-              name  = "SQLITE_IMPORT_PATH"
-              value = "/sqlite/db.sqlite"
-            }
-          }
-
-          dynamic "volume_mount" {
-            for_each = kubernetes_persistent_volume_claim.sqlite_db
-
-            content {
-              name       = "sqlite-data"
-              mount_path = "/sqlite"
-              read_only  = true
             }
           }
         }
@@ -175,18 +149,6 @@ resource "kubernetes_deployment" "app" {
           env_from {
             secret_ref {
               name = kubernetes_secret.app.metadata[0].name
-            }
-          }
-        }
-
-        dynamic "volume" {
-          for_each = kubernetes_persistent_volume_claim.sqlite_db
-
-          content {
-            name = "sqlite-data"
-
-            persistent_volume_claim {
-              claim_name = volume.value.metadata[0].name
             }
           }
         }
