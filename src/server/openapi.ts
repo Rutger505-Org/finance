@@ -7,6 +7,9 @@ import {
   bufferWithdrawalDto,
   cashMovementCreate,
   cashMovementDto,
+  debtCreate,
+  debtDto,
+  debtPatch,
   categoryCreate,
   categoryDto,
   categoryPatch,
@@ -99,6 +102,20 @@ function crud(tag: string, plural: string, item: string) {
       },
     },
   };
+}
+
+function debtPaths() {
+  const paths = crud("Debt", "debts", "Debt");
+  Object.assign(paths["/api/v1/debts"].get, {
+    summary:
+      "List what you owe (someone advanced it, no bank line yet), open ones first. Open debts count as spent for free to spend and their pot, not in spending totals. Settled by the spending that pays them back: `debtIds` on that spending (create or booking), or PATCH `spendingId`.",
+    parameters: [
+      { name: "open", in: "query", schema: { type: "string", enum: ["true", "false"] }, description: "Only open (true) or settled (false) ones" },
+      { name: "potId", in: "query", schema: { type: "integer" } },
+      { name: "spendingId", in: "query", schema: { type: "integer" }, description: "Settled by this spending" },
+    ],
+  });
+  return paths;
 }
 
 function spendingPaths() {
@@ -414,6 +431,7 @@ export function openApiDocument() {
       ...crud("Income", "incomes", "Income"),
       ...crud("Expense", "expenses", "Expense"),
       ...spendingPaths(),
+      ...debtPaths(),
       ...oneOffIncomePaths(),
       ...crud("Outing", "outings", "Outing"),
       ...crud("Counterparty", "counterparties", "Counterparty"),
@@ -581,6 +599,9 @@ export function openApiDocument() {
         SavingsAccountPatch: schema(savingsAccountPatch),
         SavingsTransfer: schema(savingsTransferDto),
         SavingsTransferCreate: schema(savingsTransferCreate),
+        Debt: schema(debtDto),
+        DebtCreate: schema(debtCreate),
+        DebtPatch: schema(debtPatch),
         Spending: schema(spendingDto),
         SpendingCreate: schema(spendingCreate),
         SpendingPatch: schema(spendingPatch),

@@ -1,6 +1,6 @@
 import { amountAt, highestFrom, type Amounts } from "./amounts";
 import type { Day } from "./dates";
-import type { EarlyIncome, PotReserve, ToPay } from "./leftover";
+import type { EarlyIncome, Owed, PotReserve, ToPay } from "./leftover";
 import { mainIncome } from "./period";
 import { potsPerTerm, termsPerYear, type PotInput } from "./pots";
 import {
@@ -142,6 +142,8 @@ export interface Overview {
     early: EarlyIncome[];
     /** Refunds in the balance whose expense isn't paid yet (see `refundedToPay`): not free. */
     toPay: ToPay[];
+    /** Debts whose payment isn't in the balance yet: not free. */
+    owed: Owed[];
     free: number;
     perDay?: number;
     /** What the running pots still hold of this termijn (see `runningReserves`). */
@@ -158,8 +160,8 @@ export interface Overview {
 
 export interface OverviewOptions {
   fixed?: BalanceInput;
-  /** `toWithdraw`, `early` (all income paid before its day), `toPay`, `reserves`, `toBuffer`, `toFixed`: see `Overview.current`; default 0 and none. */
-  current?: BalanceInput & { toWithdraw?: number; early?: EarlyIncome[]; toPay?: ToPay[]; reserves?: PotReserve[]; toBuffer?: number; toFixed?: number };
+  /** `toWithdraw`, `early` (all income paid before its day), `toPay`, `owed`, `reserves`, `toBuffer`, `toFixed`: see `Overview.current`; default 0 and none. */
+  current?: BalanceInput & { toWithdraw?: number; early?: EarlyIncome[]; toPay?: ToPay[]; owed?: Owed[]; reserves?: PotReserve[]; toBuffer?: number; toFixed?: number };
   /** Days of upcoming movements to list. */
   window: number;
 }
@@ -412,7 +414,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
   }
 
   if (options.current) {
-    const { amount, date, toWithdraw = 0, early: paidEarly = [], toPay = [], reserves = [], toBuffer = 0, toFixed = 0 } = options.current;
+    const { amount, date, toWithdraw = 0, early: paidEarly = [], toPay = [], owed = [], reserves = [], toBuffer = 0, toFixed = 0 } = options.current;
     const main = mainIncome(input.incomes);
     const periodEnd = main ? nextOccurrence(main.cycle, today) : undefined;
     // Refunds are not counted: that money is already spent on its expense, or still has to be (`toPay`). Pot purchases still to come back
@@ -423,9 +425,9 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
     );
     const early = paidEarly.filter((income) => periodEnd !== undefined && income.day >= periodEnd);
     const deductions = movements.filter((m) => m.kind === "transfer" || m.kind === "buffer");
-    const free = amount + sum(additions) - sum(deductions) + toWithdraw - sum(early) - sum(toPay);
+    const free = amount + sum(additions) - sum(deductions) + toWithdraw - sum(early) - sum(toPay) - sum(owed);
     const leftover = free - sum(reserves) - toBuffer - toFixed;
-    overview.current = { balance: amount, date, additions, deductions, toWithdraw, early, toPay, free, reserves, toBuffer, toFixed, leftover };
+    overview.current = { balance: amount, date, additions, deductions, toWithdraw, early, toPay, owed, free, reserves, toBuffer, toFixed, leftover };
     if (periodEnd !== undefined) {
       const daysLeft = periodEnd - today;
       Object.assign(overview.current, { periodEnd, daysLeft, perDay: free / daysLeft });

@@ -9,7 +9,7 @@ import { isoDay, parseDay } from "@/lib/finance/dates";
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
 import { countingDate, inCountingRange, outingDates } from "@/lib/finance/spending";
 import { dateCompact, dateYear, moneyEuros, periodLabel, potKindLabels } from "@/lib/format";
-import { potHref, spendingHref } from "@/lib/routes";
+import { debtHref, potHref, spendingHref } from "@/lib/routes";
 import { param, type SearchParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
@@ -57,6 +57,9 @@ export default async function PotPage({ params, searchParams }: Props) {
   const dates = outingDates(repository.listOutings());
   const spendings = inCountingRange(repository.listSpendings({ potId: pot.id }), dates, periodRange(period)).filter(
     (spending) => spending.date <= isoDay(today),
+  );
+  const debts = inCountingRange(repository.listDebts({ open: true, potId: pot.id }), dates, periodRange(period)).filter(
+    (debt) => debt.date >= pot.from,
   );
   const topUps = pot.kind === "saving" ? repository.listPotTopUps({ potId: pot.id }) : [];
   const kindLocked = topUps.length > 0 || repository.listSpendings({ potId: pot.id }).length > 0;
@@ -230,11 +233,25 @@ export default async function PotPage({ params, searchParams }: Props) {
       <Card>
         <CardHeader>
           <CardTitle>
-            Uitgaven {termLabel}: {moneyEuros(spendings.reduce((total, s) => total + s.amount, 0))}
+            Uitgaven {termLabel}: {moneyEuros([...spendings, ...debts].reduce((total, s) => total + s.amount, 0))}
           </CardTitle>
           <CardDescription>Uitgaven van een uitje tellen op de dag van het uitje.</CardDescription>
         </CardHeader>
         <CardContent>
+          {debts.length > 0 && (
+            <ul className="mb-2 divide-y border-b text-sm tabular-nums">
+              {debts.map((debt) => (
+                <li key={debt.id} className="hover:bg-muted/50 -mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition-colors">
+                  <span className="text-muted-foreground w-24 shrink-0">{dateYear(parseDay(debt.date))}</span>
+                  <Link href={debtHref(debt.id)} className="min-w-0 flex-1 truncate hover:underline">
+                    {debt.description}
+                    <Badge tone="amber">nog te betalen</Badge>
+                  </Link>
+                  <span>{moneyEuros(debt.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           {spendings.length === 0 ? (
             <p className="text-muted-foreground text-sm">Geen uitgaven uit dit potje in {termLabel}.</p>
           ) : (

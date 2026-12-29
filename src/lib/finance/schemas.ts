@@ -539,7 +539,7 @@ export const potSummaryDto = z.strictObject({
   contributed: euros,
   /** Manual top-ups through today (saving pots only). */
   toppedUp: euros,
-  /** Linked spendings paid through today (negative ones, money back, lower it), also those counting in a later termijn. */
+  /** Linked spendings paid through today (negative ones, money back, lower it), also those counting in a later termijn, and open debts. */
   spent: signedEuros,
   /** Part of `spent` that counts after the current termijn (paid already for a later outing). */
   prepaid: signedEuros,
@@ -557,7 +557,7 @@ export const potSummaryDto = z.strictObject({
 export const potsSummaryDto = z.strictObject({
   pots: z.array(potSummaryDto),
   buffer: z.strictObject({
-    /** Sum of the saving pots' balances. */
+    /** Sum of the saving pots' balances; open debts stay in, that money is still on the account. */
     pots: signedEuros,
     /**
      * Saving-pot spendings not yet moved back to the current account: Σ saving-pot spendings − Σ buffer withdrawals,
@@ -881,6 +881,8 @@ export const spendingCreate = z.strictObject({
   /** Defaults to false. */
   cash: z.boolean().optional(),
   note: note.optional(),
+  /** Open debts this spending pays back: they are settled with it. */
+  debtIds: z.array(id).max(100).optional(),
 });
 export const spendingPatch = z.strictObject(spendingFields).partial();
 export const spendingDto = z.strictObject({ id, ...spendingFields });
@@ -905,6 +907,50 @@ export type SpendingCreate = z.infer<typeof spendingCreate>;
 export type SpendingPatch = z.infer<typeof spendingPatch>;
 export type SpendingDto = z.infer<typeof spendingDto>;
 export type SpendingFilter = z.infer<typeof spendingFilter>;
+
+/**
+ * Owed: someone advanced it and there is no bank line yet (a tikkie to come). Open, it counts as spent for free to
+ * spend and its pot, not in spending totals; the spending that pays it back settles it.
+ */
+const debtFields = {
+  /** When it was spent. */
+  date: isoDate,
+  amount: euros.refine((value) => value > 0, { message: "Bedrag moet groter dan 0 zijn" }),
+  description: z.string().trim().min(1).max(200),
+  /** Who advanced it. */
+  creditor: z.string().trim().min(1).max(100).nullable(),
+  categoryId: optionalId,
+  outingId: optionalId,
+  potId: optionalId,
+  note,
+};
+export const debtCreate = z.strictObject({
+  ...debtFields,
+  /** Defaults to today. */
+  date: isoDate.optional(),
+  creditor: debtFields.creditor.optional(),
+  categoryId: optionalId.optional(),
+  outingId: optionalId.optional(),
+  potId: optionalId.optional(),
+  note: note.optional(),
+});
+/** The spending that paid it back; null = open. */
+const settledBy = { spendingId: optionalId };
+export const debtPatch = z.strictObject({ ...debtFields, ...settledBy }).partial();
+export const debtDto = z.strictObject({ id, ...debtFields, ...settledBy });
+export const debtFilter = z.strictObject({
+  /** true: not paid back yet; false: only settled ones. */
+  open: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  potId: z.coerce.number().pipe(id).optional(),
+  spendingId: z.coerce.number().pipe(id).optional(),
+});
+export type DebtCreate = z.infer<typeof debtCreate>;
+export type DebtPatch = z.infer<typeof debtPatch>;
+export type DebtDto = z.infer<typeof debtDto>;
+export type DebtFilter = z.infer<typeof debtFilter>;
 
 /**
  * Bulk assign old spendings without a pot to one pot: those matching every given filter (category, outing, payment date
