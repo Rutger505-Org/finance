@@ -85,7 +85,7 @@ docker compose up -d --build   # http://localhost:3000, migrates on every start
 git pull && docker compose up -d --build   # update
 ```
 
-Data lives in the `finance-database` volume (`docker compose down -v` deletes it). A version that still used SQLite had it in `finance-data`: the first start copies that over, provided the app was on the last SQLite version (commit `16f0f22`). The app restarts with Docker; enable "Start Docker Desktop when you sign in" to have it running after boot. `PORT`, `DATABASE_PORT`, `TIME_ZONE` and `LOG_LEVEL` (debug, info, warn, error; default info) can be overridden in a `.env` next to `compose.yaml`. There is no auth: keep it local.
+Data lives in the `finance-database` volume (`docker compose down -v` deletes it). A version that still used SQLite had it in `finance-data`: start commit `16f0f22` and then `de5418f` once, that copies it over. The app restarts with Docker; enable "Start Docker Desktop when you sign in" to have it running after boot. `PORT`, `DATABASE_PORT`, `TIME_ZONE` and `LOG_LEVEL` (debug, info, warn, error; default info) can be overridden in a `.env` next to `compose.yaml`. There is no auth: keep it local.
 
 Update banner: compose passes `.git` to the build (`git-dir` context), the image keeps the commit in `commit.txt`, and `/api/update` compares it hourly with `main` on GitHub (`src/server/update.ts`). Behind → a banner above the header with the update command. Images built without it (CI, plain `docker build`) have no commit and never show it. Needs BuildKit (buildx, part of Docker Desktop).
 
