@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Categorieën" };
 
-export default function CategoriesPage() {
+export default async function CategoriesPage() {
   return (
     <Card>
       <CardHeader>
@@ -19,7 +19,7 @@ export default function CategoriesPage() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Categories categories={repository.listCategories()} />
+        <Categories categories={await repository.listCategories()} />
       </CardContent>
     </Card>
   );

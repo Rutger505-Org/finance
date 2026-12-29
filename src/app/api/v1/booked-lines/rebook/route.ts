@@ -5,10 +5,10 @@ import { handle, json, readJson } from "@/server/http";
 export const dynamic = "force-dynamic";
 
 /** Booked lines get a new booking, atomically; returns the created spending, one-off income or savings transfer (null for a plan item). */
-export function POST(request: Request) {
-  return handle(request, async () =>
+export async function POST(request: Request) {
+  return await handle(request, async () =>
     json(
-      repository.rebook(rebook.parse(await readJson(request)), today()),
+      await repository.rebook(rebook.parse(await readJson(request)), today()),
       201,
     ),
   );

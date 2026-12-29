@@ -9,7 +9,7 @@ type Props = { params: Promise<{ id: string }> };
 
 const findExpense = async (params: Props["params"]) => {
   const id = routeId((await params).id);
-  return id === null ? undefined : repository.listExpenses().find((expense) => expense.id === id);
+  return id === null ? undefined : (await repository.listExpenses()).find((expense) => expense.id === id);
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

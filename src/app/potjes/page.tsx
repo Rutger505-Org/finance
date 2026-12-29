@@ -65,24 +65,24 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
   const params = await searchParams;
   const todayDay = getToday();
   const today = isoDay(todayDay);
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), todayDay);
   const isCurrent = period.start === current.start;
   const termLabel = isCurrent ? "deze termijn" : periodLabel(period, todayDay);
   const asOf = Math.max(period.start, Math.min(todayDay, period.end));
   const day = asOf - period.start + 1;
   const share = termShare(period, asOf);
-  const { pots, buffer } = repository.potsSummary(todayDay, period.start);
-  const scenarios = repository.listScenarios();
+  const { pots, buffer } = await repository.potsSummary(todayDay, period.start);
+  const scenarios = await repository.listScenarios();
   const real = scenarios.find((s) => s.real);
-  const budget = real && scenarioBudget(real, todayDay);
-  const trends = repository.trends(todayDay, { date: isoDay(period.start) });
+  const budget = real && await scenarioBudget(real, todayDay);
+  const trends = await repository.trends(todayDay, { date: isoDay(period.start) });
   const trendOf = (id: number) => trends.pots.find((p) => p.id === id)!;
   const colors = potColors(pots);
   const href = (id: number) => periodHref(potHref(id), period, current);
-  const { potsFrom = null, leftoverAccountId = null } = repository.getSettings();
-  const savingsAccounts = repository.listSavingsAccounts().map((account) => ({ id: account.id, name: account.name }));
-  const withoutPot = repository.listSpendings({ withoutPot: true });
+  const { potsFrom = null, leftoverAccountId = null } = await repository.getSettings();
+  const savingsAccounts = (await repository.listSavingsAccounts()).map((account) => ({ id: account.id, name: account.name }));
+  const withoutPot = await repository.listSpendings({ withoutPot: true });
   const running = pots.filter((pot) => pot.kind === "running");
   const saving = pots.filter((pot) => pot.kind === "saving");
   const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
@@ -251,7 +251,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
               <span>{buffer.toWithdraw !== 0 && moneyEuros(buffer.toWithdraw)}</span>
             </p>
             {buffer.toWithdraw < 0 && <p className="text-muted-foreground text-xs">Negatief: er is meer teruggeboekt dan er uit spaarpotjes is uitgegeven.</p>}
-            <BufferWithdrawals transfers={repository.listBufferWithdrawals()} today={today} />
+            <BufferWithdrawals transfers={await repository.listBufferWithdrawals()} today={today} />
           </CardContent>
         </Card>
 
@@ -293,9 +293,9 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             </p>
             <AssignPotForm
               pots={pots.map((pot) => ({ id: pot.id, name: pot.name }))}
-              categories={repository.listCategories().map((category) => ({ id: category.id, name: category.name }))}
-              outings={repository
-                .listOutings()
+              categories={(await repository.listCategories()).map((category) => ({ id: category.id, name: category.name }))}
+              outings={(await repository
+                .listOutings())
                 .map((outing) => ({ id: outing.id, name: outing.name, date: outing.date }))
                 .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))}
             />
@@ -379,9 +379,9 @@ function Manage({ id, open, title, hint, children }: { id?: string; open?: boole
   );
 }
 
-function WithoutPot({ spendings, pots }: { spendings: ReturnType<typeof repository.listSpendings>; pots: PotSummaryDto[] }) {
+async function WithoutPot({ spendings, pots }: { spendings: Awaited<ReturnType<typeof repository.listSpendings>>; pots: PotSummaryDto[] }) {
   const active = pots.filter((pot) => pot.active);
-  const all = repository.listSpendings();
+  const all = await repository.listSpendings();
   const ids = new Set(active.map((pot) => pot.id));
   return (
     <AssignPotsForm

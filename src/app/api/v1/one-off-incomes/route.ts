@@ -4,15 +4,15 @@ import { handle, json, readJson } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: Request) {
-  return handle(request, () => {
+export async function GET(request: Request) {
+  return await handle(request, async () => {
     const params = Object.fromEntries(new URL(request.url).searchParams);
-    return json(repository.listOneOffIncomes(oneOffIncomeFilter.parse(params)));
+    return json(await repository.listOneOffIncomes(oneOffIncomeFilter.parse(params)));
   });
 }
 
-export function POST(request: Request) {
-  return handle(request, async () =>
-    json(repository.createOneOffIncome(oneOffIncomeCreate.parse(await readJson(request)), today()), 201),
+export async function POST(request: Request) {
+  return await handle(request, async () =>
+    json(await repository.createOneOffIncome(oneOffIncomeCreate.parse(await readJson(request)), today()), 201),
   );
 }

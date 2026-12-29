@@ -36,8 +36,8 @@ export default async function SavingsPage({ searchParams }: { searchParams: Prom
   const params = await searchParams;
   const today = getToday();
   const { scenarios, selected } = await selectedScenario(param(params, SCENARIO_PARAM));
-  const accounts = repository.listSavingsAccounts();
-  const checkpoints = repository.listSavingsCheckpoints();
+  const accounts = await repository.listSavingsAccounts();
+  const checkpoints = await repository.listSavingsCheckpoints();
   const counting = new Set(inScenario(accounts, selected.id).map((account) => account.id));
   const projection = projectSavings(
     accounts.map((account) => ({

@@ -110,7 +110,7 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
   const requested = param(await searchParams, ACCOUNT_PARAM);
   const today = getToday();
   // The last two termijnen: from the start of the previous one.
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const from = shiftPeriod(cycle, periodAt(cycle, today), -1).start;
   const accounts: {
     key: string;
@@ -131,7 +131,7 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
       savingsAccountId: null,
     },
     // Only once there is a buffer account to speak of: pots, its IBAN or a checkpoint.
-    ...(hasBufferAccount()
+    ...(await hasBufferAccount()
       ? [
           {
             key: accountKey("buffer", null),
@@ -141,15 +141,15 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
           },
         ]
       : []),
-    ...repository.listSavingsAccounts().map((savings) => ({
+    ...(await repository.listSavingsAccounts()).map((savings) => ({
       key: accountKey("savings", savings.id),
       label: savings.name,
       account: "savings" as const,
       savingsAccountId: savings.id,
     })),
   ];
-  const views: AccountView[] = accounts.map((account) => {
-    const result = repository.reconcile(
+  const views: AccountView[] = await Promise.all(accounts.map(async (account) => {
+    const result = await repository.reconcile(
       account.account,
       account.savingsAccountId,
       from,
@@ -182,12 +182,12 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
         .reverse(),
       since: groupSince(account.account, result.since),
     };
-  });
+  }));
   const cashSelected = requested === CASH_KEY;
   const selected = views.find((view) => view.key === requested) ?? views[0];
   if (requested !== undefined && !cashSelected && selected.key !== requested) log.warn("unknown account param", { requested });
-  const cash = repository.cashSummary(today);
-  const skipped = repository.countSkippedLines();
+  const cash = await repository.cashSummary(today);
+  const skipped = await repository.countSkippedLines();
   const off = views.filter((view) => {
     const last = view.checkpoints[0];
     return last?.difference != null && !matches(last.difference);

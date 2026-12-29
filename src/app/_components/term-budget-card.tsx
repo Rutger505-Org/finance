@@ -20,7 +20,7 @@ interface Line {
  * the shown scenario, compared with the real one (Posten; the Overzicht has `PlanCard`). Savings only show when the
  * scenario spreads them.
  */
-export function TermBudgetCard({
+export async function TermBudgetCard({
   scenario,
   real,
   today,
@@ -30,11 +30,11 @@ export function TermBudgetCard({
   today: Day;
 }) {
   // Both in the shown scenario's termijnen, so the difference compares like with like.
-  const cycle = scenarioCycle(scenario.id);
-  const budget = scenarioBudget(scenario, today, cycle);
+  const cycle = await scenarioCycle(scenario.id);
+  const budget = await scenarioBudget(scenario, today, cycle);
   const difference =
     real !== undefined && real.id !== scenario.id
-      ? budget.spendable - scenarioBudget(real, today, cycle).spendable
+      ? budget.spendable - (await scenarioBudget(real, today, cycle)).spendable
       : null;
   const shownPots = budget.pots.items.filter((item) => item.amount > 0);
   const bothKinds = shownPots.some(({ pot }) => pot.kind === "running") && shownPots.some(({ pot }) => pot.kind === "saving");

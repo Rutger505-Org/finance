@@ -11,20 +11,20 @@ const query = z.object({
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
-export function GET(request: Request) {
-  return handle(request, () => {
+export async function GET(request: Request) {
+  return await handle(request, async () => {
     const params = new URL(request.url).searchParams;
     const filter = query.parse({
       account: params.get("account") ?? undefined,
       savingsAccountId: params.get("savingsAccountId") ?? undefined,
       limit: params.get("limit") ?? undefined,
     });
-    return json(repository.listBalances(filter));
+    return json(await repository.listBalances(filter));
   });
 }
 
-export function POST(request: Request) {
-  return handle(request, async () =>
-    json(repository.createBalance(balanceCreate.parse(await readJson(request)), today()), 201),
+export async function POST(request: Request) {
+  return await handle(request, async () =>
+    json(await repository.createBalance(balanceCreate.parse(await readJson(request)), today()), 201),
   );
 }

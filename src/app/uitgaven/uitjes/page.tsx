@@ -39,15 +39,15 @@ export default async function OutingsPage({ searchParams }: { searchParams: Prom
   const list = param(params, VIEW_PARAM) === "lijst";
   const todayDay = getToday();
   const today = isoDay(todayDay);
-  const cycle = repository.periodCycle();
+  const cycle = await repository.periodCycle();
   const { period, current } = selectedPeriod(cycle, param(params, TERMIJN_PARAM), todayDay);
   const lookups = {
-    categories: repository.listCategories(),
-    outings: repository.listOutings(),
-    counterparties: repository.listCounterparties(),
-    pots: repository.listPots(),
+    categories: await repository.listCategories(),
+    outings: await repository.listOutings(),
+    counterparties: await repository.listCounterparties(),
+    pots: await repository.listPots(),
   };
-  const allSpendings = repository.listSpendings();
+  const allSpendings = await repository.listSpendings();
   const linked = allSpendings.filter((s) => s.outingId !== null);
   const names = recurringNames(lookups.outings);
 

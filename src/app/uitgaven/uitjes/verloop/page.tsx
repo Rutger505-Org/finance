@@ -22,8 +22,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 export default async function OutingTrendPage({ searchParams }: Props) {
   const name = await nameFrom(searchParams);
-  const totals = outingTotals(repository.listSpendings().filter((s) => s.outingId !== null));
-  const group = recurringOutings(repository.listOutings(), totals).find((g) => g.name === name);
+  const totals = outingTotals((await repository.listSpendings()).filter((s) => s.outingId !== null));
+  const group = recurringOutings(await repository.listOutings(), totals).find((g) => g.name === name);
   const back = (
     <Link href="/uitgaven" className="text-sm underline">
       ← Terug naar overzicht

@@ -28,15 +28,15 @@ const accountText = { fixed: "Incasso van de vaste lastenrekening", current: "Va
  * Detail page of an income or expense: what it is (cycle, bounds, amount per keer, per month and per termijn), its
  * amount timeline, the next occurrences and the bank lines booked on it.
  */
-export function ItemDetail(props: { kind: "income"; item: IncomeDto } | { kind: "expense"; item: ExpenseDto }) {
+export async function ItemDetail(props: { kind: "income"; item: IncomeDto } | { kind: "expense"; item: ExpenseDto }) {
   const { kind, item } = props;
   const today = getToday();
   const row = itemRow(item, today);
-  const scenarios = repository.listScenarios();
+  const scenarios = await repository.listScenarios();
   const real = scenarios.find((s) => s.real) ?? scenarios[0];
   const budgetItem = props.kind === "income" ? incomeItem(props.item) : expenseItem(props.item);
-  const termAmount = perTerm(budgetItem, repository.periodCycle(), today);
-  const lines = repository.listBookedLines(kind === "income" ? { incomeId: item.id } : { expenseId: item.id });
+  const termAmount = perTerm(budgetItem, await repository.periodCycle(), today);
+  const lines = await repository.listBookedLines(kind === "income" ? { incomeId: item.id } : { expenseId: item.id });
   const scenarioNames = item.scenarioIds
     ? scenarios.filter((s) => item.scenarioIds!.includes(s.id)).map((s) => s.name).join(", ")
     : null;

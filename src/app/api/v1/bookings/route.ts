@@ -4,6 +4,6 @@ import { handle, json, readJson } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export function POST(request: Request) {
-  return handle(request, async () => json(repository.book(bookings.parse(await readJson(request)), today()), 201));
+export async function POST(request: Request) {
+  return await handle(request, async () => json(await repository.book(bookings.parse(await readJson(request)), today()), 201));
 }

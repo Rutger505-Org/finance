@@ -35,8 +35,8 @@ const change = (c: Change) => ({
 });
 
 /** Checkpoints compared with what they should have been, and the expected balance per day. */
-export function GET(request: Request) {
-  return handle(request, () => {
+export async function GET(request: Request) {
+  return await handle(request, async () => {
     const params = new URL(request.url).searchParams;
     const input = query.parse(Object.fromEntries(params));
     if ((input.account === "savings") !== (input.savingsAccountId !== undefined)) {
@@ -46,7 +46,7 @@ export function GET(request: Request) {
     const until = input.to ? parseDay(input.to) : now;
     const from = input.from ? parseDay(input.from) : until - 30;
     if (from > until || until - from > 3660) throw new HttpError(400, "from must be before to, at most 10 years apart");
-    const result = repository.reconcile(input.account, input.savingsAccountId ?? null, from, until, now);
+    const result = await repository.reconcile(input.account, input.savingsAccountId ?? null, from, until, now);
     return json({
       expected: euros(result.expected),
       checkpoints: result.checkpoints.map((c) => ({
@@ -60,7 +60,7 @@ export function GET(request: Request) {
       })),
       since: result.since.map(change),
       skippedLines:
-        input.account === "savings" ? 0 : repository.countSkippedLines(),
+        input.account === "savings" ? 0 : await repository.countSkippedLines(),
       days: result.days.map((d) => ({
         date: isoDay(d.day),
         balance: euros(d.balance),

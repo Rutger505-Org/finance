@@ -4,20 +4,20 @@ import { handle, type IdContext, json, noContent, parseId, readJson } from "@/se
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: Request, { params }: IdContext) {
-  return handle(request, async () => json(repository.getOuting(parseId((await params).id))));
+export async function GET(request: Request, { params }: IdContext) {
+  return await handle(request, async () => json(await repository.getOuting(parseId((await params).id))));
 }
 
-export function PATCH(request: Request, { params }: IdContext) {
-  return handle(request, async () => {
+export async function PATCH(request: Request, { params }: IdContext) {
+  return await handle(request, async () => {
     const id = parseId((await params).id);
-    return json(repository.updateOuting(id, outingPatch.parse(await readJson(request))));
+    return json(await repository.updateOuting(id, outingPatch.parse(await readJson(request))));
   });
 }
 
-export function DELETE(request: Request, { params }: IdContext) {
-  return handle(request, async () => {
-    repository.deleteOuting(parseId((await params).id));
+export async function DELETE(request: Request, { params }: IdContext) {
+  return await handle(request, async () => {
+    await repository.deleteOuting(parseId((await params).id));
     return noContent();
   });
 }
