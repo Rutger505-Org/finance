@@ -328,6 +328,28 @@ export const oneOffIncome = sqliteTable(
  * withdrawal, cash movement or pot top-up, linked to a
  * plan occurrence, or skipped (old data only). Exactly one of those per line. Lines themselves aren't stored.
  */
+/** Money owed to someone who advanced it, without a bank line yet. Settled once `spendingId` is set. */
+export const debt = sqliteTable(
+  "debt",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** YYYY-MM-DD: when it was spent. */
+    date: text("date").notNull(),
+    amount: integer("amount").notNull(),
+    description: text("description").notNull(),
+    /** Who advanced it. */
+    creditor: text("creditor"),
+    categoryId: integer("category_id").references(() => category.id, { onDelete: "set null" }),
+    outingId: integer("outing_id").references(() => outing.id, { onDelete: "set null" }),
+    potId: integer("pot_id").references(() => pot.id, { onDelete: "set null" }),
+    /** The spending that paid it back; null = still open. */
+    spendingId: integer("spending_id").references(() => spending.id, { onDelete: "set null" }),
+    note: text("note"),
+    ...timestamps,
+  },
+  (table) => [index("debt_spending_idx").on(table.spendingId)],
+);
+
 export const bookedLine = sqliteTable(
   "booked_line",
   {

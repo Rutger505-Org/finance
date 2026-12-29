@@ -1859,6 +1859,98 @@ describe("trends and bulk assign", () => {
     expect(current.leftover).toBe(current.free - 7000);
   });
 
+  describe("debts", () => {
+    const owe = (potId: number | null, amount = 13) => repository.createDebt({ description: "2 bier", amount, date: "2026-10-25", creditor: "Sam", potId }, today);
+    const state = (day = today) => {
+      const { current } = repository.overview(day);
+      return { free: current!.free, leftover: current!.leftover, owed: current!.owed.map((d) => d.debtId) };
+    };
+
+    test("open: off free to spend and its running pot, not off Over or the spending totals", () => {
+      const { boodschappen } = setup();
+      repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+      const before = state();
+      const total = repository.trends(today).total.term.soFar;
+      const debt = owe(boodschappen.id);
+      expect(debt).toMatchObject({ amount: 13, creditor: "Sam", spendingId: null });
+      expect(state()).toEqual({ free: before.free - 1300, leftover: before.leftover, owed: [debt.id] });
+      expect(repository.potsSummary(today).pots.find((p) => p.id === boodschappen.id)!.current).toMatchObject({ spent: 13, balance: 87 });
+      expect(repository.trends(today).total.term.soFar).toBe(total);
+      expect(repository.listSpendings()).toEqual([]);
+    });
+
+    test("without a pot it comes off Over", () => {
+      setup();
+      repository.createBalance({ account: "current", amount: 300, date: "2026-10-25" }, today);
+      const before = state();
+      owe(null);
+      expect(state()).toMatchObject({ free: before.free - 1300, leftover: before.leftover - 1300 });
+    });
+
+    test("saving pot: off the pot, not off free to spend or the buffer account", () => {
+      const { vakantie } = setup();
+      repository.createBalance({ account: "current", amount: 300, date: "2026-10-25" }, today);
+      const before = state();
+      const summary = repository.potsSummary(today);
+      owe(vakantie.id);
+      expect(state()).toEqual(before);
+      const after = repository.potsSummary(today);
+      const balance = (s: typeof summary) => s.pots.find((p) => p.id === vakantie.id)!.balance;
+      expect(balance(after)).toBeCloseTo(balance(summary) - 13);
+      expect(after.buffer).toEqual(summary.buffer);
+    });
+
+    test("paid by a booked line: free to spend stays the same until and after the balance has the payment", () => {
+      const { boodschappen } = setup();
+      repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+      const a = owe(boodschappen.id, 4.5);
+      const b = owe(boodschappen.id, 8.5);
+      const open = state();
+      const lines = [{ key: "tikkie", date: "2026-10-25", amount: -13 }];
+      const spending = { description: "Tikkie", amount: 13, date: "2026-10-25", time: "15:00", potId: boodschappen.id };
+      const [paid] = repository.book([{ lines, spending: { ...spending, debtIds: [a.id, b.id] } }], today);
+      expect(repository.listDebts({ spendingId: paid!.id })).toHaveLength(2);
+      expect(repository.listDebts({ open: true })).toEqual([]);
+      expect(repository.potsSummary(today).pots.find((p) => p.id === boodschappen.id)!.current.spent).toBe(13);
+      expect(state()).toEqual(open);
+
+      repository.createBalance({ account: "current", amount: 287, date: "2026-10-25", time: "18:00" }, today);
+      expect(state()).toEqual({ ...open, owed: [] });
+
+      expect(() => repository.createSpending({ ...spending, debtIds: [a.id] }, today)).toThrow("already settled");
+      expect(repository.listSpendings()).toHaveLength(1);
+
+      repository.rebook({ keys: ["tikkie"], booking: { spending } }, today);
+      expect(repository.listDebts({ open: true })).toHaveLength(2);
+    });
+
+    test("paid with cash: gone right away; deleting the spending opens it again", () => {
+      setup();
+      repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+      const before = state();
+      const debt = owe(null);
+      const paid = repository.createSpending({ description: "Contant", amount: 13, time: "15:00", cash: true, debtIds: [debt.id] }, today);
+      expect(state()).toEqual(before);
+      repository.deleteSpending(paid.id);
+      expect(repository.getDebt(debt.id).spendingId).toBeNull();
+    });
+
+    test("references and dates are checked, deleted items unlinked", () => {
+      const { boodschappen } = setup();
+      expect(() => repository.createDebt({ description: "x", amount: 1, date: "2026-10-26" }, today)).toThrow("future");
+      expect(() => repository.createDebt({ description: "x", amount: 1, potId: 99 }, today)).toThrow("pot 99");
+      const debt = owe(boodschappen.id);
+      expect(() => repository.updateDebt(debt.id, { spendingId: 99 }, today)).toThrow("spending 99");
+      expect(() => repository.createSpending({ description: "x", amount: 1, debtIds: [99] }, today)).toThrow("debt 99");
+      expect(repository.listSpendings()).toEqual([]);
+      repository.deletePot(boodschappen.id);
+      expect(repository.getDebt(debt.id).potId).toBeNull();
+      expect(repository.updateDebt(debt.id, { amount: 5.5 }, today).amount).toBe(5.5);
+      repository.deleteDebt(debt.id);
+      expect(repository.listDebts()).toEqual([]);
+    });
+  });
+
   test("a pot raised after the buffer transfer: to transfer, not left over, until booked", () => {
     const { vakantie } = setup();
     const day = parseDay("2026-10-27");

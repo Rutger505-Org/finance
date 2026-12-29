@@ -14,10 +14,10 @@ import { nextOccurrences } from "@/lib/finance/occurrences";
 import { outingHref } from "@/lib/finance/outing-calendar";
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM, type Period } from "@/lib/finance/period";
 import { savingsBalance } from "@/lib/finance/savings";
-import type { OutingDto, PotsSummaryDto, PotSummaryDto, SavingsAccountDto, ScenarioDto, SpendingDto } from "@/lib/finance/schemas";
+import type { DebtDto, OutingDto, PotsSummaryDto, PotSummaryDto, SavingsAccountDto, ScenarioDto, SpendingDto } from "@/lib/finance/schemas";
 import { termijnSpendings, type TermijnSpendings } from "@/lib/finance/spending-overview";
 import { date, lastTerms, money, moneyEuros, relativeDate } from "@/lib/format";
-import { expenseHref, potHref, spendingHref } from "@/lib/routes";
+import { debtHref, DEBTS_PATH, expenseHref, potHref, spendingHref } from "@/lib/routes";
 import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
@@ -136,6 +136,7 @@ function RealOverview({
             savingsAccounts: savingsAccounts.map((a) => ({ id: a.id, name: a.name })),
             buffer: summary.buffer,
             incomeTransfers: repository.incomeTransferShortages(today),
+            debts: repository.listDebts({ open: true }),
             toDivide: budget.toDivide,
             checks,
           })}
@@ -418,6 +419,7 @@ function todos(input: {
   savingsAccounts: { id: number; name: string }[];
   buffer: PotsSummaryDto["buffer"];
   incomeTransfers: IncomeTransferShortage[];
+  debts: DebtDto[];
   toDivide: number;
   checks: CheckpointCheck[];
 }): Todo[] {
@@ -513,6 +515,39 @@ function todos(input: {
             Naar de bufferrekening
           </Link>
         </p>
+      ),
+    });
+  }
+
+  if (input.debts.length > 0) {
+    list.push({
+      key: "debts",
+      text: `${moneyEuros(sumEuros(input.debts.map((debt) => debt.amount)))} schuldig`,
+      action: "Betalen",
+      body: (
+        <div className="space-y-2">
+          <ul>
+            {input.debts.map((debt) => (
+              <li key={debt.id} className="flex justify-between gap-3">
+                <Link href={debtHref(debt.id)} className="min-w-0 truncate hover:underline">
+                  {debt.description}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {date(parseDay(debt.date))}
+                    {debt.creditor && ` · aan ${debt.creditor}`}
+                  </span>
+                </Link>
+                <span>{moneyEuros(debt.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground">
+            Is al van je vrij te besteden af. Zodra de betaling geboekt is, gaat dit weg.{" "}
+            <Link href={DEBTS_PATH} className="text-foreground underline">
+              Naar Schuldig
+            </Link>
+          </p>
+        </div>
       ),
     });
   }

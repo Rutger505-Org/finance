@@ -75,6 +75,15 @@ export interface ToPay {
   amount: number;
 }
 
+/** Money someone advanced that hasn't left the current account's balance yet. */
+export interface Owed {
+  debtId: number;
+  name: string;
+  /** When it was spent. */
+  day: Day;
+  amount: number;
+}
+
 /** A refund this long ago without a payment is no longer expected to be paid. */
 const UNPAID_DAYS = 14;
 /** How far ahead a refund can be booked before its planned day. */
