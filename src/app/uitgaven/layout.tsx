@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 const tabs = [
   { href: "/uitgaven", label: "Overzicht" },
+  { href: "/uitgaven/schuldig", label: "Schuldig", prefix: true },
   { href: "/uitgaven/losse-inkomsten", label: "Losse inkomsten" },
   { href: "/uitgaven/uitjes", label: "Uitjes", prefix: true },
   { href: "/uitgaven/tegenrekeningen", label: "Tegenrekeningen" },

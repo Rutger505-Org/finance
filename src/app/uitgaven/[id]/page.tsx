@@ -7,7 +7,7 @@ import { outingHref } from "@/lib/finance/outing-calendar";
 import { periodAt, periodHref, TERMIJN_PARAM } from "@/lib/finance/period";
 import { countingDate, outingDates } from "@/lib/finance/spending";
 import { dateLong, moneyEuros, potKindLabels } from "@/lib/format";
-import { potHref } from "@/lib/routes";
+import { debtHref, potHref } from "@/lib/routes";
 import { CATEGORY_PARAM, COUNTERPARTY_PARAM, NONE } from "@/lib/spending-filter";
 import { EDIT_PARAM, withParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -72,6 +72,18 @@ export default async function SpendingDetailPage({ params }: Props) {
       value: counterparty ? link(listHref({ [COUNTERPARTY_PARAM]: String(counterparty.id) }), counterparty.name) : "Onbekend",
     },
   ];
+  const debts = await repository.listDebts({ spendingId: spending.id });
+  if (debts.length > 0) {
+    facts.push({
+      label: "Schuld afbetaald",
+      value: debts.map((debt, index) => (
+        <span key={debt.id}>
+          {index > 0 && ", "}
+          {link(debtHref(debt.id), debt.description)}
+        </span>
+      )),
+    });
+  }
   if (spending.cash) facts.push({ label: "Betaald met", value: <CashMarker /> });
 
   return (

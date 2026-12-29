@@ -1762,6 +1762,98 @@ describe("trends and bulk assign", () => {
     expect(current.leftover).toBe(current.free - 7000);
   });
 
+  describe("debts", () => {
+    const owe = async (potId: number | null, amount = 13) => await repository.createDebt({ description: "2 bier", amount, date: "2026-10-25", creditor: "Sam", potId }, today);
+    const state = async (day = today) => {
+      const { current } = await repository.overview(day);
+      return { free: current!.free, leftover: current!.leftover, owed: current!.owed.map((d) => d.debtId) };
+    };
+
+    test("open: off free to spend and its running pot, not off Over or the spending totals", async () => {
+      const { boodschappen } = await setup();
+      await repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+      const before = await state();
+      const total = (await repository.trends(today)).total.term.soFar;
+      const debt = await owe(boodschappen.id);
+      expect(debt).toMatchObject({ amount: 13, creditor: "Sam", spendingId: null });
+      expect(await state()).toEqual({ free: before.free - 1300, leftover: before.leftover, owed: [debt.id] });
+      expect((await repository.potsSummary(today)).pots.find((p) => p.id === boodschappen.id)!.current).toMatchObject({ spent: 13, balance: 87 });
+      expect((await repository.trends(today)).total.term.soFar).toBe(total);
+      expect(await repository.listSpendings()).toEqual([]);
+    });
+
+    test("without a pot it comes off Over", async () => {
+      await setup();
+      await repository.createBalance({ account: "current", amount: 300, date: "2026-10-25" }, today);
+      const before = await state();
+      await owe(null);
+      expect(await state()).toMatchObject({ free: before.free - 1300, leftover: before.leftover - 1300 });
+    });
+
+    test("saving pot: off the pot, not off free to spend or the buffer account", async () => {
+      const { vakantie } = await setup();
+      await repository.createBalance({ account: "current", amount: 300, date: "2026-10-25" }, today);
+      const before = await state();
+      const summary = await repository.potsSummary(today);
+      await owe(vakantie.id);
+      expect(await state()).toEqual(before);
+      const after = await repository.potsSummary(today);
+      const balance = (s: typeof summary) => s.pots.find((p) => p.id === vakantie.id)!.balance;
+      expect(balance(after)).toBeCloseTo(balance(summary) - 13);
+      expect(after.buffer).toEqual(summary.buffer);
+    });
+
+    test("paid by a booked line: free to spend stays the same until and after the balance has the payment", async () => {
+      const { boodschappen } = await setup();
+      await repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+      const a = await owe(boodschappen.id, 4.5);
+      const b = await owe(boodschappen.id, 8.5);
+      const open = await state();
+      const lines = [{ key: "tikkie", date: "2026-10-25", amount: -13 }];
+      const spending = { description: "Tikkie", amount: 13, date: "2026-10-25", time: "15:00", potId: boodschappen.id };
+      const [paid] = await repository.book([{ lines, spending: { ...spending, debtIds: [a.id, b.id] } }], today);
+      expect(await repository.listDebts({ spendingId: paid!.id })).toHaveLength(2);
+      expect(await repository.listDebts({ open: true })).toEqual([]);
+      expect((await repository.potsSummary(today)).pots.find((p) => p.id === boodschappen.id)!.current.spent).toBe(13);
+      expect(await state()).toEqual(open);
+
+      await repository.createBalance({ account: "current", amount: 287, date: "2026-10-25", time: "18:00" }, today);
+      expect(await state()).toEqual({ ...open, owed: [] });
+
+      await expect(repository.createSpending({ ...spending, debtIds: [a.id] }, today)).rejects.toThrow("already settled");
+      expect(await repository.listSpendings()).toHaveLength(1);
+
+      await repository.rebook({ keys: ["tikkie"], booking: { spending } }, today);
+      expect(await repository.listDebts({ open: true })).toHaveLength(2);
+    });
+
+    test("paid with cash: gone right away; deleting the spending opens it again", async () => {
+      await setup();
+      await repository.createBalance({ account: "current", amount: 300, date: "2026-10-25", time: "12:00" }, today);
+      const before = await state();
+      const debt = await owe(null);
+      const paid = await repository.createSpending({ description: "Contant", amount: 13, time: "15:00", cash: true, debtIds: [debt.id] }, today);
+      expect(await state()).toEqual(before);
+      await repository.deleteSpending(paid.id);
+      expect((await repository.getDebt(debt.id)).spendingId).toBeNull();
+    });
+
+    test("references and dates are checked, deleted items unlinked", async () => {
+      const { boodschappen } = await setup();
+      await expect(repository.createDebt({ description: "x", amount: 1, date: "2026-10-26" }, today)).rejects.toThrow("future");
+      await expect(repository.createDebt({ description: "x", amount: 1, potId: 99 }, today)).rejects.toThrow("pot 99");
+      const debt = await owe(boodschappen.id);
+      await expect(repository.updateDebt(debt.id, { spendingId: 99 }, today)).rejects.toThrow("spending 99");
+      await expect(repository.createSpending({ description: "x", amount: 1, debtIds: [99] }, today)).rejects.toThrow("debt 99");
+      expect(await repository.listSpendings()).toEqual([]);
+      await repository.deletePot(boodschappen.id);
+      expect((await repository.getDebt(debt.id)).potId).toBeNull();
+      expect((await repository.updateDebt(debt.id, { amount: 5.5 }, today)).amount).toBe(5.5);
+      await repository.deleteDebt(debt.id);
+      expect(await repository.listDebts()).toEqual([]);
+    });
+  });
+
   test("a pot raised after the buffer transfer: to transfer, not left over, until booked", async () => {
     const { vakantie } = await setup();
     const day = parseDay("2026-10-27");

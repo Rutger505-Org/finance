@@ -8,6 +8,8 @@ import {
   categoryPatch,
   counterpartyCreate,
   counterpartyPatch,
+  debtCreate,
+  debtPatch,
   expenseCreate,
   expensePatch,
   formatIssues,
@@ -125,6 +127,16 @@ export async function saveSpending(id: number | null, input: unknown) {
 
 export async function deleteSpending(id: number) {
   return await run("deleteSpending", async () => await repository.deleteSpending(id));
+}
+
+export async function saveDebt(id: number | null, input: unknown) {
+  return await run("saveDebt", async () =>
+    id === null ? await repository.createDebt(debtCreate.parse(input), today()) : await repository.updateDebt(id, debtPatch.parse(input), today()),
+  );
+}
+
+export async function deleteDebt(id: number) {
+  return await run("deleteDebt", async () => await repository.deleteDebt(id));
 }
 
 export async function saveOneOffIncome(id: number | null, input: unknown) {

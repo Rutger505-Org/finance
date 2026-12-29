@@ -48,6 +48,10 @@ import {
   type CounterpartyCreate,
   type CounterpartyDto,
   type CounterpartyPatch,
+  type DebtCreate,
+  type DebtDto,
+  type DebtFilter,
+  type DebtPatch,
   type ExpenseCreate,
   type ExpenseDto,
   type ExpensePatch,
@@ -101,6 +105,7 @@ import { parseDay } from "@/lib/finance/dates";
 import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash";
 import { mainIncome, periodAt } from "@/lib/finance/period";
 import {
+  potBalance,
   potsPerTerm,
   potSummary,
   potTerm,
@@ -128,6 +133,7 @@ const {
   category,
   counterparty,
   counterpartyAlias,
+  debt,
   expense,
   income,
   oneOffIncome,
@@ -148,6 +154,7 @@ type BalanceRow = typeof balance.$inferSelect;
 type OutingRow = typeof outing.$inferSelect;
 type CounterpartyRow = typeof counterparty.$inferSelect;
 type SpendingRow = typeof spending.$inferSelect;
+type DebtRow = typeof debt.$inferSelect;
 type OneOffIncomeRow = typeof oneOffIncome.$inferSelect;
 type SavingsTransferRow = typeof savingsTransfer.$inferSelect;
 type PotRow = typeof pot.$inferSelect;
@@ -516,6 +523,26 @@ function oneOffIncomeValues(input: OneOffIncomePatch) {
   };
 }
 
+function debtDto(row: DebtRow): DebtDto {
+  return {
+    id: row.id,
+    date: row.date,
+    amount: toEuros(row.amount),
+    description: row.description,
+    creditor: row.creditor,
+    categoryId: row.categoryId,
+    outingId: row.outingId,
+    potId: row.potId,
+    spendingId: row.spendingId,
+    note: row.note,
+  };
+}
+
+/** Whether a movement is in the balance of a checkpoint: one without a time that day counts as before it. */
+const inBalance = (row: { date: string; time: string | null }, checkpoint: { date: string; time: string | null }) =>
+  row.date < checkpoint.date ||
+  (row.date === checkpoint.date && (checkpoint.time === null || row.time === null || row.time <= checkpoint.time));
+
 function spendingValues(input: SpendingPatch) {
   return {
     ...input,
@@ -835,6 +862,10 @@ export function createRepository(database: Db) {
     if (date > isoDay(today)) throw new HttpError(400, "date: a checkpoint can't be in the future");
   }
 
+  function assertDebtDate(date: string, today: Day) {
+    if (date > isoDay(today)) throw new HttpError(400, "date: a debt can't be in the future");
+  }
+
   /** A clear 400 instead of the database's foreign key error. */
   async function assertRefs(refs: {
     categoryId?: number | null;
@@ -895,7 +926,45 @@ export function createRepository(database: Db) {
             note: input.note ?? null,
           })
           .returning());
+    if (input.debtIds?.length) await settleDebts(target, input.debtIds, row.id);
     return spendingDto(row);
+  }
+
+  /** 400 unless every debt exists and is open. */
+  async function settleDebts(target: Db | Tx, ids: number[], spendingId: number) {
+    for (const id of ids) {
+      const row = await first(target.select({ spendingId: debt.spendingId }).from(debt).where(eq(debt.id, id)));
+      if (!row) throw new HttpError(400, `debtIds: debt ${id} does not exist`);
+      if (row.spendingId !== null) throw new HttpError(400, `debtIds: debt ${id} is already settled by spending ${row.spendingId}`);
+      await target.update(debt).set({ spendingId }).where(eq(debt.id, id));
+    }
+    log.info("debts settled", { ids, spendingId });
+  }
+
+  /** Debts settled by spendings that go away are open again. */
+  async function reopenDebts(tx: Tx, spendingIds: number[]) {
+    const reopened = await tx.update(debt).set({ spendingId: null }).where(inArray(debt.spendingId, spendingIds)).returning({ id: debt.id });
+    if (reopened.length) log.info("debts reopened", { ids: reopened.map((row) => row.id) });
+  }
+
+  /**
+   * Debts that still have to come off a current-account checkpoint: open ones, and settled ones whose spending was paid
+   * after it (their money is still in the balance). Paid with cash: it never will.
+   */
+  async function owedAt(checkpoint: { date: string; time: string | null }, today: Day): Promise<DebtRow[]> {
+    return (await db
+          .select({ debt, paid: { date: spending.date, time: spending.time, cash: spending.cash } })
+          .from(debt)
+          .leftJoin(spending, eq(spending.id, debt.spendingId))
+          .where(lte(debt.date, isoDay(today)))
+          .orderBy(asc(debt.date), asc(debt.id)))
+      .filter(({ paid }) => paid === null || (!paid.cash && !inBalance(paid, checkpoint)))
+      .map((row) => row.debt);
+  }
+
+  async function getDebt(id: number): Promise<DebtDto> {
+    const row = await first(db.select().from(debt).where(eq(debt.id, id)));
+    return row ? debtDto(row) : notFound("Debt", id);
   }
 
   async function insertOneOffIncome(target: Db | Tx, input: OneOffIncomeCreate, today: Day): Promise<OneOffIncomeDto> {
@@ -1461,9 +1530,7 @@ export function createRepository(database: Db) {
    * it's after it.
    */
   async function toWithdrawAt(checkpoint: { date: string; time: string | null }) {
-    const upTo = <T extends { date: string; time: string | null }>(row: T) =>
-      row.date < checkpoint.date ||
-      (row.date === checkpoint.date && (checkpoint.time === null || row.time === null || row.time <= checkpoint.time));
+    const upTo = (row: { date: string; time: string | null }) => inBalance(row, checkpoint);
     const spendings = (await db
           .select({ potId: spending.potId, date: spending.date, time: spending.time, amount: spending.amount })
           .from(spending)
@@ -1484,16 +1551,17 @@ export function createRepository(database: Db) {
   /**
    * What the running pots still hold of the termijn of `today`, against a current-account checkpoint: only spendings
    * paid by the checkpoint (same rule as `toWithdrawAt`) have left the balance; cash ones too, their money left at the
-   * ATM.
+   * ATM. `owed` debts count as spent: free to spend is already lower by them.
    */
-  async function reservesAt(checkpoint: { date: string; time: string | null }, today: Day): Promise<PotReserve[]> {
+  async function reservesAt(checkpoint: { date: string; time: string | null }, today: Day, owed: DebtRow[]): Promise<PotReserve[]> {
     const cycle = mainIncome((await planInput()).incomes)?.cycle;
     const dates = outingDates(await db.select({ id: outing.id, date: outing.date }).from(outing));
     const spendings = (await db
           .select({ potId: spending.potId, date: spending.date, time: spending.time, outingId: spending.outingId, amount: spending.amount })
           .from(spending)
           .where(and(isNotNull(spending.potId), lte(spending.date, checkpoint.date))).orderBy(asc(spending.id)))
-      .filter((row) => row.date < checkpoint.date || checkpoint.time === null || row.time === null || row.time <= checkpoint.time)
+      .filter((row) => inBalance(row, checkpoint))
+      .concat(owed.map((row) => ({ ...row, time: null })))
       .map((row) => ({ potId: row.potId, day: parseDay(countingDate(row, dates)), paid: parseDay(row.date), amount: row.amount }));
     return runningReserves((await activePots()).map((row) => potInput(row)), spendings, cycle, today);
   }
@@ -1632,6 +1700,7 @@ export function createRepository(database: Db) {
     const topUp = await first(tx.select({ potId: potTopUp.potId }).from(potTopUp).where(inArray(potTopUp.potId, ids)));
     if (topUp) throw new HttpError(409, `${path}pot ${topUp.potId} has top-ups; delete them first`);
     await tx.update(spending).set({ potId: null }).where(inArray(spending.potId, ids));
+    await tx.update(debt).set({ potId: null }).where(inArray(debt.potId, ids));
     return (await tx.delete(pot).where(inArray(pot.id, ids)).returning({ id: pot.id })).length;
   }
 
@@ -1693,6 +1762,7 @@ export function createRepository(database: Db) {
     async deleteCategory(id: number): Promise<void> {
       await db.transaction(async (tx) => {
         await tx.update(spending).set({ categoryId: null }).where(eq(spending.categoryId, id));
+        await tx.update(debt).set({ categoryId: null }).where(eq(debt.categoryId, id));
         await tx.update(counterparty).set({ categoryId: null }).where(eq(counterparty.categoryId, id));
         const row = await first(tx.delete(category).where(eq(category.id, id)).returning());
         if (!row) notFound("Category", id);
@@ -1734,6 +1804,7 @@ export function createRepository(database: Db) {
     async deleteOuting(id: number): Promise<void> {
       await db.transaction(async (tx) => {
         await tx.update(spending).set({ outingId: null }).where(eq(spending.outingId, id));
+        await tx.update(debt).set({ outingId: null }).where(eq(debt.outingId, id));
         const row = await first(tx.delete(outing).where(eq(outing.id, id)).returning());
         if (!row) notFound("Outing", id);
       });
@@ -1812,21 +1883,82 @@ export function createRepository(database: Db) {
     getSpending,
     /** Without a categoryId the counterparty's default category is used. */
     async createSpending(input: SpendingCreate, today: Day): Promise<SpendingDto> {
-      return await insertSpending(db, input, today);
+      return await db.transaction(async (tx) => await insertSpending(tx, input, today));
     },
     async updateSpending(id: number, patch: SpendingPatch): Promise<SpendingDto> {
       await assertRefs(patch);
       const row = await first(db.update(spending).set(spendingValues(patch)).where(eq(spending.id, id)).returning());
       return row ? spendingDto(row) : notFound("Spending", id);
     },
-    /** Its statement lines count as not booked again. */
+    /** Its statement lines count as not booked again, the debts it settled as open. */
     async deleteSpending(id: number): Promise<void> {
       await db.transaction(async (tx) => {
+        await reopenDebts(tx, [id]);
         const freed = (await tx.delete(bookedLine).where(eq(bookedLine.spendingId, id)).returning()).length;
         const row = await first(tx.delete(spending).where(eq(spending.id, id)).returning());
         if (!row) notFound("Spending", id);
         log.info("spending deleted", { id, freedLines: freed });
       });
+    },
+
+    /** Open ones first, then newest first. */
+    async listDebts(filter: DebtFilter = {}): Promise<DebtDto[]> {
+      return (await db
+              .select()
+              .from(debt)
+              .where(
+                and(
+                  filter.open === undefined ? undefined : filter.open ? isNull(debt.spendingId) : isNotNull(debt.spendingId),
+                  filter.potId ? eq(debt.potId, filter.potId) : undefined,
+                  filter.spendingId ? eq(debt.spendingId, filter.spendingId) : undefined,
+                ),
+              )
+              .orderBy(sql`${debt.spendingId} is not null`, desc(debt.date), desc(debt.id)))
+        .map(debtDto);
+    },
+    getDebt,
+    async createDebt(input: DebtCreate, today: Day): Promise<DebtDto> {
+      await assertRefs(input);
+      const date = input.date ?? isoDay(today);
+      assertDebtDate(date, today);
+      const row = await one(db
+              .insert(debt)
+              .values({
+                date,
+                amount: toCents(input.amount),
+                description: input.description,
+                creditor: input.creditor ?? null,
+                categoryId: input.categoryId ?? null,
+                outingId: input.outingId ?? null,
+                potId: input.potId ?? null,
+                note: input.note ?? null,
+              })
+              .returning());
+      log.info("debt created", { id: row.id });
+      return debtDto(row);
+    },
+    /** `spendingId` settles it with an existing spending, null opens it again. */
+    async updateDebt(id: number, patch: DebtPatch, today: Day): Promise<DebtDto> {
+      const current = await getDebt(id);
+      await assertRefs(patch);
+      if (patch.date !== undefined) assertDebtDate(patch.date, today);
+      if (patch.spendingId != null && !(await first(db.select({ id: spending.id }).from(spending).where(eq(spending.id, patch.spendingId))))) {
+        throw new HttpError(400, `spendingId: spending ${patch.spendingId} does not exist`);
+      }
+      if (Object.keys(patch).length === 0) return current;
+      const row = await one(db
+              .update(debt)
+              .set({ ...patch, amount: patch.amount === undefined ? undefined : toCents(patch.amount) })
+              .where(eq(debt.id, id))
+              .returning());
+      if (patch.spendingId !== undefined) log.info("debt settlement changed", { id, spendingId: patch.spendingId });
+      return debtDto(row);
+    },
+    /** The spending that settled it stays. */
+    async deleteDebt(id: number): Promise<void> {
+      const row = await first(db.delete(debt).where(eq(debt.id, id)).returning({ id: debt.id }));
+      if (!row) notFound("Debt", id);
+      log.info("debt deleted", { id });
     },
 
     /** Newest first; within a day by time, unknown time last. */
@@ -1911,7 +2043,8 @@ export function createRepository(database: Db) {
     /**
      * Book lines anew, atomically: their current booking goes (its spending, one-off income, savings transfer, buffer
      * withdrawal, cash movement or pot top-up is deleted; 400 when another line not in `keys` belongs to it too) and `booking` is made from the lines'
-     * saved key, date and amount, in the order of `keys`.
+     * saved key, date and amount, in the order of `keys`. Debts the old spending settled are open again unless `booking`
+     * settles them (`debtIds`).
      */
     async rebook(input: Rebook, today: Day): Promise<Booked> {
       const before = bookedTargets(await linesByKey(input.keys));
@@ -1956,6 +2089,7 @@ export function createRepository(database: Db) {
               `keys: line ${other.key} also belongs to ${label} ${other.id}; add its key too`,
             );
           }
+          if (field === "spendingId") await reopenDebts(tx, ids);
           await tx.delete(bookedLine).where(inArray(column, ids));
           await tx.delete(table).where(inArray(table.id, ids));
         }
@@ -2230,7 +2364,8 @@ export function createRepository(database: Db) {
      * Every pot with what it has had and spent through `today`, and the buffer account: the saving pots together,
      * what is still to be withdrawn, its expected balance and the contribution per termijn of the real scenario's
      * active saving pots. Pot spendings count in the termijn and week of their `countingDate`; `selected` is the
-     * termijn containing `day` (default today).
+     * termijn containing `day` (default today). Open debts count as spent, but not for the buffer account: their money
+     * is still there.
      */
     async potsSummary(today: Day, day: Day = today): Promise<PotsSummaryDto> {
       const cycle = mainIncome((await planInput()).incomes)?.cycle;
@@ -2257,6 +2392,13 @@ export function createRepository(database: Db) {
           amount: row.amount,
           cash: row.cash,
         }));
+      const owed = (await db
+              .select()
+              .from(debt)
+              .where(and(isNull(debt.spendingId), isNotNull(debt.potId)))
+              .orderBy(asc(debt.id)))
+        .map((row) => ({ potId: row.potId, day: parseDay(countingDate(row, dates)), paid: parseDay(row.date), amount: row.amount }));
+      const spent = [...spendings, ...owed];
       const topUps = (await db
               .select({ potId: potTopUp.potId, date: potTopUp.date, amount: potTopUp.amount })
               .from(potTopUp).orderBy(asc(potTopUp.id)))
@@ -2281,7 +2423,7 @@ export function createRepository(database: Db) {
       const rows = await db.select().from(pot).orderBy(byName(pot.name), asc(pot.id));
       const pots = rows.map((row) => {
         const input = potInput(row, contributing.has(row.id));
-        const summary = potSummary(input, spendings, cycle, today, topUps);
+        const summary = potSummary(input, spent, cycle, today, topUps);
         return {
           ...potDto(row),
           amountPerTerm: toEuros(amountAt(planAmounts(row.amounts), termStart)),
@@ -2291,7 +2433,7 @@ export function createRepository(database: Db) {
           prepaid: toEuros(summary.prepaid),
           balance: toEuros(summary.balance),
           current: term(summary.current),
-          selected: term(potTerm(input, spendings, cycle, today, selectedTerm, topUps)),
+          selected: term(potTerm(input, spent, cycle, today, selectedTerm, topUps)),
           perTerm: summary.perTerm.map(term),
           averageSpentPerTerm:
             summary.averageSpentPerTerm === null ? null : Math.round(summary.averageSpentPerTerm) / 100,
@@ -2303,9 +2445,9 @@ export function createRepository(database: Db) {
               .where(lte(bufferWithdrawal.date, isoDay(today))).orderBy(asc(bufferWithdrawal.id));
       const latest = await latestCheckpoint("buffer");
       const expected = latest ? (await reconcileAccount("buffer", null, today, today, today)).expected : null;
-      const saved = Math.round(
-        pots.filter((item) => item.kind === "saving").reduce((total, item) => total + toCents(item.balance), 0),
-      );
+      const saved = rows
+        .filter((row) => row.kind === "saving")
+        .reduce((total, row) => total + potBalance(potInput(row, contributing.has(row.id)), spendings, cycle, today, topUps), 0);
       // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
       const withdraw = toWithdraw(
         spendings.filter((row) => row.paid <= today && !row.cash),
@@ -2547,7 +2689,7 @@ export function createRepository(database: Db) {
 
     async listSavingsAccounts(): Promise<SavingsAccountDto[]> {
       const rows = await db.select().from(savingsAccount).orderBy(byName(savingsAccount.name));
-      return inOrder(rows, toSavingsAccountDto);
+      return await inOrder(rows, toSavingsAccountDto);
     },
     getSavingsAccount,
     /** With `balance`, its first checkpoint is saved too. */
@@ -2828,7 +2970,11 @@ export function createRepository(database: Db) {
             checkpoint,
           )
         : 0;
-      log.debug("overview reserves", { toPay: toPay.map((item) => item.expenseId), bufferShort: toBuffer > 0 });
+      const owed = currentBalance ? await owedAt(currentBalance, today) : [];
+      // A saving pot's debt comes back from the buffer once paid, so it doesn't lower free to spend.
+      const savingStarts = savingPotStarts(await db.select({ id: pot.id, kind: pot.kind, from: pot.from }).from(pot));
+      const fromCurrent = owed.filter((row) => toWithdraw([row], [], savingStarts) === 0);
+      log.debug("overview reserves", { owed: owed.map((row) => row.id), toPay: toPay.map((item) => item.expenseId), bufferShort: toBuffer > 0 });
       return buildOverview(input, today, {
         window,
         fixed: fixedBalance && { amount: fixedBalance.amount, date: parseDay(fixedBalance.date) },
@@ -2838,7 +2984,8 @@ export function createRepository(database: Db) {
           toWithdraw: await toWithdrawAt(currentBalance),
           early: earlyIncomes(lines, parseDay(currentBalance.date)),
           toPay,
-          reserves: await reservesAt(currentBalance, today),
+          owed: fromCurrent.map((row) => ({ debtId: row.id, name: row.description, day: parseDay(row.date), amount: row.amount })),
+          reserves: await reservesAt(currentBalance, today, owed),
           toBuffer,
           toFixed: checkpoint
             ? (await incomeTransferShortages(checkpoint.day))
@@ -2872,7 +3019,10 @@ export function createRepository(database: Db) {
               .select({ date: savingsTransfer.date, time: savingsTransfer.time, amount: savingsTransfer.amount })
               .from(savingsTransfer)
               .where(and(gt(savingsTransfer.amount, 0), gte(savingsTransfer.date, start), lte(savingsTransfer.date, checkpoint.date))).orderBy(asc(savingsTransfer.id));
-      return leftoverToSave(leftover, { toDivide, extra: total(incomes) + total(fromSavings), withoutPot: total(withoutPot) });
+      const owed = (await owedAt(checkpoint, today))
+        .filter((row) => row.potId === null && row.date >= start)
+        .reduce((sum, row) => sum + row.amount, 0);
+      return leftoverToSave(leftover, { toDivide, extra: total(incomes) + total(fromSavings), withoutPot: total(withoutPot) + owed });
     },
     /** Cycle of the real scenario's main income, which sets the termijn (pay period); undefined = calendar months. */
     async periodCycle(): Promise<Cycle | undefined> {
