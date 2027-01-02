@@ -28,6 +28,7 @@ export interface PlanIncome {
 export interface PlanExpense {
   id?: number;
   name: string;
+  note?: string | null;
   amounts: Amounts;
   cycle: Cycle;
   account: Account;
@@ -76,6 +77,7 @@ export interface BalanceInput {
 export interface ExpenseLine {
   id?: number;
   name: string;
+  note: string | null;
   account: Account;
   /** Valid on the next due day (today when none is left). */
   amount: number;
@@ -349,6 +351,7 @@ export function buildOverview(input: PlanInput, today: Day, options: OverviewOpt
     return {
       id: expense.id,
       name: expense.name,
+      note: expense.note ?? null,
       account: expense.account,
       amount: amountAt(expense.amounts, nextDue ?? today),
       monthly: yearly / 12,

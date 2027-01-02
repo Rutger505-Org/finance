@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { serializeOverview } from "@/lib/finance/serialize";
 import { env } from "@/env";
 import { parseDay } from "@/lib/finance/dates";
 import {
@@ -2029,6 +2030,15 @@ describe("trends and bulk assign", () => {
       await balance(470);
       expect((await state()).now).toMatchObject({ available: 35000, difference: 2000 });
     });
+  });
+
+  test("overview expenses carry their note", async () => {
+    await repository.createExpense({ name: "Telefoon", account: "current", amount: 20, cycle: monthly(15), note: "Loopt af" });
+    await repository.createExpense({ name: "Sport", account: "current", amount: 30, cycle: monthly(16) });
+    expect(serializeOverview(await repository.overview(today)).fixed.expenses).toMatchObject([
+      { name: "Telefoon", note: "Loopt af" },
+      { name: "Sport", note: null },
+    ]);
   });
 
   test("settings: the leftover savings account must exist and is cleared when the account goes", async () => {
