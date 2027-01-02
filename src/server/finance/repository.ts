@@ -3082,9 +3082,12 @@ export function createRepository(database: Db) {
         used: spent + owed,
       });
       const paid = (row: { date: string }) => within(parseDay(row.date), term);
-      // Paid before its running pot started: never in that pot's spent, so not in what its termijn had either.
+      // Without a pot or in a running pot's spent. Paid before its pot (of either kind) started is in neither.
       const potStarts = new Map(running.map((row) => [row.id, row.from]));
-      const tracked = own.filter((row) => row.potId === null || row.date >= (potStarts.get(row.potId) ?? ""));
+      const tracked = own.filter((row) => {
+        const from = row.potId === null ? "" : potStarts.get(row.potId);
+        return from !== undefined && row.date >= from;
+      });
       // Without a checkpoint from before the termijn its changes aren't known, so neither is why it differs.
       const known = checkpoints.some((item) => item.day < term.start);
       const reasons = known
