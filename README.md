@@ -107,7 +107,7 @@ Pure calculation code is in `src/lib/finance`, database access in `src/server/fi
 Work happens on `main`; every push deploys production through the shared workflow in `kubernetes-infrastructure`. There are no PR previews.
 
 - The service is a MetalLB LoadBalancer on `192.168.178.234`, no ingress. The homelab Caddy (`caddy_routes` in `homelab-infrastructure`) proxies `finance.homelab.rutgerpronk.com` to it.
-- The database is `finance` on the PostgreSQL cluster of `kubernetes-infrastructure` (`10-postgres`), backed up to the object storage. Its URL is the secret `DEPLOYMENT_CLUSTER_DATABASE_URL` in the GitHub environment `production`.
+- The database is `finance` on the PostgreSQL cluster of `kubernetes-infrastructure` (`10-postgres`), backed up to the object storage. Its URL is the secret `DEPLOYMENT_DATABASE_URL` in the GitHub environment `production`.
 - Repo variables: `APPLICATION_NAME=finance`, `BASE_DOMAIN=finance.homelab.rutgerpronk.com`. `TIME_ZONE` (default `Europe/Amsterdam`) can be set as `DEPLOYMENT_TIME_ZONE`.
 
 ## Checking automatic surplus transfers

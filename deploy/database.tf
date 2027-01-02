@@ -5,11 +5,9 @@ locals {
   database_production = terraform.workspace == "production"
   database_url = (
     local.database_production
-    ? lookup(var.secrets, "CLUSTER_DATABASE_URL", "")
+    ? lookup(var.secrets, "DATABASE_URL", "")
     : "postgres://postgres@postgres:5432/postgres"
   )
-  # The PostgreSQL container on the LAN, copied once.
-  previous_database_url = local.database_production ? lookup(var.secrets, "DATABASE_URL", "") : ""
 }
 
 resource "kubernetes_deployment" "preview_database" {

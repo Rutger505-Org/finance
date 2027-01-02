@@ -35,14 +35,13 @@ resource "kubernetes_secret" "app" {
   }
 
   data = merge(var.secrets, {
-    DATABASE_URL          = local.database_url
-    PREVIOUS_DATABASE_URL = local.previous_database_url
+    DATABASE_URL = local.database_url
   })
 
   lifecycle {
     precondition {
-      condition     = local.database_url != "" && (!local.database_production || local.previous_database_url != "")
-      error_message = "Set DEPLOYMENT_CLUSTER_DATABASE_URL and DEPLOYMENT_DATABASE_URL as secrets of the GitHub environment production."
+      condition     = local.database_url != ""
+      error_message = "Set DEPLOYMENT_DATABASE_URL as a secret of the GitHub environment production."
     }
   }
 }
@@ -71,10 +70,8 @@ resource "kubernetes_deployment" "app" {
   spec {
     replicas = var.replicas
 
-    # The old version must be gone before its database is copied, or what it
-    # writes after that is lost.
     strategy {
-      type = "Recreate"
+      type = "RollingUpdate"
     }
 
     selector {
@@ -104,23 +101,6 @@ resource "kubernetes_deployment" "app" {
 
       spec {
         automount_service_account_token = false
-
-        dynamic "init_container" {
-          for_each = local.database_production ? [1] : []
-
-          content {
-            name    = "${var.application_name}-copy-database"
-            image   = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie"
-            # Kubernetes turns $$ into $ and fills in $(NAME) in a command.
-            command = ["bash", "-c", replace(file("${path.module}/copy-database.sh"), "$", "$$")]
-
-            env_from {
-              secret_ref {
-                name = kubernetes_secret.app.metadata[0].name
-              }
-            }
-          }
-        }
 
         init_container {
           name  = "${var.application_name}-migrate-db"
