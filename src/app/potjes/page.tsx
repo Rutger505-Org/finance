@@ -21,7 +21,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AssignPotForm } from "./assign-pot-form";
-import { EstimateCell, EstimateInfo } from "./estimate";
 import { LeftoverAmount, LeftoverNotes } from "./leftover-row";
 import { MoneyPieCard } from "./money-pie-card";
 import { NewPot } from "./pot-card";
@@ -39,12 +38,6 @@ const NEW_POT_PARAM = "nieuw";
 const cents = (euros: number) => Math.round(euros * 100);
 const fullDate = (iso: string) => dateYear(parseDay(iso));
 
-const estimateHead = (
-  <span className="inline-flex items-center gap-1">
-    Voorstel <EstimateInfo />
-  </span>
-);
-
 /** Why a pot gets nothing now, or null when it contributes. */
 function pausedReason(pot: PotSummaryDto, real: ScenarioDto | undefined, today: string): string | null {
   if (!pot.active) return "gepauzeerd";
@@ -54,12 +47,12 @@ function pausedReason(pot: PotSummaryDto, real: ScenarioDto | undefined, today: 
   return null;
 }
 
-const runningCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(2,minmax(5.5rem,1fr))_minmax(10rem,1.6fr)_minmax(6rem,1fr)_minmax(8rem,1.1fr)] items-center gap-x-3";
-const savingCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(4,minmax(5.5rem,1fr))_minmax(8rem,1.1fr)] items-center gap-x-3";
+const runningCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(2,minmax(5.5rem,1fr))_minmax(10rem,1.6fr)_minmax(6rem,1fr)] items-center gap-x-3";
+const savingCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(4,minmax(5.5rem,1fr))] items-center gap-x-3";
 
 /**
  * Potjes: a pie of the money after fixed costs, then one table per kind, each row → the pot's page. Running: this week, left in the termijn, spent against the
- * schedule, against earlier termijnen, the suggestion; last "Over", the planned leftover minus overspent pots and spendings without a pot; under it why, and what the account misses. Saving: balance, contribution, spent, average, the suggestion.
+ * schedule, against earlier termijnen; last "Over", the planned leftover minus overspent pots and spendings without a pot; under it why, and what the account misses. Saving: balance, contribution, spent, average.
  * Then the buffer account and spendings without a pot; adding a pot, the pots' start date and bulk assigning old
  * spendings fold away at the bottom. Editing and top-ups are on the pot's page.
  */
@@ -128,7 +121,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             </span>
           </CardHeader>
           <CardContent>
-            <Table cols={runningCols} head={["Potje", isCurrent ? "Deze week" : "", "Over termijn", "Uitgegeven van gepland", `Eerder op dag ${day}`, estimateHead]} wide="min-w-[48rem]">
+            <Table cols={runningCols} head={["Potje", isCurrent ? "Deze week" : "", "Over termijn", "Uitgegeven van gepland", `Eerder op dag ${day}`]} wide="min-w-[40rem]">
               {running.map((pot) => {
                 const term = pot.selected;
                 const planned = term.contributed + term.toppedUp;
@@ -182,9 +175,6 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                       </div>
                     </Tooltip>
                     <TrendCell trend={trend} day={day} />
-                    <span>
-                      <EstimateCell pot={pot} estimate={trend.estimate} />
-                    </span>
                   </Row>
                 );
               })}
@@ -214,7 +204,6 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                     )}
                   </Link>
                   <Unknown />
-                  <Unknown />
                 </Row>
               )}
             </Table>
@@ -232,39 +221,33 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             <span className="text-muted-foreground text-sm tabular-nums">{moneyEuros(buffer.pots)} samen</span>
           </CardHeader>
           <CardContent>
-            <Table cols={savingCols} head={["Potje", "Saldo", "Inleg per termijn", `Uitgegeven ${termLabel}`, "Gem. per termijn", estimateHead]} wide="min-w-[44rem]">
-              {saving.map((pot) => {
-                const trend = trendOf(pot.id);
-                return (
-                  <Row key={pot.id} cols={savingCols}>
-                    <span className="py-3 text-left">{name(pot)}</span>
-                    <span className="font-semibold">
-                      <Tooltip
-                        align="end"
-                        content={
-                          <TooltipRows
-                            rows={[
-                              { label: `Ingelegd sinds ${fullDate(pot.from)}`, value: moneyEuros(pot.contributed) },
-                              ...(pot.toppedUp > 0 ? [{ label: "Bijgestort", value: moneyEuros(pot.toppedUp) }] : []),
-                              { label: "Uitgegeven", value: `− ${moneyEuros(pot.spent)}` },
-                              ...(pot.fromLeftover > 0 ? [{ label: "Betaald uit Over", value: `+ ${moneyEuros(pot.fromLeftover)}` }] : []),
-                              { label: "Saldo", value: moneyEuros(pot.balance), strong: true },
-                            ]}
-                          />
-                        }
-                      >
-                        <span className={cn(hintClass, pot.balance < 0 && "text-red-400")}>{moneyEuros(pot.balance)}</span>
-                      </Tooltip>
-                    </span>
-                    <span>{moneyEuros(pot.amountPerTerm)}</span>
-                    <span className={cn(pot.selected.spent > pot.selected.contributed + pot.selected.toppedUp && "text-amber-400")}>{moneyEuros(pot.selected.spent)}</span>
-                    <span className="text-muted-foreground">{pot.averageSpentPerTerm === null ? "–" : moneyEuros(pot.averageSpentPerTerm)}</span>
-                    <span>
-                      <EstimateCell pot={pot} estimate={trend.estimate} />
-                    </span>
-                  </Row>
-                );
-              })}
+            <Table cols={savingCols} head={["Potje", "Saldo", "Inleg per termijn", `Uitgegeven ${termLabel}`, "Gem. per termijn"]} wide="min-w-[36rem]">
+              {saving.map((pot) => (
+                <Row key={pot.id} cols={savingCols}>
+                  <span className="py-3 text-left">{name(pot)}</span>
+                  <span className="font-semibold">
+                    <Tooltip
+                      align="end"
+                      content={
+                        <TooltipRows
+                          rows={[
+                            { label: `Ingelegd sinds ${fullDate(pot.from)}`, value: moneyEuros(pot.contributed) },
+                            ...(pot.toppedUp > 0 ? [{ label: "Bijgestort", value: moneyEuros(pot.toppedUp) }] : []),
+                            { label: "Uitgegeven", value: `− ${moneyEuros(pot.spent)}` },
+                            ...(pot.fromLeftover > 0 ? [{ label: "Betaald uit Over", value: `+ ${moneyEuros(pot.fromLeftover)}` }] : []),
+                            { label: "Saldo", value: moneyEuros(pot.balance), strong: true },
+                          ]}
+                        />
+                      }
+                    >
+                      <span className={cn(hintClass, pot.balance < 0 && "text-red-400")}>{moneyEuros(pot.balance)}</span>
+                    </Tooltip>
+                  </span>
+                  <span>{moneyEuros(pot.amountPerTerm)}</span>
+                  <span className={cn(pot.selected.spent > pot.selected.contributed + pot.selected.toppedUp && "text-amber-400")}>{moneyEuros(pot.selected.spent)}</span>
+                  <span className="text-muted-foreground">{pot.averageSpentPerTerm === null ? "–" : moneyEuros(pot.averageSpentPerTerm)}</span>
+                </Row>
+              ))}
             </Table>
           </CardContent>
         </Card>
