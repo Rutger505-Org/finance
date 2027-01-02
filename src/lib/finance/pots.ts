@@ -3,14 +3,13 @@ import type { Day } from "./dates";
 import { periodAt, type Period } from "./period";
 import { cyclesPerYear } from "./schedule";
 import type { Cycle, PotKind } from "./schemas";
-import { countingDate, type OutingDates } from "./spending";
 
 /**
  * Pots. Every termijn (pay period of the main income; calendar months without one) that overlaps [from, today] gives
  * a pot one contribution: the amount of its timeline valid on the termijn's first day (a change from a date counts
  * from the first termijn starting on or after it). The termijn containing `from` counts in full, as does the current
- * one; with `until`, the last is the termijn containing it. Spendings linked to a pot come off it, once paid, in the
- * termijn of their payment date (saving) or counting day (running), see `potDate`. A spending paid before the pot's `from` is history (old spendings
+ * one; with `until`, the last is the termijn containing it. Spendings linked to a pot come off it on their payment date,
+ * also for an outing months later: the money is gone then. A spending paid before the pot's `from` is history (old spendings
  * assigned in bulk): it counts in the pot's trend and estimate (`trends.ts`), not in its balance, termijnen or to
  * withdraw, since that money never went through the pot.
  * - `saving` (default): a virtual part of the buffer account. Its balance carries over and never goes below 0: what it
@@ -34,15 +33,10 @@ export interface PotInput {
   until?: Day | null;
 }
 
-/**
- * A spending linked to a pot (or not: `potId` null). Negative is money back. `day` is its counting day (`countingDate`:
- * the outing's day for an outing spending), `paid` its payment date (default `day`): it exists from `paid` on, and a
- * saving pot counts it on that day.
- */
+/** A spending linked to a pot (or not: `potId` null). Negative is money back. `day` is its payment date. */
 export interface PotSpending {
   potId: number | null;
   day: Day;
-  paid?: Day;
   amount: number;
 }
 
@@ -70,7 +64,7 @@ export interface PotTerm extends Period {
   /** Planned: the amount valid on the termijn's first day; 0 when the pot doesn't contribute in it. */
   contributed: number;
   toppedUp: number;
-  /** Spendings counting in the termijn (saving: by payment date; running: by counting day). */
+  /** Spendings paid in the termijn. */
   spent: number;
   /** contributed + toppedUp − spent: what the termijn added to (positive) or took from the pot. */
   difference: number;
@@ -84,25 +78,13 @@ export interface PotTerm extends Period {
 
 export const isSaving = (pot: { kind?: PotKind }): boolean => (pot.kind ?? "saving") === "saving";
 
-/**
- * The date (YYYY-MM-DD) a spending comes off its pot. Saving: when it was paid, the saved money is gone then, even for
- * an outing months later. Running: its counting date, the budget is for that termijn's outings.
- */
-export const potDate = (
-  pot: { kind?: PotKind },
-  line: { date: string; outingId: number | null },
-  outings: OutingDates,
-): string => (isSaving(pot) ? line.date : countingDate(line, outings));
-
 export interface PotSummary {
   /** Plan contributions only. */
   contributed: number;
   /** Manual top-ups (saving pots). */
   toppedUp: number;
-  /** Every spending paid through today, also those counting in a later termijn. */
+  /** Every spending paid through today. */
   spent: number;
-  /** Running: part of `spent` paid already but counting after the current termijn (a ticket for a later outing). */
-  prepaid: number;
   /** Saving: part of `spent` that "Over" paid. Running: 0. */
   fromLeftover: number;
   /** Saving: contributed + toppedUp − spent + fromLeftover. Running: `current.balance`. */
@@ -198,11 +180,8 @@ interface PotRecords<T extends PotSpending = PotSpending> {
 }
 
 function ownRecords<T extends PotSpending>(pot: PotInput, spendings: T[], topUps: PotTopUp[], today: Day): PotRecords<T> {
-  const own = spendings.filter(
-    (s) => s.potId !== null && s.potId === pot.id && (s.paid ?? s.day) <= today && (s.paid ?? s.day) >= pot.from,
-  );
   return {
-    spendings: isSaving(pot) ? own.map((s) => ({ ...s, day: s.paid ?? s.day })) : own,
+    spendings: spendings.filter((s) => s.potId !== null && s.potId === pot.id && s.day <= today && s.day >= pot.from),
     topUps: isSaving(pot) ? topUps.filter((t) => t.potId === pot.id && t.day <= today) : [],
   };
 }
@@ -262,8 +241,8 @@ function termOf(pot: PotInput, cycle: Cycle | undefined, today: Day, own: PotRec
 }
 
 /**
- * Planned vs actual of one pot in `term` (any termijn: past, current or later). Spendings count on their pot's
- * day (`potDate`) and only once paid (by `today`); a later termijn shows its planned amount and what was paid for it already.
+ * Planned vs actual of one pot in `term` (any termijn: past, current or later). Spendings count once paid (by
+ * `today`), on that day; a later termijn shows only its planned amount.
  */
 export function potTerm(
   pot: PotInput,
@@ -291,13 +270,11 @@ export function potSummary(
   const contributed = total(potContributions(pot, cycle, today));
   const toppedUp = total(own.topUps);
   const spent = total(own.spendings);
-  const prepaid = total(own.spendings.filter((s) => s.day > currentTerm.end));
   const fromLeftover = total(overspent(pot, cycle, today, own));
   return {
     contributed,
     toppedUp,
     spent,
-    prepaid,
     fromLeftover,
     balance: isSaving(pot) ? contributed + toppedUp - spent + fromLeftover : current.balance,
     current,

@@ -91,10 +91,10 @@ describe("potSummary", () => {
     expect(summary.averageSpentPerTerm).toBe(1000);
   });
 
-  test("Over pays what an empty pot can't; a saving pot counts a spending when paid, also for an outing before `from`", () => {
+  test("Over pays what an empty pot can't", () => {
     const summary = potSummary(
       { id: 1, amounts: c(1000), from: d("2026-10-01") },
-      [{ potId: 1, day: d("2026-09-01"), paid: d("2026-10-02"), amount: 5000 }],
+      [{ potId: 1, day: d("2026-10-02"), amount: 5000 }],
       salary,
       d("2026-10-25"),
     );
@@ -336,10 +336,10 @@ describe("potWeeks", () => {
 
 describe("planned vs actual per termijn", () => {
   const today = d("2026-11-10");
-  const outingSpending = { potId: 2, day: d("2026-10-30"), paid: d("2026-10-20"), amount: 4000 };
+  const spending = { potId: 2, day: d("2026-10-30"), amount: 4000 };
 
-  test("running: spendings count on their counting day, not on the payment date", () => {
-    const summary = potSummary(uitgaan, [outingSpending], salary, today);
+  test("running: a spending counts in the termijn and week it was paid in", () => {
+    const summary = potSummary(uitgaan, [spending], salary, today);
     expect(summary.current).toMatchObject({ contributed: 31000, spent: 4000, difference: 27000, balance: 27000 });
     expect(summary.perTerm.find((t) => t.start === d("2026-09-25"))).toMatchObject({ spent: 0 });
     expect(summary.balance).toBe(27000);
@@ -353,27 +353,18 @@ describe("planned vs actual per termijn", () => {
     expect(summary.current.weeks[0]).toMatchObject({ available: 1000 });
   });
 
-  test("a spending paid already for an outing in a later termijn is prepaid, not spent this termijn", () => {
-    const ticket = { potId: 2, day: d("2026-12-05"), paid: d("2026-11-01"), amount: 3500 };
-    const summary = potSummary(uitgaan, [ticket], salary, today);
-    expect(summary).toMatchObject({ spent: 3500, prepaid: 3500, balance: 31000 });
-    const later = potTerm(uitgaan, [ticket], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
-    expect(later).toMatchObject({ contributed: 31000, spent: 3500, balance: 27500 });
-    expect(later.weeks.find((w) => w.start === d("2026-11-30"))).toMatchObject({ spent: 3500 });
-  });
-
-  test("saving: a ticket for a later outing comes off in the termijn it was paid in", () => {
+  test("a later termijn has only its plan; a saving pot carries over what was spent before", () => {
+    const ticket = { potId: 2, day: d("2026-11-01"), amount: 3500 };
+    const later = { start: d("2026-11-25"), end: d("2026-12-24") };
+    expect(potSummary(uitgaan, [ticket], salary, today)).toMatchObject({ spent: 3500, balance: 27500 });
+    expect(potTerm(uitgaan, [ticket], salary, today, later)).toMatchObject({ contributed: 31000, spent: 0, balance: 31000 });
     const sparen = { ...uitgaan, kind: "saving" as const, from: d("2026-10-25") };
-    const ticket = { potId: 2, day: d("2026-12-05"), paid: d("2026-11-01"), amount: 3500 };
-    const summary = potSummary(sparen, [ticket], salary, today);
-    expect(summary).toMatchObject({ spent: 3500, prepaid: 0, balance: 27500 });
-    expect(summary.current).toMatchObject({ contributed: 31000, spent: 3500, balance: 27500 });
-    const later = potTerm(sparen, [ticket], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
-    expect(later).toMatchObject({ contributed: 31000, spent: 0, balance: 58500 });
+    expect(potSummary(sparen, [ticket], salary, today)).toMatchObject({ spent: 3500, balance: 27500 });
+    expect(potTerm(sparen, [ticket], salary, today, later)).toMatchObject({ contributed: 31000, spent: 0, balance: 58500 });
   });
 
   test("spendings not paid yet by today don't count", () => {
-    const future = { potId: 2, day: d("2026-11-12"), paid: d("2026-11-12"), amount: 1000 };
+    const future = { potId: 2, day: d("2026-11-12"), amount: 1000 };
     expect(potSummary(uitgaan, [future], salary, today).current.spent).toBe(0);
   });
 

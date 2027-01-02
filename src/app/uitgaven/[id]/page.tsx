@@ -5,7 +5,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { isoDay, parseDay } from "@/lib/finance/dates";
 import { outingHref } from "@/lib/finance/outing-calendar";
 import { periodAt, periodHref, TERMIJN_PARAM } from "@/lib/finance/period";
-import { potDate } from "@/lib/finance/pots";
 import { countingDate, outingDates } from "@/lib/finance/spending";
 import { dateLong, moneyEuros, potKindLabels } from "@/lib/format";
 import { debtHref, potHref } from "@/lib/routes";
@@ -57,7 +56,7 @@ export default async function SpendingDetailPage({ params }: Props) {
 
   const facts: Fact[] = [
     { label: "Betaald", value: `${dateLong(parseDay(spending.date))}${spending.time ? ` ${spending.time}` : ""}` },
-    ...(counts !== spending.date ? [{ label: "Telt op", value: dateLong(parseDay(counts)), hint: pot?.kind === "saving" ? "de dag van het uitje; van het potje af toen je betaalde" : "de dag van het uitje" }] : []),
+    ...(counts !== spending.date ? [{ label: "Telt op", value: dateLong(parseDay(counts)), hint: pot ? "de dag van het uitje; van het potje af toen je betaalde" : "de dag van het uitje" }] : []),
     {
       label: "Categorie",
       value: link(listHref({ [CATEGORY_PARAM]: category ? String(category.id) : NONE }), category?.name ?? "Geen categorie"),
@@ -65,7 +64,7 @@ export default async function SpendingDetailPage({ params }: Props) {
     },
     {
       label: "Potje",
-      value: pot ? link(periodHref(potHref(pot.id), periodAt(cycle, parseDay(potDate(pot, spending, dates))), current), pot.name) : "Geen potje",
+      value: pot ? link(periodHref(potHref(pot.id), periodAt(cycle, parseDay(spending.date)), current), pot.name) : "Geen potje",
       hint: pot ? potKindLabels[pot.kind] : undefined,
     },
     { label: "Uitje", value: outing ? link(outingHref(outing.id), outing.name) : "Geen uitje" },
