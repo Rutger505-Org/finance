@@ -3078,6 +3078,7 @@ export function createRepository(database: Db) {
 
       const running = (await this.potsSummary(today)).pots.filter((row) => row.kind === "running");
       const result = leftoverTerm({
+        planned: plan.toDivide,
         funds,
         pots: running.map((row) => ({ potId: row.id, balance: toCents(row.current.balance) })),
         used: spent + owed,
@@ -3093,7 +3094,7 @@ export function createRepository(database: Db) {
       const known = checkpoints.some((item) => item.day < term.start);
       const reasons = known
         ? leftoverReasons({
-            available: result.available,
+            difference: result.difference,
             plan,
             flows: termFlows(term, { ...current, changes: [...checkpoints.flatMap((item) => item.changes), ...unplanned] }),
             running: running.reduce((sum, row) => sum + toCents(row.current.contributed), 0),
@@ -3130,8 +3131,8 @@ export function createRepository(database: Db) {
   };
 }
 
-/** The plan's averages per termijn that "Over" is compared with, cents; `pots` running and saving. */
-export type LeftoverPlan = Parameters<typeof leftoverReasons>[0]["plan"];
+/** The plan's averages per termijn, cents: `toDivide` is Over's amount, the rest explains a different balance; `pots` running and saving. */
+export type LeftoverPlan = Parameters<typeof leftoverReasons>[0]["plan"] & { toDivide: number };
 
 /** "Over" in one termijn, cents; see `leftoverTerm`. */
 export interface LeftoverTermSummary {

@@ -4,35 +4,54 @@ import type { Period } from "./period";
 import type { Movement } from "./plan";
 
 /**
- * "Over" shown like a running pot for the current termijn: what was there for spendings without a pot, and what is left
- * of it. Not a pot: nobody picks its amount, it is what the account holds beyond the running pots. All amounts cents.
+ * "Over" shown like a running pot for the current termijn: its planned amount minus the spendings without a pot. Like
+ * every running pot it is a budget, not money set apart: when the account holds more or less than the pots and Over
+ * together say, that is `difference`, apart from Over itself. All amounts cents.
  */
 
 const sum = (items: { amount: number }[]) => items.reduce((total, item) => total + item.amount, 0);
 
 export interface LeftoverTerm {
-  /** balance + used: what this termijn really had for spendings without a pot. */
+  /** The plan's leftover per termijn. */
   available: number;
-  /** funds − what the running pots have left (an overspent one counts negative: that shortage is the pot's, not Over's). */
+  /** available − used. */
   balance: number;
-  /** What the running pots and Over together miss on the current account; 0 when everything is covered. */
+  /** funds − what the running pots and Over have left: negative = the account holds less than they say. */
+  difference: number;
+  /** What the account holds once every running pot has its money: what of Over is really there; never below 0. */
+  covered: number;
+  /** What the account misses for the running pots alone (Over not counted); 0 when they are covered. */
   shortfall: number;
-  /** The overspent running pots, most first; `amount` positive. Σ − balance = shortfall when there is one. */
+  /** The overspent running pots, most first; `amount` positive. */
   overspent: { potId: number; amount: number }[];
 }
 
 /**
- * `funds`: on the current account for running pots and Over today (free to spend − `toBuffer` − `toFixed`, and what
- * moved after the balance). `pots`: what each running pot has left of the termijn. `used`: spendings without a pot
- * counting in the termijn, open debts included, exactly as the pots count theirs.
+ * `planned`: the plan's leftover per termijn. `funds`: on the current account for running pots and Over today (free to
+ * spend − `toBuffer` − `toFixed`, and what moved after the balance). `pots`: what each running pot has left of the
+ * termijn. `used`: spendings without a pot counting in the termijn, open debts included, as the pots count theirs.
  */
-export function leftoverTerm(input: { funds: number; pots: { potId: number; balance: number }[]; used: number }): LeftoverTerm {
-  const balance = input.funds - input.pots.reduce((total, pot) => total + pot.balance, 0);
+export function leftoverTerm(input: {
+  planned: number;
+  funds: number;
+  pots: { potId: number; balance: number }[];
+  used: number;
+}): LeftoverTerm {
+  const balance = input.planned - input.used;
   const overspent = input.pots
     .filter((pot) => pot.balance < 0)
     .map((pot) => ({ potId: pot.potId, amount: -pot.balance }))
     .sort((a, b) => b.amount - a.amount || a.potId - b.potId);
-  return { available: balance + input.used, balance, shortfall: Math.max(0, sum(overspent) - balance), overspent };
+  const pots = input.pots.reduce((total, pot) => total + pot.balance, 0);
+  const beyondPots = input.funds - pots - sum(overspent);
+  return {
+    available: input.planned,
+    balance,
+    difference: input.funds - pots - balance,
+    covered: Math.max(0, beyondPots),
+    shortfall: Math.max(0, -beyondPots),
+    overspent,
+  };
 }
 
 /** What really came in and went to the fixed costs and the buffer account in a termijn. */
@@ -71,17 +90,17 @@ export function termFlows(
   };
 }
 
-/** Why `available` isn't the planned amount. `start`: what the termijn began with and everything not named. */
+/** Why the account differs from the plan. `start`: what the termijn began with and everything not named. */
 export type LeftoverReason = "income" | "fixed" | "pots" | "oneOff" | "savings" | "cash" | "otherTerm" | "start";
 
 /**
- * The differences between the plan's leftover per termijn and the real `available`, zero ones left out; they add up
- * exactly. Positive = more available than planned.
+ * What `LeftoverTerm.difference` is made of, zero ones left out; they add up exactly. Positive = more on the account
+ * than planned.
  */
 export function leftoverReasons(input: {
-  available: number;
+  difference: number;
   /** Averages per termijn (`TermBudget`); `pots` running and saving. */
-  plan: { income: number; fixed: number; pots: number; toDivide: number };
+  plan: { income: number; fixed: number; pots: number };
   flows: TermFlows;
   /** Budgets of the running pots this termijn. */
   running: number;
@@ -103,5 +122,5 @@ export function leftoverReasons(input: {
     { reason: "cash", amount: input.cash },
     { reason: "otherTerm", amount: input.otherTerm },
   ];
-  return [...named, { reason: "start" as const, amount: input.available - plan.toDivide - sum(named) }].filter((item) => item.amount !== 0);
+  return [...named, { reason: "start" as const, amount: input.difference - sum(named) }].filter((item) => item.amount !== 0);
 }
