@@ -11,7 +11,8 @@ import { potSchedule, suggestPot, termShare } from "@/lib/finance/pots";
 import type { PotSummaryDto, ScenarioDto, TrendsDto } from "@/lib/finance/schemas";
 import { date, dateRange, dateYear, money, moneyEuros, periodLabel } from "@/lib/format";
 import { potHref } from "@/lib/routes";
-import { param, type SearchParams } from "@/lib/url";
+import { NONE, POT_PARAM } from "@/lib/spending-filter";
+import { param, withParams, type SearchParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
 import { scenarioBudget } from "@/server/finance/budget";
@@ -21,6 +22,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AssignPotForm } from "./assign-pot-form";
 import { EstimateCell, EstimateInfo } from "./estimate";
+import { LeftoverAmount, LeftoverShortfall } from "./leftover-row";
 import { MoneyPieCard } from "./money-pie-card";
 import { NewPot } from "./pot-card";
 import { weekOf } from "./pot-weeks";
@@ -57,7 +59,7 @@ const savingCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(4,minmax(5.5rem,1f
 
 /**
  * Potjes: a pie of the money after fixed costs, then one table per kind, each row → the pot's page. Running: this week, left in the termijn, spent against the
- * schedule, against earlier termijnen, the suggestion. Saving: balance, contribution, spent, average, the suggestion.
+ * schedule, against earlier termijnen, the suggestion; last "Over", spendings without a pot against what was really there. Saving: balance, contribution, spent, average, the suggestion.
  * Then the buffer account and spendings without a pot; adding a pot, the pots' start date and bulk assigning old
  * spendings fold away at the bottom. Editing and top-ups are on the pot's page.
  */
@@ -85,6 +87,17 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
   const withoutPot = await repository.listSpendings({ withoutPot: true });
   const running = pots.filter((pot) => pot.kind === "running");
   const saving = pots.filter((pot) => pot.kind === "saving");
+  // An earlier termijn from before the pot model has no Over: everything was without a pot then.
+  const over =
+    budget && running.length > 0 && (isCurrent || (potsFrom !== null && parseDay(potsFrom) <= period.end))
+      ? await repository.leftoverTerm(todayDay, period.start, {
+          income: cents(budget.incomes),
+          fixed: cents(budget.fixedCosts),
+          pots: cents(budget.pots.total),
+          toDivide: cents(budget.toDivide),
+        })
+      : null;
+  const overHref = `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: isCurrent ? null : isoDay(period.start), [POT_PARAM]: NONE })}#lijst`;
   const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
 
   const name = (pot: PotSummaryDto) => {
@@ -115,7 +128,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             </CardTitle>
             <span className="text-muted-foreground text-sm tabular-nums">
               {isCurrent && `${moneyEuros(sum(running.map((pot) => weekOf(pot.current.weeks, todayDay)?.available ?? 0)))} deze week · `}
-              {moneyEuros(sum(running.map((pot) => pot.selected.balance)))} {termLabel}
+              {moneyEuros(sum([...running.map((pot) => pot.selected.balance), (over?.now?.balance ?? 0) / 100]))} {termLabel}
             </span>
           </CardHeader>
           <CardContent>
@@ -179,7 +192,39 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                   </Row>
                 );
               })}
+              {over && (
+                <Row cols={runningCols}>
+                  <span className="flex min-w-0 items-center gap-2 py-3 text-left">
+                    <span className="size-2 shrink-0 rounded-sm" style={{ background: MUTED_COLOR }} />
+                    <Link href={overHref} className="truncate font-medium hover:underline">
+                      Over
+                    </Link>
+                    <span className="text-muted-foreground shrink-0 text-xs">zonder potje</span>
+                  </span>
+                  <span />
+                  <span>{over.now && budget ? <LeftoverAmount over={over} now={over.now} planned={cents(budget.toDivide)} /> : <Unknown />}</span>
+                  <Link href={overHref} className="block pl-4 text-left">
+                    <span className="text-muted-foreground mb-1 block text-xs">
+                      {money(over.spent + over.owed)} {over.now ? `van ${money(over.now.available)}` : "uitgegeven"}
+                      {over.owed !== 0 && ` · ${money(over.owed)} schuldig`}
+                    </span>
+                    {over.now && (
+                      <span className="bg-muted block h-1.5 rounded-full">
+                        <span
+                          className="block h-full rounded-full"
+                          style={{ width: `${usedShare(over.spent + over.owed, over.now.available)}%`, background: MUTED_COLOR }}
+                        />
+                      </span>
+                    )}
+                  </Link>
+                  <Unknown />
+                  <Unknown />
+                </Row>
+              )}
             </Table>
+            {over?.now && over.now.shortfall > 0 && (
+              <LeftoverShortfall now={over.now} potName={(id) => running.find((pot) => pot.id === id)!.name} />
+            )}
           </CardContent>
         </Card>
       )}
@@ -330,6 +375,12 @@ function Row({ cols, children }: { cols: string; children: ReactNode }) {
     </div>
   );
 }
+
+const Unknown = () => <span className="text-muted-foreground">–</span>;
+
+/** Bar width in %; full once more is used than there was. */
+const usedShare = (used: number, available: number) =>
+  used <= 0 ? 0 : available <= 0 ? 100 : Math.min(100, (used / available) * 100);
 
 function TrendCell({ trend, day }: { trend: TrendsDto["pots"][number]; day: number }) {
   const term = trend.trend.term;
