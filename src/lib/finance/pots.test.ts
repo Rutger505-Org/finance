@@ -90,7 +90,7 @@ describe("potSummary", () => {
     expect(summary.averageSpentPerTerm).toBe(1000);
   });
 
-  test("a balance can go negative; a spending counting before `from` (paid after it) adds earlier termijnen", () => {
+  test("a balance can go negative; a saving pot counts a spending when paid, also for an outing before `from`", () => {
     const summary = potSummary(
       { id: 1, amounts: c(1000), from: d("2026-10-01") },
       [{ potId: 1, day: d("2026-09-01"), paid: d("2026-10-02"), amount: 5000 }],
@@ -100,8 +100,7 @@ describe("potSummary", () => {
     expect(summary.contributed).toBe(2000);
     expect(summary.balance).toBe(-3000);
     expect(summary.perTerm.map((t) => [isoDay(t.start), t.contributed, t.spent])).toEqual([
-      ["2026-08-25", 0, 5000],
-      ["2026-09-25", 1000, 0],
+      ["2026-09-25", 1000, 5000],
       ["2026-10-25", 1000, 0],
     ]);
   });
@@ -327,6 +326,16 @@ describe("planned vs actual per termijn", () => {
     const later = potTerm(uitgaan, [ticket], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
     expect(later).toMatchObject({ contributed: 31000, spent: 3500, balance: 27500 });
     expect(later.weeks.find((w) => w.start === d("2026-11-30"))).toMatchObject({ spent: 3500 });
+  });
+
+  test("saving: a ticket for a later outing comes off in the termijn it was paid in", () => {
+    const sparen = { ...uitgaan, kind: "saving" as const, from: d("2026-10-25") };
+    const ticket = { potId: 2, day: d("2026-12-05"), paid: d("2026-11-01"), amount: 3500 };
+    const summary = potSummary(sparen, [ticket], salary, today);
+    expect(summary).toMatchObject({ spent: 3500, prepaid: 0, balance: 27500 });
+    expect(summary.current).toMatchObject({ contributed: 31000, spent: 3500, balance: 27500 });
+    const later = potTerm(sparen, [ticket], salary, today, { start: d("2026-11-25"), end: d("2026-12-24") });
+    expect(later).toMatchObject({ contributed: 31000, spent: 0, balance: 58500 });
   });
 
   test("spendings not paid yet by today don't count", () => {

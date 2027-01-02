@@ -106,6 +106,7 @@ import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash"
 import { mainIncome, periodAt, type Period } from "@/lib/finance/period";
 import {
   potBalance,
+  potDate,
   potsPerTerm,
   potSummary,
   potTerm,
@@ -2366,7 +2367,7 @@ export function createRepository(database: Db) {
     /**
      * Every pot with what it has had and spent through `today`, and the buffer account: the saving pots together,
      * what is still to be withdrawn, its expected balance and the contribution per termijn of the real scenario's
-     * active saving pots. Pot spendings count in the termijn and week of their `countingDate`; `selected` is the
+     * active saving pots. Pot spendings count in the termijn of their `potDate`; `selected` is the
      * termijn containing `day` (default today). Open debts count as spent, but not for the buffer account: their money
      * is still there.
      */
@@ -2501,7 +2502,7 @@ export function createRepository(database: Db) {
         total: trendOf(total, firstDay(total)),
         daily: trendOf(daily, firstDay(daily)),
         pots: pots.map((row) => {
-          const own = rows.filter((s) => s.potId === row.id);
+          const own = rows.filter((s) => s.potId === row.id).map((s) => ({ ...s, day: parseDay(potDate(row, s, dates)) }));
           const since = firstDay(own, parseDay(row.from));
           const estimate = potEstimate(own, cycle, today, since);
           return {
