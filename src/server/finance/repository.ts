@@ -118,7 +118,7 @@ import {
 import { inScenario } from "@/lib/finance/savings";
 import { counted, countingDate, outingDates } from "@/lib/finance/spending";
 import { earlyIncomes, leftoverToSave, refundedToPay, runningReserves, type PotReserve } from "@/lib/finance/leftover";
-import { leftoverReasons, leftoverTerm, termFlows, type LeftoverTerm } from "@/lib/finance/leftover-term";
+import { leftoverTerm, type LeftoverTerm } from "@/lib/finance/leftover-term";
 import { potEstimate, trend, type Comparison, type Trend, type TrendSpending } from "@/lib/finance/trends";
 import { logger } from "@/server/log";
 import { HttpError } from "@/server/http-error";
@@ -3032,9 +3032,9 @@ export function createRepository(database: Db) {
      * "Over" as a row next to the running pots, for the termijn of `day` (cents, see `leftover-term.ts`): `spent` are the
      * spendings without a pot that count in it, the same ones Uitgaven lists for `?potje=geen`; `owed` the open debts
      * without a pot. `now` only for the current termijn and with a balance: what an earlier one had isn't kept, and
-     * today's balance says nothing about it. `plan`: the real scenario's averages per termijn, cents.
+     * today's balance says nothing about it. `planned`: the plan's leftover per termijn.
      */
-    async leftoverTerm(today: Day, day: Day, plan: LeftoverPlan): Promise<LeftoverTermSummary> {
+    async leftoverTerm(today: Day, day: Day, planned: number): Promise<LeftoverTermSummary> {
       const input = await planInput();
       const cycle = mainIncome(input.incomes)?.cycle;
       const term = periodAt(cycle, day);
@@ -3056,8 +3056,7 @@ export function createRepository(database: Db) {
       // Comes back from the buffer account, so it isn't paid from the current account's money.
       const fromBuffer = (row: { potId: number | null; date: string; amount: number }) =>
         toWithdraw([{ ...row, amount: 1 }], [], savingStarts) !== 0;
-      const own = spendings.filter((row) => !fromBuffer(row));
-      const bank = own.filter((row) => !row.cash);
+      const bank = spendings.filter((row) => !row.cash && !fromBuffer(row));
       const incomes = await db.select().from(oneOffIncome).where(lte(oneOffIncome.date, isoDay(today))).orderBy(asc(oneOffIncome.id));
       const savings = await db.select().from(savingsTransfer).where(lte(savingsTransfer.date, isoDay(today))).orderBy(asc(savingsTransfer.id));
       const cash = (await db
@@ -3065,7 +3064,7 @@ export function createRepository(database: Db) {
               .from(cashMovement)
               .where(and(inArray(cashMovement.kind, ["withdrawal", "deposit"]), lte(cashMovement.date, isoDay(today)))).orderBy(asc(cashMovement.id)))
         .map((row) => ({ ...row, amount: row.kind === "deposit" ? row.amount : -row.amount }));
-      const { checkpoints, since } = await reconcileAccount("current", null, term.start, today, today);
+      const { since } = await reconcileAccount("current", null, term.start, today, today);
       const unplanned = since.filter((change) => change.kind === "unplannedTransfer");
       const later = <T extends { date: string; time: string | null }>(rows: T[]) => rows.filter((row) => !inBalance(row, checkpoint));
       // A debt paid after the balance is in `owed` and its payment in `later(bank)`: count it once.
@@ -3078,43 +3077,19 @@ export function createRepository(database: Db) {
 
       const running = (await this.potsSummary(today)).pots.filter((row) => row.kind === "running");
       const result = leftoverTerm({
-        planned: plan.toDivide,
+        planned,
         funds,
         pots: running.map((row) => ({ potId: row.id, balance: toCents(row.current.balance) })),
         used: spent + owed,
       });
-      const paid = (row: { date: string }) => within(parseDay(row.date), term);
-      // Without a pot or in a running pot's spent. Paid before its pot (of either kind) started is in neither.
-      const potStarts = new Map(running.map((row) => [row.id, row.from]));
-      const tracked = own.filter((row) => {
-        const from = row.potId === null ? "" : potStarts.get(row.potId);
-        return from !== undefined && row.date >= from;
-      });
-      // Without a checkpoint from before the termijn its changes aren't known, so neither is why it differs.
-      const known = checkpoints.some((item) => item.day < term.start);
-      const reasons = known
-        ? leftoverReasons({
-            difference: result.difference,
-            plan,
-            flows: termFlows(term, { ...current, changes: [...checkpoints.flatMap((item) => item.changes), ...unplanned] }),
-            running: running.reduce((sum, row) => sum + toCents(row.current.contributed), 0),
-            oneOff: total(incomes.filter(paid)),
-            savings: total(savings.filter(paid)),
-            cash: total(cash.filter(paid)) + total(tracked.filter((row) => row.cash && counts(row))),
-            otherTerm:
-              total(tracked.filter((row) => !row.cash && counts(row) && !paid(row))) -
-              total(tracked.filter((row) => !row.cash && paid(row) && !counts(row))),
-          })
-        : null;
       log.debug("leftover term", {
         term: isoDay(term.start),
         checkpoint: checkpoint.id,
         later: later(bank).length,
         overspent: result.overspent.map((item) => item.potId),
         short: result.shortfall > 0,
-        reasons: reasons?.map((item) => item.reason) ?? null,
       });
-      return { spent, owed, now: { ...result, reasons } };
+      return { spent, owed, now: result };
     },
     /** Cycle of the real scenario's main income, which sets the termijn (pay period); undefined = calendar months. */
     async periodCycle(): Promise<Cycle | undefined> {
@@ -3131,15 +3106,12 @@ export function createRepository(database: Db) {
   };
 }
 
-/** The plan's averages per termijn, cents: `toDivide` is Over's amount, the rest explains a different balance; `pots` running and saving. */
-export type LeftoverPlan = Parameters<typeof leftoverReasons>[0]["plan"] & { toDivide: number };
-
 /** "Over" in one termijn, cents; see `leftoverTerm`. */
 export interface LeftoverTermSummary {
   spent: number;
   owed: number;
-  /** null = not the current termijn or no balance. `reasons` null = no checkpoint from before the termijn. */
-  now: (LeftoverTerm & { reasons: ReturnType<typeof leftoverReasons> | null }) | null;
+  /** null = not the current termijn or no balance. */
+  now: LeftoverTerm | null;
 }
 
 /** An income transfer that moved `moved` of the `received` income (cents) on or around its planned `day`. */
