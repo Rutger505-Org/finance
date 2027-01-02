@@ -3065,16 +3065,15 @@ export function createRepository(database: Db) {
     },
     /**
      * "Over" as a row next to the running pots, for the termijn of `day` (cents, see `leftover-term.ts`): `spent` are the
-     * spendings without a pot that count in it, the same ones Uitgaven lists for `?potje=geen`; `owed` the open debts
-     * without a pot. `now` only for the current termijn and with a balance: what an earlier one had isn't kept, and
+     * spendings without a pot paid in it, like every pot (Uitgaven's `?potje=geen` list goes by the outing's day);
+     * `owed` the open debts without a pot. `now` only for the current termijn and with a balance: what an earlier one had isn't kept, and
      * today's balance says nothing about it. `planned`: the plan's leftover per termijn.
      */
     async leftoverTerm(today: Day, day: Day, planned: number): Promise<LeftoverTermSummary> {
       const input = await planInput();
       const cycle = mainIncome(input.incomes)?.cycle;
       const term = periodAt(cycle, day);
-      const dates = outingDates(await db.select({ id: outing.id, date: outing.date }).from(outing));
-      const counts = (row: { date: string; outingId: number | null }) => within(parseDay(countingDate(row, dates)), term);
+      const counts = (row: { date: string }) => within(parseDay(row.date), term);
       const total = (rows: { amount: number }[]) => rows.reduce((sum, row) => sum + row.amount, 0);
       const spendings = await db.select().from(spending).where(lte(spending.date, isoDay(today))).orderBy(asc(spending.id));
       const debts = await db.select().from(debt).where(lte(debt.date, isoDay(today))).orderBy(asc(debt.id));
