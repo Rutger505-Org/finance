@@ -1999,9 +1999,10 @@ describe("trends and bulk assign", () => {
     });
 
     test("history of a pot, paid before it started, is no reason", async () => {
-      const { boodschappen } = await start();
+      const { boodschappen, vakantie } = await start();
       const concert = await repository.createOuting({ name: "Concert", date: "2026-11-05" });
       await repository.createSpending({ description: "Ticket", amount: 30, date: "2026-10-10", outingId: concert.id, potId: boodschappen.id }, day);
+      await repository.createSpending({ description: "Hotel", amount: 45, date: "2026-10-10", outingId: concert.id, potId: vakantie.id }, day);
       await balance(450);
       expect((await state()).now).toMatchObject({ available: 35000, reasons: [] });
     });
