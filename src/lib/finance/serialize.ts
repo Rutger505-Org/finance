@@ -29,6 +29,7 @@ export function serializeOverview(o: Overview) {
         reserved: euros(line.reserved),
         monthly: euros(line.monthly),
         nextDue: line.nextDue === null ? null : isoDay(line.nextDue),
+        note: line.note,
       })),
     },
     transfers: o.transfers.map((t) => ({
