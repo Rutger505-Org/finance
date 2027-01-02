@@ -2026,13 +2026,13 @@ describe("trends and bulk assign", () => {
       expect((await state()).now).toMatchObject({ available: 35000, balance: 31000, difference: 5000 });
     });
 
-    test("a ticket counts in its outing's termijn", async () => {
+    test("a ticket for a later outing counts in the termijn it was paid in", async () => {
       await start();
       const later = await repository.createOuting({ name: "Concert", date: "2026-12-05" });
       await repository.createSpending({ description: "Ticket", amount: 30, date: "2026-10-30", outingId: later.id }, day);
       await balance(420);
-      expect(await state()).toMatchObject({ spent: 0, now: { available: 35000, balance: 35000, difference: -3000 } });
-      expect(await state(parseDay("2026-12-01"))).toEqual({ spent: 3000, owed: 0, now: null });
+      expect(await state()).toMatchObject({ spent: 3000, now: { available: 35000, balance: 32000, difference: 0 } });
+      expect(await state(parseDay("2026-12-01"))).toEqual({ spent: 0, owed: 0, now: null });
     });
 
     test("history of a pot, paid before it started, changes nothing", async () => {

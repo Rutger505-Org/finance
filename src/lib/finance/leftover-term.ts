@@ -27,7 +27,7 @@ export interface LeftoverTerm {
 /**
  * `planned`: the plan's leftover per termijn. `funds`: on the current account for running pots and Over today (free to
  * spend − `toBuffer` − `toFixed`, and what moved after the balance). `pots`: what each running pot has left of the
- * termijn, and for a saving pot minus what it couldn't pay itself this termijn. `used`: spendings without a pot counting in the termijn, open debts included, as the pots count theirs.
+ * termijn, and for a saving pot minus what it couldn't pay itself this termijn. `used`: spendings without a pot paid in the termijn, open debts included, as the pots count theirs.
  */
 export function leftoverTerm(input: {
   planned: number;
