@@ -1489,50 +1489,36 @@ describe("pot kinds", () => {
     await expect(repository.updatePot(kleding.id, { kind: "running" }, today)).rejects.toThrow("1 top-ups");
   });
 
-  test("planned vs actual: counting date, weeks with rollover and a selected termijn", async () => {
+  test("every pot counts a ticket when paid, in its termijnen, weeks and trend; the total keeps the outing's day", async () => {
     await repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
     const uitgaan = await repository.createPot(
-      { name: "Uitgaan", kind: "running", amountPerTerm: 310, from: "2026-09-01" },
+      { name: "Uitgaan", kind: "running", amountPerTerm: 310, from: "2026-09-25" },
       today,
     );
-    const feest = await repository.createOuting({ name: "Feest", date: "2026-10-30" });
-    const later = await repository.createOuting({ name: "Festival", date: "2026-12-05" });
-    // Ticket paid in the previous termijn for an outing in this one, and one for a later termijn.
-    await repository.createSpending(
-      { description: "Ticket", amount: 40, date: "2026-10-20", potId: uitgaan.id, outingId: feest.id },
-      today,
-    );
-    await repository.createSpending(
-      { description: "Ticket", amount: 35, date: "2026-10-22", potId: uitgaan.id, outingId: later.id },
-      today,
-    );
-
-    const pot = (await repository.potsSummary(today)).pots[0];
-    expect(pot).toMatchObject({ spent: 75, prepaid: 35, balance: 270 });
-    expect(pot.perTerm.find((t) => t.start === "2026-09-25")).toMatchObject({ spent: 0 });
-    expect(pot.current).toMatchObject({ contributed: 310, spent: 40, difference: 270 });
-    expect(pot.current.weeks.slice(0, 2)).toEqual([
-      { start: "2026-10-25", end: "2026-10-25", budget: 10, spent: 0, difference: 10, available: 10 },
-      { start: "2026-10-26", end: "2026-11-01", budget: 70, spent: 40, difference: 30, available: 40 },
-    ]);
-    expect(pot.selected).toEqual(pot.current);
-
-    const next = (await repository.potsSummary(today, parseDay("2026-12-01"))).pots[0].selected;
-    expect(next).toMatchObject({ start: "2026-11-25", end: "2026-12-24", contributed: 310, spent: 35, balance: 275 });
-  });
-
-  test("a saving pot counts a ticket when paid, in its termijnen and trend; the total keeps the outing's day", async () => {
-    await repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
     const feesten = await repository.createPot({ name: "Feesten", amountPerTerm: 50, from: "2026-09-25" }, today);
     const later = await repository.createOuting({ name: "Festival", date: "2026-12-05" });
-    await repository.createSpending(
-      { description: "Ticket", amount: 35, date: "2026-10-25", potId: feesten.id, outingId: later.id },
-      today,
-    );
-    const pot = (await repository.potsSummary(today)).pots[0];
-    expect(pot).toMatchObject({ prepaid: 0, balance: 65, current: { spent: 35, balance: 65 } });
+    const ticket = { description: "Ticket", outingId: later.id };
+    await repository.createSpending({ ...ticket, amount: 40, date: "2026-10-20", potId: uitgaan.id }, today);
+    await repository.createSpending({ ...ticket, amount: 4, date: "2026-10-25", potId: uitgaan.id }, today);
+    await repository.createSpending({ ...ticket, amount: 35, date: "2026-10-25", potId: feesten.id }, today);
+
+    const pots = (await repository.potsSummary(today)).pots;
+    const running = pots.find((p) => p.id === uitgaan.id)!;
+    expect(running).toMatchObject({ spent: 44, balance: 306 });
+    expect(running.perTerm.find((t) => t.start === "2026-09-25")).toMatchObject({ spent: 40, difference: 270 });
+    expect(running.current).toMatchObject({ contributed: 310, spent: 4, difference: 306 });
+    expect(running.current.weeks.slice(0, 2)).toEqual([
+      { start: "2026-10-25", end: "2026-10-25", budget: 10, spent: 4, difference: 6, available: 6 },
+      { start: "2026-10-26", end: "2026-11-01", budget: 70, spent: 0, difference: 70, available: 76 },
+    ]);
+    expect(running.selected).toEqual(running.current);
+    expect(pots.find((p) => p.id === feesten.id)).toMatchObject({ balance: 65, current: { spent: 35, balance: 65 } });
+
+    const next = (await repository.potsSummary(today, parseDay("2026-12-01"))).pots.find((p) => p.id === uitgaan.id)!;
+    expect(next.selected).toMatchObject({ start: "2026-11-25", end: "2026-12-24", contributed: 310, spent: 0, balance: 310 });
+
     const trends = await repository.trends(today);
-    expect(trends.pots[0].trend.term.soFar).toBe(35);
+    expect(trends.pots.map((p) => [p.name, p.trend.term.soFar])).toEqual([["Feesten", 35], ["Uitgaan", 4]]);
     expect(trends.total.term.soFar).toBe(0);
   });
 

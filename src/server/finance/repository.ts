@@ -106,7 +106,6 @@ import { cashBalanceAt, cashTimeline, type CashEntry } from "@/lib/finance/cash"
 import { mainIncome, periodAt, type Period } from "@/lib/finance/period";
 import {
   overspendings,
-  potDate,
   potsPerTerm,
   potSummary,
   potTerm,
@@ -1581,14 +1580,13 @@ export function createRepository(database: Db) {
    */
   async function reservesAt(checkpoint: { date: string; time: string | null }, today: Day, owed: DebtRow[]): Promise<PotReserve[]> {
     const cycle = mainIncome((await planInput()).incomes)?.cycle;
-    const dates = outingDates(await db.select({ id: outing.id, date: outing.date }).from(outing));
     const spendings = (await db
-          .select({ potId: spending.potId, date: spending.date, time: spending.time, outingId: spending.outingId, amount: spending.amount })
+          .select({ potId: spending.potId, date: spending.date, time: spending.time, amount: spending.amount })
           .from(spending)
           .where(and(isNotNull(spending.potId), lte(spending.date, checkpoint.date))).orderBy(asc(spending.id)))
       .filter((row) => inBalance(row, checkpoint))
       .concat(owed.map((row) => ({ ...row, time: null })))
-      .map((row) => ({ potId: row.potId, day: parseDay(countingDate(row, dates)), paid: parseDay(row.date), amount: row.amount }));
+      .map((row) => ({ potId: row.potId, day: parseDay(row.date), amount: row.amount }));
     return runningReserves((await activePots()).map((row) => potInput(row)), spendings, cycle, today);
   }
 
@@ -2389,7 +2387,7 @@ export function createRepository(database: Db) {
     /**
      * Every pot with what it has had and spent through `today`, and the buffer account: the saving pots together,
      * what is still to be withdrawn, its expected balance and the contribution per termijn of the real scenario's
-     * active saving pots. Pot spendings count in the termijn of their `potDate`; `selected` is the
+     * active saving pots. Pot spendings count in the termijn they were paid in; `selected` is the
      * termijn containing `day` (default today). Open debts count as spent, but not for the buffer account: their money
      * is still there.
      */
@@ -2399,13 +2397,11 @@ export function createRepository(database: Db) {
       const selectedTerm = periodAt(cycle, day);
       const active = await activePots();
       const contributing = new Set(active.map((row) => row.id));
-      const dates = outingDates(await db.select({ id: outing.id, date: outing.date }).from(outing));
       const spendings = (await db
               .select({
                 id: spending.id,
                 potId: spending.potId,
                 date: spending.date,
-                outingId: spending.outingId,
                 amount: spending.amount,
                 cash: spending.cash,
               })
@@ -2415,8 +2411,7 @@ export function createRepository(database: Db) {
           id: row.id,
           potId: row.potId,
           date: row.date,
-          day: parseDay(countingDate(row, dates)),
-          paid: parseDay(row.date),
+          day: parseDay(row.date),
           amount: row.amount,
           cash: row.cash,
         }));
@@ -2425,7 +2420,7 @@ export function createRepository(database: Db) {
               .from(debt)
               .where(and(isNull(debt.spendingId), isNotNull(debt.potId)))
               .orderBy(asc(debt.id)))
-        .map((row) => ({ id: row.id, potId: row.potId, date: row.date, day: parseDay(countingDate(row, dates)), paid: parseDay(row.date), amount: row.amount }));
+        .map((row) => ({ id: row.id, potId: row.potId, date: row.date, day: parseDay(row.date), amount: row.amount }));
       const spent = [...spendings, ...owed];
       const topUps = (await db
               .select({ potId: potTopUp.potId, date: potTopUp.date, amount: potTopUp.amount })
@@ -2459,7 +2454,6 @@ export function createRepository(database: Db) {
           contributed: toEuros(summary.contributed),
           toppedUp: toEuros(summary.toppedUp),
           spent: toEuros(summary.spent),
-          prepaid: toEuros(summary.prepaid),
           fromLeftover: toEuros(summary.fromLeftover),
           balance: toEuros(summary.balance),
           current: term(summary.current),
@@ -2479,7 +2473,7 @@ export function createRepository(database: Db) {
       const savingStarts = savingPotStarts(rows);
       // An open debt came off its pot, but the pot's part of it is still on the buffer account.
       const stillThere = owed
-        .filter((row) => row.paid <= today && toWithdraw([{ ...row, amount: 1 }], [], savingStarts) !== 0)
+        .filter((row) => row.day <= today && toWithdraw([{ ...row, amount: 1 }], [], savingStarts) !== 0)
         .reduce((total, row) => total + row.amount - (byLeftover.debts.get(row.id) ?? 0), 0);
       const saved = pots
         .filter((row) => row.kind === "saving")
@@ -2487,7 +2481,7 @@ export function createRepository(database: Db) {
       // Cash pot spendings come off the pot but never left the current account: nothing to withdraw for them.
       const withdraw = toWithdraw(
         spendings
-          .filter((row) => row.paid <= today && !row.cash)
+          .filter((row) => row.day <= today && !row.cash)
           .map((row) => ({ ...row, amount: row.amount - (byLeftover.spendings.get(row.id) ?? 0) })),
         withdrawals,
         savingStarts,
@@ -2536,7 +2530,7 @@ export function createRepository(database: Db) {
         total: trendOf(total, firstDay(total)),
         daily: trendOf(daily, firstDay(daily)),
         pots: pots.map((row) => {
-          const own = rows.filter((s) => s.potId === row.id).map((s) => ({ ...s, day: parseDay(potDate(row, s, dates)) }));
+          const own = rows.filter((s) => s.potId === row.id).map((s) => ({ ...s, day: parseDay(s.date) }));
           const since = firstDay(own, parseDay(row.from));
           const estimate = potEstimate(own, cycle, today, since);
           return {

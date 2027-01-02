@@ -27,9 +27,9 @@ describe("runningReserves", () => {
     expect(runningReserves([boodschappen], spendings, salary, today)).toEqual([]);
   });
 
-  test("a ticket paid last termijn for an outing in this one counts here", () => {
-    const spendings = [{ potId: 1, day: d("2026-10-02"), paid: d("2026-09-20"), amount: 2000 }];
-    expect(runningReserves([boodschappen], spendings, salary, today)).toEqual([{ potId: 1, amount: 12000 }]);
+  test("a spending paid last termijn leaves this one alone", () => {
+    const spendings = [{ potId: 1, day: d("2026-09-20"), amount: 2000 }];
+    expect(runningReserves([boodschappen], spendings, salary, today)).toEqual([{ potId: 1, amount: 14000 }]);
   });
 });
 

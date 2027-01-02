@@ -7,8 +7,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { parseAmounts } from "@/lib/finance/amounts";
 import { isoDay, parseDay } from "@/lib/finance/dates";
 import { periodHref, periodRange, selectedPeriod, TERMIJN_PARAM } from "@/lib/finance/period";
-import { potDate } from "@/lib/finance/pots";
-import { outingDates } from "@/lib/finance/spending";
 import { dateCompact, dateYear, moneyEuros, periodLabel, potKindLabels } from "@/lib/format";
 import { debtHref, potHref, spendingHref } from "@/lib/routes";
 import { param, type SearchParams } from "@/lib/url";
@@ -55,12 +53,8 @@ export default async function PotPage({ params, searchParams }: Props) {
   const pot = (await repository.potsSummary(today, period.start)).pots.find((p) => p.id === found.id)!;
   const selected = pot.selected;
   const thisWeek = isCurrent ? weekOf(selected.weeks, today) : undefined;
-  const dates = outingDates(await repository.listOutings());
   const range = periodRange(period);
-  const inTerm = (line: { date: string; outingId: number | null }) => {
-    const day = potDate(pot, line, dates);
-    return day >= range.from && day <= range.to;
-  };
+  const inTerm = (line: { date: string }) => line.date >= range.from && line.date <= range.to;
   const spendings = (await repository.listSpendings({ potId: pot.id })).filter(
     (spending) => inTerm(spending) && spending.date <= isoDay(today),
   );
@@ -243,11 +237,7 @@ export default async function PotPage({ params, searchParams }: Props) {
           <CardTitle>
             Uitgaven {termLabel}: {moneyEuros([...spendings, ...debts].reduce((total, s) => total + s.amount, 0))}
           </CardTitle>
-          <CardDescription>
-            {pot.kind === "saving"
-              ? "Uitgaven gaan van het potje af op de dag dat je ze betaalt, ook voor een uitje later."
-              : "Uitgaven van een uitje tellen op de dag van het uitje."}
-          </CardDescription>
+          <CardDescription>Uitgaven gaan van het potje af op de dag dat je ze betaalt, ook voor een uitje later.</CardDescription>
         </CardHeader>
         <CardContent>
           {debts.length > 0 && (
@@ -268,25 +258,19 @@ export default async function PotPage({ params, searchParams }: Props) {
             <p className="text-muted-foreground text-sm">Geen uitgaven uit dit potje in {termLabel}.</p>
           ) : (
             <ul className="divide-y text-sm tabular-nums">
-              {spendings.map((spending) => {
-                const counts = potDate(pot, spending, dates);
-                return (
-                  <li key={spending.id} className="hover:bg-muted/50 -mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition-colors">
-                    <span className="text-muted-foreground w-24 shrink-0">{dateYear(parseDay(spending.date))}</span>
-                    <Link href={spendingHref(spending.id)} className="min-w-0 flex-1 truncate hover:underline">
-                      {spending.description}
-                      {counts !== spending.date && (
-                        <span className="text-muted-foreground ml-1 text-xs">(telt {dateCompact(parseDay(counts))})</span>
-                      )}
-                      {spending.date < pot.from && (
-                        <span className="text-muted-foreground ml-1 text-xs">(voor de start: alleen in het verloop)</span>
-                      )}
-                    </Link>
-                    {spending.cash && <CashMarker />}
-                    <span className={cn(spending.amount < 0 && "text-green-400")}>{moneyEuros(spending.amount)}</span>
-                  </li>
-                );
-              })}
+              {spendings.map((spending) => (
+                <li key={spending.id} className="hover:bg-muted/50 -mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition-colors">
+                  <span className="text-muted-foreground w-24 shrink-0">{dateYear(parseDay(spending.date))}</span>
+                  <Link href={spendingHref(spending.id)} className="min-w-0 flex-1 truncate hover:underline">
+                    {spending.description}
+                    {spending.date < pot.from && (
+                      <span className="text-muted-foreground ml-1 text-xs">(voor de start: alleen in het verloop)</span>
+                    )}
+                  </Link>
+                  {spending.cash && <CashMarker />}
+                  <span className={cn(spending.amount < 0 && "text-green-400")}>{moneyEuros(spending.amount)}</span>
+                </li>
+              ))}
             </ul>
           )}
         </CardContent>

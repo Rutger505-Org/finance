@@ -10,7 +10,7 @@ import type { Cycle } from "./schemas";
  */
 
 export interface TrendSpending {
-  /** Counting day (`countingDate`); in a pot's own trend its `potDate`. */
+  /** Counting day (`countingDate`); in a pot's own trend its payment date. */
   day: Day;
   amount: number;
 }
