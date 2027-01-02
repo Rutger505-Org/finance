@@ -21,7 +21,7 @@ import { debtHref, DEBTS_PATH, expenseHref, potHref, spendingHref } from "@/lib/
 import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
-import { expenseItem, leftoverPlan, scenarioBudget, scenarioCycle, type ScenarioBudget } from "@/server/finance/budget";
+import { expenseItem, scenarioBudget, scenarioCycle, type ScenarioBudget } from "@/server/finance/budget";
 import type { IncomeTransferShortage } from "@/server/finance/repository";
 import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
@@ -107,7 +107,7 @@ async function RealOverview({
   const summary = await repository.potsSummary(today, period.start);
   const overview = await repository.overview(today);
   const budget = await scenarioBudget(selected, today);
-  const over = isCurrent ? (await repository.leftoverTerm(today, period.start, leftoverPlan(budget))).now : null;
+  const over = isCurrent ? (await repository.leftoverTerm(today, period.start, cents(budget.toDivide))).now : null;
   const settings = await repository.getSettings();
   const savingsAccounts = await repository.listSavingsAccounts();
   const checks = await checkpointDifferences(today);

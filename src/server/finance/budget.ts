@@ -8,7 +8,6 @@ import { inScenario, savingsPerMonth } from "@/lib/finance/savings";
 import type { Cycle, ExpenseDto, IncomeDto, PotDto, ScenarioDto } from "@/lib/finance/schemas";
 import { logger } from "@/server/log";
 import { repository } from ".";
-import type { LeftoverPlan } from "./repository";
 
 const log = logger("budget");
 
@@ -45,16 +44,6 @@ export interface ScenarioBudget extends TermBudget {
   incomeItems: { item: IncomeDto; amount: number }[];
   expenseItems: { item: ExpenseDto; amount: number }[];
 }
-
-const cents = (euros: number) => Math.round(euros * 100);
-
-/** The plan `repository.leftoverTerm` takes, from the real scenario's budget. */
-export const leftoverPlan = (budget: ScenarioBudget): LeftoverPlan => ({
-  income: cents(budget.incomes),
-  fixed: cents(budget.fixedCosts),
-  pots: cents(budget.pots.total),
-  toDivide: cents(budget.toDivide),
-});
 
 /**
  * Posten's "Per termijn" for a scenario (`termBudget`): its active incomes, expenses and pots, its savings spread.

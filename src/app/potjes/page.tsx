@@ -15,7 +15,7 @@ import { NONE, POT_PARAM } from "@/lib/spending-filter";
 import { param, withParams, type SearchParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { today as getToday, repository } from "@/server/finance";
-import { leftoverPlan, scenarioBudget } from "@/server/finance/budget";
+import { scenarioBudget } from "@/server/finance/budget";
 import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -90,7 +90,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
   // An earlier termijn from before the pot model has no Over: everything was without a pot then.
   const over =
     budget && running.length > 0 && (isCurrent || (potsFrom !== null && parseDay(potsFrom) <= period.end))
-      ? await repository.leftoverTerm(todayDay, period.start, leftoverPlan(budget))
+      ? await repository.leftoverTerm(todayDay, period.start, cents(budget.toDivide))
       : null;
   const overHref = `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: isCurrent ? null : isoDay(period.start), [POT_PARAM]: NONE })}#lijst`;
   const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
