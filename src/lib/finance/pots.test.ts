@@ -15,6 +15,7 @@ import {
   termShare,
   termsPerYear,
   termWeeks,
+  overspendings,
   toWithdraw,
   withoutPot,
 } from "./pots";
@@ -90,7 +91,7 @@ describe("potSummary", () => {
     expect(summary.averageSpentPerTerm).toBe(1000);
   });
 
-  test("a balance can go negative; a saving pot counts a spending when paid, also for an outing before `from`", () => {
+  test("Over pays what an empty pot can't; a saving pot counts a spending when paid, also for an outing before `from`", () => {
     const summary = potSummary(
       { id: 1, amounts: c(1000), from: d("2026-10-01") },
       [{ potId: 1, day: d("2026-09-01"), paid: d("2026-10-02"), amount: 5000 }],
@@ -98,10 +99,10 @@ describe("potSummary", () => {
       d("2026-10-25"),
     );
     expect(summary.contributed).toBe(2000);
-    expect(summary.balance).toBe(-3000);
-    expect(summary.perTerm.map((t) => [isoDay(t.start), t.contributed, t.spent])).toEqual([
-      ["2026-09-25", 1000, 5000],
-      ["2026-10-25", 1000, 0],
+    expect(summary).toMatchObject({ fromLeftover: 4000, balance: 1000 });
+    expect(summary.perTerm.map((t) => [isoDay(t.start), t.contributed, t.spent, t.fromLeftover, t.balance])).toEqual([
+      ["2026-09-25", 1000, 5000, 4000, 0],
+      ["2026-10-25", 1000, 0, 0, 1000],
     ]);
   });
 
@@ -172,6 +173,39 @@ describe("potsPerTerm", () => {
     expect(termsPerYear(salary)).toBe(12);
     expect(termsPerYear({ type: "interval", days: 14, anchor: "2026-01-02" })).toBeCloseTo(365.2425 / 14, 1);
     expect(termsPerYear(undefined)).toBe(12);
+  });
+});
+
+describe("overspendings", () => {
+  const pot = { id: 1, amounts: c(1000), from: d("2026-09-25") };
+  const day = d("2026-10-30");
+  const parts = (spendings: { potId: number; day: number; amount: number }[], topUps: { potId: number; day: number; amount: number }[] = [], p: object = {}) =>
+    overspendings([{ ...pot, ...p }], spendings, salary, day, topUps).map((part) => [isoDay(part.spending.day), part.amount]);
+
+  test("the pot pays in order of payment until it is empty, a new termijn starts from 0", () => {
+    expect(
+      parts([
+        { potId: 1, day: d("2026-10-03"), amount: 700 },
+        { potId: 1, day: d("2026-10-01"), amount: 800 },
+        { potId: 1, day: d("2026-10-04"), amount: 100 },
+        { potId: 1, day: d("2026-10-26"), amount: 1200 },
+      ]),
+    ).toEqual([["2026-10-03", 500], ["2026-10-04", 100], ["2026-10-26", 200]]);
+  });
+
+  test("savings carry over; top-ups and money back of the termijn pay too", () => {
+    expect(parts([{ potId: 1, day: d("2026-10-26"), amount: 2100 }])).toEqual([["2026-10-26", 100]]);
+    const spendings = [{ potId: 1, day: d("2026-10-01"), amount: 1500 }, { potId: 1, day: d("2026-10-02"), amount: -200 }];
+    expect(parts(spendings)).toEqual([["2026-10-01", 300]]);
+    expect(parts(spendings, [{ potId: 1, day: d("2026-10-05"), amount: 300 }])).toEqual([]);
+    expect(parts(spendings, [{ potId: 1, day: d("2026-10-25"), amount: 300 }])).toEqual([["2026-10-01", 300]]);
+  });
+
+  test("not for a running or paused pot, nor history", () => {
+    const spendings = [{ potId: 1, day: d("2026-10-01"), amount: 1500 }];
+    expect(parts(spendings, [], { kind: "running" })).toEqual([]);
+    expect(parts(spendings, [], { paused: true })).toEqual([]);
+    expect(parts([{ potId: 1, day: d("2026-09-01"), amount: 1500 }])).toEqual([]);
   });
 });
 
@@ -352,7 +386,7 @@ describe("planned vs actual per termijn", () => {
     expect(next.weeks.reduce((sum, w) => sum + w.budget, 0)).toBe(15000);
   });
 
-  test("saving: contributed, topped up, spent and the balance carried per termijn; a shortage stays below zero", () => {
+  test("saving: contributed, topped up, spent and the balance carried per termijn; Over pays a shortage", () => {
     const vakantie = { id: 3, amounts: c(5000), from: d("2026-08-25") };
     const summary = potSummary(
       vakantie,
@@ -363,10 +397,10 @@ describe("planned vs actual per termijn", () => {
     );
     expect(summary.perTerm.map((t) => [isoDay(t.start), t.contributed, t.toppedUp, t.spent, t.difference, t.balance])).toEqual([
       ["2026-08-25", 5000, 0, 0, 5000, 5000],
-      ["2026-09-25", 5000, 0, 18000, -13000, -8000],
-      ["2026-10-25", 5000, 2000, 0, 7000, -1000],
+      ["2026-09-25", 5000, 0, 18000, -13000, 0],
+      ["2026-10-25", 5000, 2000, 0, 7000, 7000],
     ]);
-    expect(summary.balance).toBe(-1000);
+    expect(summary).toMatchObject({ balance: 7000, fromLeftover: 8000 });
     expect(summary.current.weeks).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 /**
- * "Over" shown like a running pot for the current termijn: its planned amount, minus what running pots were
- * overspent (Over pays for that first), minus the spendings without a pot. Like every running pot it is a budget, not money set apart: when the account holds more or less than the pots and Over
+ * "Over" shown like a running pot for the current termijn: its planned amount, minus what pots were overspent (Over pays
+ * for that first: a running pot over its budget, a saving pot that was empty), minus the spendings without a pot. Like
+ * every running pot it is a budget, not money set apart: when the account holds more or less than the pots and Over
  * together say, that is `difference`, apart from Over itself. All amounts cents.
  */
 
@@ -19,14 +20,14 @@ export interface LeftoverTerm {
   covered: number;
   /** What the account misses for the running pots alone (Over not counted); 0 when they are covered. */
   shortfall: number;
-  /** The overspent running pots, most first; `amount` positive. */
+  /** The overspent pots, most first; `amount` positive. */
   overspent: { potId: number; amount: number }[];
 }
 
 /**
  * `planned`: the plan's leftover per termijn. `funds`: on the current account for running pots and Over today (free to
  * spend − `toBuffer` − `toFixed`, and what moved after the balance). `pots`: what each running pot has left of the
- * termijn. `used`: spendings without a pot counting in the termijn, open debts included, as the pots count theirs.
+ * termijn, and for a saving pot minus what it couldn't pay itself this termijn. `used`: spendings without a pot counting in the termijn, open debts included, as the pots count theirs.
  */
 export function leftoverTerm(input: {
   planned: number;

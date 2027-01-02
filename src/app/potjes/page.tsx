@@ -92,7 +92,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
     budget && running.length > 0 && (isCurrent || (potsFrom !== null && parseDay(potsFrom) <= period.end))
       ? await repository.leftoverTerm(todayDay, period.start, cents(budget.toDivide))
       : null;
-  const potName = (id: number) => running.find((pot) => pot.id === id)!.name;
+  const potName = (id: number) => pots.find((pot) => pot.id === id)!.name;
   const overHref = `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: isCurrent ? null : isoDay(period.start), [POT_PARAM]: NONE })}#lijst`;
   const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
 
@@ -247,6 +247,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                               { label: `Ingelegd sinds ${fullDate(pot.from)}`, value: moneyEuros(pot.contributed) },
                               ...(pot.toppedUp > 0 ? [{ label: "Bijgestort", value: moneyEuros(pot.toppedUp) }] : []),
                               { label: "Uitgegeven", value: `− ${moneyEuros(pot.spent)}` },
+                              ...(pot.fromLeftover > 0 ? [{ label: "Betaald uit Over", value: `+ ${moneyEuros(pot.fromLeftover)}` }] : []),
                               { label: "Saldo", value: moneyEuros(pot.balance), strong: true },
                             ]}
                           />

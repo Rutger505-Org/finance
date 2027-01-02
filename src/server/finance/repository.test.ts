@@ -1202,18 +1202,18 @@ describe("pots and the buffer account", () => {
     const summary = await repository.potsSummary(today);
     expect(summary.pots.map((p) => [p.name, p.contributed, p.spent, p.balance, p.averageSpentPerTerm])).toEqual([
       ["Fiets", 30, 0, 30, 0],
-      ["Kleding", 60, 60, 0, 20],
+      ["Kleding", 60, 60, 20, 20],
       // Inactive: paused, no contributions.
       ["Oud", 0, 0, 0, 0],
     ]);
     expect(summary.pots[1].perTerm).toMatchObject([
       { start: "2026-08-25", end: "2026-09-24", contributed: 20, toppedUp: 0, spent: 0, balance: 20, weeks: [] },
-      { start: "2026-09-25", end: "2026-10-24", contributed: 20, toppedUp: 0, spent: 60, balance: -20, weeks: [] },
-      { start: "2026-10-25", end: "2026-11-24", contributed: 20, toppedUp: 0, spent: 0, balance: 0, weeks: [] },
+      { start: "2026-09-25", end: "2026-10-24", contributed: 20, toppedUp: 0, spent: 60, fromLeftover: 20, balance: 0, weeks: [] },
+      { start: "2026-10-25", end: "2026-11-24", contributed: 20, toppedUp: 0, spent: 0, balance: 20, weeks: [] },
     ]);
     expect(summary.buffer).toEqual({
-      pots: 30,
-      toWithdraw: 30,
+      pots: 50,
+      toWithdraw: 10,
       toTransfer: 0,
       expected: 106,
       balance: { amount: 100, date: "2026-09-20", time: null },
@@ -1223,9 +1223,9 @@ describe("pots and the buffer account", () => {
     // Free to spend: the buffer transfer on the 26th is a deduction, the purchases still to withdraw come back.
     await repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
     const overview = await repository.overview(today);
-    expect(overview.current?.toWithdraw).toBe(3000);
+    expect(overview.current?.toWithdraw).toBe(1000);
     expect(overview.current?.deductions.map((m) => [m.name, m.kind, m.amount])).toEqual([["Naar buffer", "buffer", 3500]]);
-    expect(overview.current?.free).toBe(100000 - 3500 + 3000);
+    expect(overview.current?.free).toBe(100000 - 3500 + 1000);
 
     // Rebook the withdrawal: the old one goes, a new one with the line's amount comes.
     const rebooked = await repository.rebook({ keys: ["w"], booking: { buffer: { description: "Terug van buffer" } } }, today);
@@ -1398,9 +1398,10 @@ describe("cash", () => {
     await repository.createSpending({ description: "Sokken", amount: 10, date: "2026-10-06", potId: kleding.id, cash: true }, today);
     const summary = await repository.potsSummary(today);
     expect(summary.pots[0].spent).toBe(60);
-    expect(summary.buffer.toWithdraw).toBe(50);
+    // The pot had 40: Over paid the last 10 of the coat and the socks.
+    expect(summary.buffer.toWithdraw).toBe(40);
     await repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
-    expect((await repository.overview(today)).current?.toWithdraw).toBe(5000);
+    expect((await repository.overview(today)).current?.toWithdraw).toBe(4000);
   });
 });
 
@@ -1554,11 +1555,11 @@ describe("pot kinds", () => {
     const running = summary.pots.find((p) => p.id === boodschappen.id)!;
     expect(running).toMatchObject({ kind: "running", contributed: 600, spent: 180, toppedUp: 0, balance: 170 });
     expect(running.current).toMatchObject({ start: "2026-10-25", end: "2026-11-24", contributed: 200, toppedUp: 0, spent: 30 });
-    expect(summary.buffer).toMatchObject({ pots: 10, toWithdraw: 50, perTerm: 20 });
+    expect(summary.buffer).toMatchObject({ pots: 20, toWithdraw: 40, perTerm: 20 });
 
     await repository.createBalance({ account: "current", amount: 1000, date: "2026-10-25" }, today);
     const overview = await repository.overview(today);
-    expect(overview.current?.toWithdraw).toBe(5000);
+    expect(overview.current?.toWithdraw).toBe(4000);
     expect(overview.current?.deductions.map((m) => [m.name, m.amount])).toEqual([["Naar buffer", 2000]]);
   });
 
@@ -1973,6 +1974,45 @@ describe("trends and bulk assign", () => {
       await balance(425);
       await repository.createSpending({ description: "Trein", amount: 10, date: "2026-11-02", potId: vakantie.id }, day);
       expect((await state()).now).toMatchObject({ available: 35000, difference: 0 });
+    });
+
+    test("Over pays what an empty saving pot can't; only the pot's part comes back from the buffer", async () => {
+      const { vakantie } = await start();
+      await repository.createSpending({ description: "Hotel", amount: 45, date: "2026-10-30", potId: vakantie.id }, day);
+      await repository.createSpending({ description: "Trein", amount: 20, date: "2026-10-31", potId: vakantie.id }, day);
+      await balance(385);
+      const expected = { available: 33500, balance: 33500, difference: 0, overspent: [{ potId: vakantie.id, amount: 1500 }] };
+      expect((await state()).now).toMatchObject(expected);
+      const buffer = async () => (await repository.potsSummary(day)).buffer;
+      expect(await buffer()).toMatchObject({ pots: 0, toWithdraw: 50, toTransfer: 0 });
+      expect(await repository.leftoverToSave(day, (await repository.overview(day)).current!.leftover, planned)).toBe(0);
+
+      await repository.createSpending({ description: "Museum", amount: 10, date: "2026-11-02", potId: vakantie.id }, day);
+      expect((await state()).now).toMatchObject({ available: 32500, difference: 0, overspent: [{ amount: 2500 }] });
+      await repository.createBufferWithdrawal({ amount: 50, date: "2026-11-02", description: "Terug" }, day);
+      expect(await buffer()).toMatchObject({ pots: 0, toWithdraw: 0, toTransfer: 0, expected: 0 });
+      await repository.createBalance({ account: "current", amount: 425, date: "2026-11-02" }, day);
+      expect((await state()).now).toMatchObject({ available: 32500, difference: 0 });
+      expect((await repository.potsSummary(parseDay("2026-11-25"))).pots.find((p) => p.id === vakantie.id)).toMatchObject({ balance: 50, fromLeftover: 25 });
+    });
+
+    test("an open debt of a saving pot: Over owes what the pot can't pay, also once paid", async () => {
+      const { vakantie } = await start();
+      await balance(450);
+      const debt = await repository.createDebt({ description: "Tikkie", amount: 70, date: "2026-10-30", potId: vakantie.id }, day);
+      expect((await state()).now).toMatchObject({ available: 33000, difference: 0 });
+      expect((await repository.potsSummary(day)).buffer).toMatchObject({ pots: 50, toWithdraw: 0, toTransfer: 0 });
+      await repository.createSpending({ description: "Tikkie", amount: 70, date: "2026-11-02", potId: vakantie.id, debtIds: [debt.id] }, day);
+      expect((await state()).now).toMatchObject({ available: 33000, difference: 0 });
+      expect((await repository.potsSummary(day)).buffer).toMatchObject({ pots: 0, toWithdraw: 50, toTransfer: 0 });
+    });
+
+    test("pausing a pot doesn't turn its old purchases into Over's", async () => {
+      const { vakantie } = await start();
+      await repository.createSpending({ description: "Hotel", amount: 30, date: "2026-10-30", potId: vakantie.id }, day);
+      await repository.updatePot(vakantie.id, { active: false }, day);
+      await balance(420);
+      expect((await state()).now).toMatchObject({ available: 35000, overspent: [] });
     });
 
     test("open debts count as used, also once paid after the balance", async () => {

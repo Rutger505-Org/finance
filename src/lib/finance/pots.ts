@@ -13,8 +13,8 @@ import { countingDate, type OutingDates } from "./spending";
  * termijn of their payment date (saving) or counting day (running), see `potDate`. A spending paid before the pot's `from` is history (old spendings
  * assigned in bulk): it counts in the pot's trend and estimate (`trends.ts`), not in its balance, termijnen or to
  * withdraw, since that money never went through the pot.
- * - `saving` (default): a virtual part of the buffer account. Its balance carries over (may go negative), manual
- *   top-ups add to it, the auto buffer transfers move its contributions and its spendings come back from the buffer.
+ * - `saving` (default): a virtual part of the buffer account. Its balance carries over and never goes below 0: what it
+ *   can't pay is paid by "Over" of that termijn (`overspendings`), so pots never borrow from each other. Manual top-ups add to it, the auto buffer transfers move its contributions and its spendings come back from the buffer.
  * - `running`: a budget per termijn paid from the current account; its balance is this termijn's budget minus this
  *   termijn's spendings, nothing carries over and no money moves. Within a termijn it rolls over week to week
  *   (`potWeeks`).
@@ -25,6 +25,8 @@ export interface PotInput {
   id?: number;
   /** Omitted = saving. */
   kind?: PotKind;
+  /** Gets no contributions now, so what it held isn't known: its balance may go below 0 and "Over" pays nothing. */
+  paused?: boolean;
   /** Contribution per termijn. */
   amounts: Amounts;
   from: Day;
@@ -72,7 +74,9 @@ export interface PotTerm extends Period {
   spent: number;
   /** contributed + toppedUp − spent: what the termijn added to (positive) or took from the pot. */
   difference: number;
-  /** Saving: the pot's balance at the termijn's end (carried over, may be negative). Running: `difference`. */
+  /** Saving: part of `spent` the pot couldn't pay, paid by "Over" of this termijn. Running: 0, its shortage is `balance`. */
+  fromLeftover: number;
+  /** Saving: the pot's balance at the termijn's end (carried over). Running: `difference`. */
   balance: number;
   /** Running pots: the calendar weeks of the termijn; saving pots: none. */
   weeks: PotWeek[];
@@ -99,7 +103,9 @@ export interface PotSummary {
   spent: number;
   /** Running: part of `spent` paid already but counting after the current termijn (a ticket for a later outing). */
   prepaid: number;
-  /** Saving: contributed + toppedUp − spent. Running: `current.balance`. */
+  /** Saving: part of `spent` that "Over" paid. Running: 0. */
+  fromLeftover: number;
+  /** Saving: contributed + toppedUp − spent + fromLeftover. Running: `current.balance`. */
   balance: number;
   /** The termijn of `today`. */
   current: PotTerm;
@@ -185,13 +191,13 @@ export function potWeeks(term: Period, budget: number, spendings: { day: Day; am
   });
 }
 
-interface PotRecords {
+interface PotRecords<T extends PotSpending = PotSpending> {
   /** The pot's own spendings and top-ups that exist by today. */
-  spendings: PotSpending[];
+  spendings: T[];
   topUps: PotTopUp[];
 }
 
-function ownRecords(pot: PotInput, spendings: PotSpending[], topUps: PotTopUp[], today: Day): PotRecords {
+function ownRecords<T extends PotSpending>(pot: PotInput, spendings: T[], topUps: PotTopUp[], today: Day): PotRecords<T> {
   const own = spendings.filter(
     (s) => s.potId !== null && s.potId === pot.id && (s.paid ?? s.day) <= today && (s.paid ?? s.day) >= pot.from,
   );
@@ -199,6 +205,42 @@ function ownRecords(pot: PotInput, spendings: PotSpending[], topUps: PotTopUp[],
     spendings: isSaving(pot) ? own.map((s) => ({ ...s, day: s.paid ?? s.day })) : own,
     topUps: isSaving(pot) ? topUps.filter((t) => t.potId === pot.id && t.day <= today) : [],
   };
+}
+
+/** Per spending of a saving pot the part (> 0) the pot couldn't pay; see `overspendings`. */
+function overspent<T extends PotSpending>(pot: PotInput, cycle: Cycle | undefined, today: Day, own: PotRecords<T>): { spending: T; day: Day; amount: number }[] {
+  if (!isSaving(pot) || pot.paused) return [];
+  const parts: { spending: T; day: Day; amount: number }[] = [];
+  let left = 0;
+  for (const term of termsBetween(cycle, pot.from, today)) {
+    const spendings = own.spendings.filter(within(term)).sort((a, b) => a.day - b.day);
+    const back = -total(spendings.filter((s) => s.amount < 0));
+    left += termBudget(pot, term) + total(own.topUps.filter(within(term))) + back;
+    for (const spending of spendings.filter((s) => s.amount > 0)) {
+      const paid = Math.min(spending.amount, left);
+      left -= paid;
+      if (paid < spending.amount) parts.push({ spending, day: spending.day, amount: spending.amount - paid });
+    }
+  }
+  return parts;
+}
+
+/**
+ * What saving pots couldn't pay: a pot pays its spendings in the order they were paid until it is empty, the rest comes
+ * from "Over" of that termijn (and so stays on the current account's bill instead of coming back from the buffer). All
+ * of a termijn's contribution, top-ups and money back count for the whole termijn: a top-up later in it still pays.
+ * The next termijn starts from 0, its contribution doesn't repay anything. Only the spendings with such a part.
+ */
+export function overspendings<T extends PotSpending>(
+  pots: PotInput[],
+  spendings: T[],
+  cycle: Cycle | undefined,
+  today: Day,
+  topUps: PotTopUp[] = [],
+): { spending: T; amount: number }[] {
+  return pots.flatMap((pot) =>
+    overspent(pot, cycle, today, ownRecords(pot, spendings, topUps, today)).map(({ spending, amount }) => ({ spending, amount })),
+  );
 }
 
 function termOf(pot: PotInput, cycle: Cycle | undefined, today: Day, own: PotRecords, term: Period): PotTerm {
@@ -209,12 +251,14 @@ function termOf(pot: PotInput, cycle: Cycle | undefined, today: Day, own: PotRec
   const spent = total(termSpendings);
   const difference = contributed + toppedUp - spent;
   if (!isSaving(pot)) {
-    return { ...term, contributed, toppedUp, spent, difference, balance: difference, weeks: potWeeks(term, contributed, termSpendings) };
+    return { ...term, contributed, toppedUp, spent, difference, fromLeftover: 0, balance: difference, weeks: potWeeks(term, contributed, termSpendings) };
   }
   const before = (item: { day: Day }) => item.day < term.start;
   const plannedBefore = total(potContributions(pot, cycle, term.start - 1));
-  const carried = plannedBefore + total(own.topUps.filter(before)) - total(own.spendings.filter(before));
-  return { ...term, contributed, toppedUp, spent, difference, balance: carried + difference, weeks: [] };
+  const parts = overspent(pot, cycle, today, own);
+  const fromLeftover = total(parts.filter(within(term)));
+  const carried = plannedBefore + total(own.topUps.filter(before)) - total(own.spendings.filter(before)) + total(parts.filter(before));
+  return { ...term, contributed, toppedUp, spent, difference, fromLeftover, balance: carried + difference + fromLeftover, weeks: [] };
 }
 
 /**
@@ -248,12 +292,14 @@ export function potSummary(
   const toppedUp = total(own.topUps);
   const spent = total(own.spendings);
   const prepaid = total(own.spendings.filter((s) => s.day > currentTerm.end));
+  const fromLeftover = total(overspent(pot, cycle, today, own));
   return {
     contributed,
     toppedUp,
     spent,
     prepaid,
-    balance: isSaving(pot) ? contributed + toppedUp - spent : current.balance,
+    fromLeftover,
+    balance: isSaving(pot) ? contributed + toppedUp - spent + fromLeftover : current.balance,
     current,
     perTerm,
     averageSpentPerTerm: perTerm.length ? total(perTerm.map((t) => ({ amount: t.spent }))) / perTerm.length : null,
@@ -279,7 +325,8 @@ export const savingPotStarts = (pots: { id: number; kind?: PotKind; from: string
 
 /**
  * Saving-pot purchases not yet moved back from the buffer to the current account: Σ spendings of the pots in
- * `savingPots` paid on or after the pot's `from` (earlier ones are history) − Σ buffer withdrawals. Running-pot
+ * `savingPots` paid on or after the pot's `from` (earlier ones are history) − Σ buffer withdrawals. Pass only what the pot
+ * itself paid (without its `overspendings` part). Running-pot
  * spendings were paid from the current account for good. Negative when more was withdrawn than spent.
  */
 export function toWithdraw(

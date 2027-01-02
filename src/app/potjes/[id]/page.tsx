@@ -77,6 +77,7 @@ export default async function PotPage({ params, searchParams }: Props) {
     ...(selected.toppedUp > 0 ? [{ label: "Bijgestort", value: moneyEuros(selected.toppedUp) }] : []),
     { label: "Uitgegeven", value: moneyEuros(selected.spent) },
     { label: "Verschil", value: <span className={tone(selected.difference)}>{signed(selected.difference)}</span> },
+    ...(selected.fromLeftover > 0 ? [{ label: "Betaald uit Over", value: moneyEuros(selected.fromLeftover) }] : []),
   ];
   if (thisWeek) {
     facts.push({
@@ -115,7 +116,7 @@ export default async function PotPage({ params, searchParams }: Props) {
             <p className="text-muted-foreground text-sm">
               {pot.kind === "running"
                 ? "Budget per termijn van de lopende rekening; wat een week over is schuift door, aan het eind van de termijn gaat het naar Over."
-                : "Deel van de bufferrekening; het saldo gaat mee naar de volgende termijn."}
+                : "Deel van de bufferrekening; het saldo gaat mee naar de volgende termijn. Is het potje leeg, dan gaat de rest van Over af."}
             </p>
             {pot.note && <p className="text-sm">{pot.note}</p>}
           </div>
