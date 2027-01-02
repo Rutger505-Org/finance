@@ -522,7 +522,7 @@ export const potTermDto = z.strictObject({
   contributed: euros,
   /** Manual top-ups (saving pots only). */
   toppedUp: euros,
-  /** Spendings counting in the termijn (by `countingDate`), paid through today. */
+  /** Spendings counting in the termijn (saving: by payment date; running: by `countingDate`), paid through today. */
   spent: signedEuros,
   /** contributed + toppedUp − spent. */
   difference: signedEuros,
@@ -541,7 +541,7 @@ export const potSummaryDto = z.strictObject({
   toppedUp: euros,
   /** Linked spendings paid through today (negative ones, money back, lower it), also those counting in a later termijn, and open debts. */
   spent: signedEuros,
-  /** Part of `spent` that counts after the current termijn (paid already for a later outing). */
+  /** Running pots: part of `spent` that counts after the current termijn (paid already for a later outing); saving: 0. */
   prepaid: signedEuros,
   /** Saving: contributed + toppedUp − spent. Running: what is left this termijn, `current.balance`. */
   balance: signedEuros,

@@ -1519,6 +1519,21 @@ describe("pot kinds", () => {
     expect(next).toMatchObject({ start: "2026-11-25", end: "2026-12-24", contributed: 310, spent: 35, balance: 275 });
   });
 
+  test("a saving pot counts a ticket when paid, in its termijnen and trend; the total keeps the outing's day", async () => {
+    await repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
+    const feesten = await repository.createPot({ name: "Feesten", amountPerTerm: 50, from: "2026-09-25" }, today);
+    const later = await repository.createOuting({ name: "Festival", date: "2026-12-05" });
+    await repository.createSpending(
+      { description: "Ticket", amount: 35, date: "2026-10-25", potId: feesten.id, outingId: later.id },
+      today,
+    );
+    const pot = (await repository.potsSummary(today)).pots[0];
+    expect(pot).toMatchObject({ prepaid: 0, balance: 65, current: { spent: 35, balance: 65 } });
+    const trends = await repository.trends(today);
+    expect(trends.pots[0].trend.term.soFar).toBe(35);
+    expect(trends.total.term.soFar).toBe(0);
+  });
+
   test("running pots: no buffer transfer, nothing to withdraw, balance resets every termijn", async () => {
     await repository.createIncome({ name: "Salaris", amount: 500, cycle: monthly(25), main: true });
     await repository.putSettings(bufferSettings);
