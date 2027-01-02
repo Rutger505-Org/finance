@@ -526,7 +526,9 @@ export const potTermDto = z.strictObject({
   spent: signedEuros,
   /** contributed + toppedUp − spent. */
   difference: signedEuros,
-  /** Saving: the pot's balance at the termijn's end (carried over, may be negative). Running: `difference`. */
+  /** Saving pots: part of `spent` the pot couldn't pay, paid by "Over" of this termijn; running: 0. */
+  fromLeftover: euros,
+  /** Saving: the pot's balance at the termijn's end (carried over; below 0 only when paused). Running: `difference`. */
   balance: signedEuros,
   /** Running pots: the calendar weeks of the termijn, with rollover; saving pots: empty. */
   weeks: z.array(potWeekDto),
@@ -543,7 +545,9 @@ export const potSummaryDto = z.strictObject({
   spent: signedEuros,
   /** Running pots: part of `spent` that counts after the current termijn (paid already for a later outing); saving: 0. */
   prepaid: signedEuros,
-  /** Saving: contributed + toppedUp − spent. Running: what is left this termijn, `current.balance`. */
+  /** Saving pots: part of `spent` that "Over" paid, all termijnen; running: 0. */
+  fromLeftover: euros,
+  /** Saving: contributed + toppedUp − spent + fromLeftover. Running: what is left this termijn, `current.balance`. */
   balance: signedEuros,
   /** The current termijn. */
   current: potTermDto,
@@ -560,8 +564,8 @@ export const potsSummaryDto = z.strictObject({
     /** Sum of the saving pots' balances; open debts stay in, that money is still on the account. */
     pots: signedEuros,
     /**
-     * Saving-pot spendings not yet moved back to the current account: Σ saving-pot spendings − Σ buffer withdrawals,
-     * all time.
+     * Saving-pot spendings not yet moved back to the current account: Σ what saving pots paid (spendings without the part "Over"
+     * paid) − Σ buffer withdrawals, all time.
      */
     toWithdraw: signedEuros,
     /** Still to be moved from the current to the buffer account: what the pots miss there and no planned transfer brings. */
