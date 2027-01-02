@@ -1948,21 +1948,21 @@ describe("trends and bulk assign", () => {
       await start();
       await repository.createSpending({ description: "Kabel", amount: 20, date: "2026-10-30" }, day);
       await balance(430);
-      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { available: 35000, balance: 33000, shortfall: 0, overspent: [], reasons: [] } });
+      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { available: 35000, balance: 33000, difference: 0, covered: 33000, shortfall: 0, overspent: [], reasons: [] } });
       await repository.createSpending({ description: "Spel", amount: 30, date: "2026-11-02" }, day);
       expect(await state()).toMatchObject({ spent: 5000, now: { available: 35000, balance: 30000, reasons: [] } });
       const listed = await repository.listSpendings({ withoutPot: true });
       expect(listed.reduce((sum, s) => sum + s.amount, 0)).toBe(50);
     });
 
-    test("an overspent pot and Over share the shortfall, equal to the overview's", async () => {
+    test("what the account misses for the pots equals the overview's; Over keeps its planned amount", async () => {
       const { boodschappen } = await start();
       await repository.createPot({ name: "Vervoer", kind: "running", amountPerTerm: 40, from: "2026-10-25" }, day);
       await repository.createSpending({ description: "Supermarkt", amount: 130, date: "2026-10-30", potId: boodschappen.id }, day);
       await repository.createSpending({ description: "Kabel", amount: 310, date: "2026-10-30" }, day);
       await repository.createBalance({ account: "current", amount: 5, date: "2026-11-01" }, day);
       const { now } = await state();
-      expect(now).toMatchObject({ balance: -500, available: 30500, shortfall: 3500, overspent: [{ potId: boodschappen.id, amount: 3000 }] });
+      expect(now).toMatchObject({ balance: 4000, available: 35000, difference: -4500, covered: 0, shortfall: 3500, overspent: [{ potId: boodschappen.id, amount: 3000 }] });
       expect((await repository.overview(day)).current!.leftover).toBe(-3500);
     });
 
@@ -1999,9 +1999,9 @@ describe("trends and bulk assign", () => {
       ];
       await moves("2026-10-30");
       await balance(455);
-      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { available: 37500, balance: 35500, shortfall: 0, overspent: [], reasons: reasons(1) } });
+      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { available: 35000, balance: 33000, difference: 2500, covered: 35500, shortfall: 0, overspent: [], reasons: reasons(1) } });
       await moves("2026-11-02");
-      expect((await state()).now).toMatchObject({ available: 40000, balance: 36000, reasons: reasons(2) });
+      expect((await state()).now).toMatchObject({ available: 35000, balance: 31000, difference: 5000, reasons: reasons(2) });
     });
 
     test("a ticket counts in its outing's termijn", async () => {
@@ -2009,7 +2009,7 @@ describe("trends and bulk assign", () => {
       const later = await repository.createOuting({ name: "Concert", date: "2026-12-05" });
       await repository.createSpending({ description: "Ticket", amount: 30, date: "2026-10-30", outingId: later.id }, day);
       await balance(420);
-      expect(await state()).toMatchObject({ spent: 0, now: { available: 32000, balance: 32000, reasons: [{ reason: "otherTerm", amount: -3000 }] } });
+      expect(await state()).toMatchObject({ spent: 0, now: { available: 35000, balance: 35000, difference: -3000, reasons: [{ reason: "otherTerm", amount: -3000 }] } });
       expect(await state(parseDay("2026-12-01"))).toEqual({ spent: 3000, owed: 0, now: null });
     });
 
@@ -2022,17 +2022,17 @@ describe("trends and bulk assign", () => {
       expect((await state()).now).toMatchObject({ available: 35000, reasons: [] });
     });
 
-    test("money from before the termijn is in it; an earlier termijn or no balance has no amount", async () => {
+    test("money from before the termijn is a difference, not Over's; an earlier termijn or no balance has no amount", async () => {
       await start();
       expect((await state()).now).not.toBeNull();
       await repository.createSpending({ description: "Vorige", amount: 9, date: "2026-10-20" }, day);
       await balance(470);
-      expect((await state()).now).toMatchObject({ available: 37000, reasons: [{ reason: "start", amount: 2000 }] });
+      expect((await state()).now).toMatchObject({ available: 35000, difference: 2000, reasons: [{ reason: "start", amount: 2000 }] });
       expect(await state(parseDay("2026-10-01"))).toEqual({ spent: 900, owed: 0, now: null });
       for (const { id } of await repository.listBalances({ account: "current" })) await repository.deleteBalance(id);
       expect((await state()).now).toBeNull();
       await balance(470);
-      expect((await state()).now).toMatchObject({ available: 37000, reasons: null });
+      expect((await state()).now).toMatchObject({ available: 35000, difference: 2000, reasons: null });
     });
   });
 

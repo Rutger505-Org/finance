@@ -21,7 +21,7 @@ import { debtHref, DEBTS_PATH, expenseHref, potHref, spendingHref } from "@/lib/
 import { SCENARIO_PARAM } from "@/lib/scenario";
 import { param, type SearchParams } from "@/lib/url";
 import { hasBufferAccount, today as getToday, repository } from "@/server/finance";
-import { expenseItem, scenarioBudget, scenarioCycle, type ScenarioBudget } from "@/server/finance/budget";
+import { expenseItem, leftoverPlan, scenarioBudget, scenarioCycle, type ScenarioBudget } from "@/server/finance/budget";
 import type { IncomeTransferShortage } from "@/server/finance/repository";
 import { logger } from "@/server/log";
 import { selectedScenario } from "@/server/scenario";
@@ -107,6 +107,7 @@ async function RealOverview({
   const summary = await repository.potsSummary(today, period.start);
   const overview = await repository.overview(today);
   const budget = await scenarioBudget(selected, today);
+  const over = isCurrent ? (await repository.leftoverTerm(today, period.start, leftoverPlan(budget))).now : null;
   const settings = await repository.getSettings();
   const savingsAccounts = await repository.listSavingsAccounts();
   const checks = await checkpointDifferences(today);
@@ -148,7 +149,7 @@ async function RealOverview({
         <PotsTopic
           pots={summary.pots.filter((pot) => parseDay(pot.from) <= period.end)}
           isCurrent={isCurrent}
-          over={isCurrent ? (overview.current?.leftover ?? null) : null}
+          over={over && (over.shortfall > 0 ? -over.shortfall : Math.max(0, Math.min(over.balance, over.covered)))}
           today={today}
           potColor={potColor}
           href={href}
@@ -236,7 +237,7 @@ function PotsTopic({
 }: {
   pots: PotSummaryDto[];
   isCurrent: boolean;
-  /** Cents on the current account without a pot; null when unknown. */
+  /** Cents left of Over that the account holds, negative = what it misses for the running pots; null when unknown. */
   over: number | null;
   today: Day;
   potColor: (id: number) => string;
