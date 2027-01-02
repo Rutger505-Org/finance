@@ -1,6 +1,6 @@
 /**
- * "Over" shown like a running pot for the current termijn: its planned amount minus the spendings without a pot. Like
- * every running pot it is a budget, not money set apart: when the account holds more or less than the pots and Over
+ * "Over" shown like a running pot for the current termijn: its planned amount, minus what running pots were
+ * overspent (Over pays for that first), minus the spendings without a pot. Like every running pot it is a budget, not money set apart: when the account holds more or less than the pots and Over
  * together say, that is `difference`, apart from Over itself. All amounts cents.
  */
 
@@ -8,10 +8,12 @@ const sum = (items: { amount: number }[]) => items.reduce((total, item) => total
 
 export interface LeftoverTerm {
   /** The plan's leftover per termijn. */
+  planned: number;
+  /** planned − Σ overspent: the budget for spendings without a pot; negative when the pots took more than all of it. */
   available: number;
   /** available − used. */
   balance: number;
-  /** funds − what the running pots and Over have left: negative = the account holds less than they say. */
+  /** funds − what the running pots (an overspent one nothing) and Over have left: negative = the account holds less than they say. */
   difference: number;
   /** What the account holds once every running pot has its money: what of Over is really there; never below 0. */
   covered: number;
@@ -32,17 +34,18 @@ export function leftoverTerm(input: {
   pots: { potId: number; balance: number }[];
   used: number;
 }): LeftoverTerm {
-  const balance = input.planned - input.used;
   const overspent = input.pots
     .filter((pot) => pot.balance < 0)
     .map((pot) => ({ potId: pot.potId, amount: -pot.balance }))
     .sort((a, b) => b.amount - a.amount || a.potId - b.potId);
-  const pots = input.pots.reduce((total, pot) => total + pot.balance, 0);
-  const beyondPots = input.funds - pots - sum(overspent);
+  const available = input.planned - sum(overspent);
+  const balance = available - input.used;
+  const beyondPots = input.funds - input.pots.reduce((total, pot) => total + Math.max(0, pot.balance), 0);
   return {
-    available: input.planned,
+    planned: input.planned,
+    available,
     balance,
-    difference: input.funds - pots - balance,
+    difference: beyondPots - balance,
     covered: Math.max(0, beyondPots),
     shortfall: Math.max(0, -beyondPots),
     overspent,

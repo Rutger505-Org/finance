@@ -1948,7 +1948,7 @@ describe("trends and bulk assign", () => {
       await start();
       await repository.createSpending({ description: "Kabel", amount: 20, date: "2026-10-30" }, day);
       await balance(430);
-      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { available: 35000, balance: 33000, difference: 0, covered: 33000, shortfall: 0, overspent: [] } });
+      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { planned: 35000, available: 35000, balance: 33000, difference: 0, covered: 33000, shortfall: 0, overspent: [] } });
       await repository.createSpending({ description: "Spel", amount: 30, date: "2026-11-02" }, day);
       expect(await state()).toMatchObject({ spent: 5000, now: { available: 35000, balance: 30000 } });
       const listed = await repository.listSpendings({ withoutPot: true });
@@ -1962,7 +1962,7 @@ describe("trends and bulk assign", () => {
       await repository.createSpending({ description: "Kabel", amount: 310, date: "2026-10-30" }, day);
       await repository.createBalance({ account: "current", amount: 5, date: "2026-11-01" }, day);
       const { now } = await state();
-      expect(now).toMatchObject({ balance: 4000, available: 35000, difference: -4500, covered: 0, shortfall: 3500, overspent: [{ potId: boodschappen.id, amount: 3000 }] });
+      expect(now).toMatchObject({ planned: 35000, available: 32000, balance: 1000, difference: -4500, covered: 0, shortfall: 3500, overspent: [{ potId: boodschappen.id, amount: 3000 }] });
       expect((await repository.overview(day)).current!.leftover).toBe(-3500);
     });
 
@@ -1994,7 +1994,7 @@ describe("trends and bulk assign", () => {
       };
       await moves("2026-10-30");
       await balance(455);
-      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { available: 35000, balance: 33000, difference: 2500, covered: 35500, shortfall: 0, overspent: [] } });
+      expect(await state()).toEqual({ spent: 2000, owed: 0, now: { planned: 35000, available: 35000, balance: 33000, difference: 2500, covered: 35500, shortfall: 0, overspent: [] } });
       await moves("2026-11-02");
       expect((await state()).now).toMatchObject({ available: 35000, balance: 31000, difference: 5000 });
     });
