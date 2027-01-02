@@ -22,7 +22,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AssignPotForm } from "./assign-pot-form";
 import { EstimateCell, EstimateInfo } from "./estimate";
-import { LeftoverAmount, LeftoverShortfall } from "./leftover-row";
+import { LeftoverAmount, LeftoverNotes } from "./leftover-row";
 import { MoneyPieCard } from "./money-pie-card";
 import { NewPot } from "./pot-card";
 import { weekOf } from "./pot-weeks";
@@ -59,7 +59,7 @@ const savingCols = "grid grid-cols-[minmax(9rem,1.4fr)_repeat(4,minmax(5.5rem,1f
 
 /**
  * Potjes: a pie of the money after fixed costs, then one table per kind, each row → the pot's page. Running: this week, left in the termijn, spent against the
- * schedule, against earlier termijnen, the suggestion; last "Over", the planned leftover minus spendings without a pot; under it what the account misses for them. Saving: balance, contribution, spent, average, the suggestion.
+ * schedule, against earlier termijnen, the suggestion; last "Over", the planned leftover minus overspent pots and spendings without a pot; under it why, and what the account misses. Saving: balance, contribution, spent, average, the suggestion.
  * Then the buffer account and spendings without a pot; adding a pot, the pots' start date and bulk assigning old
  * spendings fold away at the bottom. Editing and top-ups are on the pot's page.
  */
@@ -92,6 +92,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
     budget && running.length > 0 && (isCurrent || (potsFrom !== null && parseDay(potsFrom) <= period.end))
       ? await repository.leftoverTerm(todayDay, period.start, cents(budget.toDivide))
       : null;
+  const potName = (id: number) => running.find((pot) => pot.id === id)!.name;
   const overHref = `${withParams("/uitgaven", "", { [TERMIJN_PARAM]: isCurrent ? null : isoDay(period.start), [POT_PARAM]: NONE })}#lijst`;
   const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
 
@@ -123,7 +124,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
             </CardTitle>
             <span className="text-muted-foreground text-sm tabular-nums">
               {isCurrent && `${moneyEuros(sum(running.map((pot) => weekOf(pot.current.weeks, todayDay)?.available ?? 0)))} deze week · `}
-              {moneyEuros(sum([...running.map((pot) => pot.selected.balance), (over?.now?.balance ?? 0) / 100]))} {termLabel}
+              {moneyEuros(sum(over?.now ? [...running.map((pot) => Math.max(0, pot.selected.balance)), over.now.balance / 100] : running.map((pot) => pot.selected.balance)))} {termLabel}
             </span>
           </CardHeader>
           <CardContent>
@@ -197,7 +198,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                     <span className="text-muted-foreground shrink-0 text-xs">zonder potje</span>
                   </span>
                   <span />
-                  <span>{over.now ? <LeftoverAmount over={over} now={over.now} /> : <Unknown />}</span>
+                  <span>{over.now ? <LeftoverAmount over={over} now={over.now} potName={potName} /> : <Unknown />}</span>
                   <Link href={overHref} className="block pl-4 text-left">
                     <span className="text-muted-foreground mb-1 block text-xs">
                       {money(over.spent + over.owed)} {over.now ? `van ${money(over.now.available)}` : "uitgegeven"}
@@ -217,9 +218,7 @@ export default async function PotsPage({ searchParams }: { searchParams: Promise
                 </Row>
               )}
             </Table>
-            {over?.now && (over.now.shortfall > 0 || over.now.covered < over.now.balance) && (
-              <LeftoverShortfall now={over.now} potName={(id) => running.find((pot) => pot.id === id)!.name} />
-            )}
+            {over?.now && <LeftoverNotes now={over.now} potName={potName} />}
           </CardContent>
         </Card>
       )}
